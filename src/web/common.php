@@ -1,0 +1,252 @@
+<?php
+// net-logger-installer-v1
+// ASL3 Net Logger - shared code for the web pages.
+// The pages only write in /var/lib/net-logger/nets (owned by the web server).
+// They READ the background service's files in /var/lib/net-logger/live and, when they
+// are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
+// name files). They never change any of those.
+
+const NL_VERSION = '@VERSION@';
+const NL_BASE  = '/var/lib/net-logger';
+const NL_NETS  = NL_BASE . '/nets';
+const NL_LIVE  = NL_BASE . '/live';
+const NL_HASH  = NL_BASE . '/access.hash';
+const NL_CONF  = '/etc/net-logger.conf';
+const NL_ID_RE = '/^[0-9]{8}-[0-9]{6}$/';
+
+// ---------------------------------------------------------------- time zone
+// PHP often defaults to UTC; use the node's own time zone so times match the clock on the wall.
+(function () {
+    $tz = '';
+    if (is_readable('/etc/timezone')) $tz = trim((string)@file_get_contents('/etc/timezone'));
+    if ($tz === '' && is_link('/etc/localtime')) {
+        $l = (string)@readlink('/etc/localtime');
+        $p = strpos($l, 'zoneinfo/');
+        if ($p !== false) $tz = substr($l, $p + 9);
+    }
+    if ($tz === '' || !@date_default_timezone_set($tz)) date_default_timezone_set('UTC');
+})();
+
+function h($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
+
+// ---------------------------------------------------------------- settings
+function nl_conf() {
+    static $c = null;
+    if ($c !== null) return $c;
+    $c = ['NODES' => []];
+    if (is_readable(NL_CONF)) {
+        foreach (file(NL_CONF, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $ln) {
+            if (preg_match('/^\s*NODES\s*=\s*"?([0-9 ]+)"?\s*$/', $ln, $m))
+                $c['NODES'] = array_values(array_filter(preg_split('/\s+/', trim($m[1])), function ($n) { return preg_match('/^[0-9]{3,7}$/', $n); }));
+            elseif (preg_match('/^\s*NETCONTROL\s*=\s*"?([A-Za-z0-9\/-]{0,15})"?\s*$/', $ln, $m))
+                $c['NETCONTROL'] = strtoupper($m[1]);
+        }
+    }
+    return $c;
+}
+
+// ---------------------------------------------------------------- login
+function nl_session() {
+    if (session_status() === PHP_SESSION_ACTIVE) return;
+    session_name('netlogger');
+    session_set_cookie_params(['lifetime' => 0, 'path' => '/net-logger/', 'httponly' => true, 'samesite' => 'Strict',
+                               'secure' => (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')]);
+    session_start();
+    if (empty($_SESSION['csrf'])) $_SESSION['csrf'] = bin2hex(random_bytes(16));
+}
+
+function nl_logged_in() { nl_session(); return !empty($_SESSION['ok']); }
+
+function nl_try_login($pw) {
+    nl_session();
+    $hash = is_readable(NL_HASH) ? trim((string)@file_get_contents(NL_HASH)) : '';
+    if ($hash !== '' && password_verify((string)$pw, $hash)) {
+        session_regenerate_id(true);
+        $_SESSION['ok'] = 1;
+        $_SESSION['csrf'] = bin2hex(random_bytes(16));
+        return true;
+    }
+    sleep(2);   // slows down anyone guessing
+    return false;
+}
+
+function nl_csrf_ok() {
+    nl_session();
+    return isset($_POST['csrf']) && is_string($_POST['csrf']) && hash_equals($_SESSION['csrf'], $_POST['csrf']);
+}
+
+function nl_require_login() {
+    if (nl_logged_in()) return;
+    header('Location: ./');
+    exit;
+}
+
+// ---------------------------------------------------------------- nets
+function nl_net_file($id) { return NL_NETS . '/' . $id . '.json'; }
+
+function nl_load_net($id) {
+    if (!preg_match(NL_ID_RE, (string)$id)) return null;
+    $f = nl_net_file($id);
+    if (!is_readable($f)) return null;
+    $n = json_decode((string)@file_get_contents($f), true);
+    return is_array($n) ? $n : null;
+}
+
+function nl_save_net(array $n) {
+    if (!preg_match(NL_ID_RE, $n['id'] ?? '')) return false;
+    $f = nl_net_file($n['id']);
+    $tmp = $f . '.tmp' . getmypid();
+    if (@file_put_contents($tmp, json_encode($n, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)) === false) return false;
+    return @rename($tmp, $f);
+}
+
+// [id, node] of the net running now, or null
+function nl_active() {
+    $f = NL_NETS . '/active';
+    if (!is_file($f) || is_link($f)) return null;
+    $p = preg_split('/\s+/', trim((string)@file_get_contents($f)));
+    if (count($p) < 2 || !preg_match(NL_ID_RE, $p[0]) || !preg_match('/^[0-9]{3,7}$/', $p[1])) return null;
+    return [$p[0], $p[1]];
+}
+
+// every saved net, newest first
+function nl_all_nets() {
+    $out = [];
+    foreach (glob(NL_NETS . '/*.json') ?: [] as $f) {
+        $id = basename($f, '.json');
+        if (!preg_match(NL_ID_RE, $id)) continue;
+        $n = nl_load_net($id);
+        if ($n) $out[] = $n;
+    }
+    usort($out, function ($a, $b) { return strcmp($b['id'], $a['id']); });
+    return $out;
+}
+
+// ---------------------------------------------------------------- names
+// node => ['call'=>, 'name'=>, 'loc'=>, 'desc'=>] from every list this node already has.
+// Each file is read only if it is there; nothing is downloaded.
+function nl_name_map($netId = null) {
+    $m = [];
+    $put = function ($node, $call, $desc, $loc) use (&$m) {
+        $node = trim($node); if ($node === '') return;
+        $e = $m[$node] ?? ['call' => '', 'name' => '', 'loc' => '', 'desc' => ''];
+        if ($e['call'] === '' && trim($call) !== '') $e['call'] = trim($call);
+        if ($e['desc'] === '' && trim($desc) !== '') $e['desc'] = trim($desc);
+        if ($e['loc'] === '' && trim($loc) !== '') $e['loc'] = trim($loc);
+        $m[$node] = $e;
+    };
+    $lines = function ($f) { return is_readable($f) ? (file($f, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: []) : []; };
+
+    // the background service saved EchoLink call signs while the net ran
+    if ($netId && preg_match(NL_ID_RE, $netId))
+        foreach ($lines(NL_LIVE . "/$netId.names") as $ln) { $p = explode('|', $ln); if (count($p) >= 2) $put($p[0], $p[1], '', ''); }
+    // StumpyWare (if installed): its name list and EchoLink list
+    foreach ($lines('/var/www/html/connect-lookup/names.txt') as $ln) { $p = explode('|', $ln); if (count($p) >= 2) $put($p[0], $p[1], '', $p[3] ?? ''); }
+    foreach ($lines('/var/log/asterisk/node-history/elnames.txt') as $ln) { $p = explode('|', $ln); if (count($p) >= 2) $put('3' . trim($p[0]), $p[1], '', ''); }
+    // the AllStarLink node list (node|call|description|location), wherever this node keeps it
+    foreach (['/var/lib/asterisk/astdb.txt', '/var/log/asterisk/astdb.txt'] as $f)
+        foreach ($lines($f) as $ln) { $p = explode('|', $ln); if (count($p) >= 2) $put($p[0], $p[1], $p[2] ?? '', $p[3] ?? ''); }
+    return $m;
+}
+
+// call sign => [person's name, place] from StumpyWare's lookups, if it is installed
+function nl_people() {
+    $o = [];
+    foreach (['/var/log/asterisk/node-history/people.txt' => 0, '/var/log/asterisk/node-history/peopleloc.txt' => 1] as $f => $k) {
+        if (!is_readable($f)) continue;
+        foreach (file($f, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $ln) {
+            $p = explode('|', $ln);
+            if (count($p) < 2) continue;
+            $c = strtoupper(trim($p[0]));
+            if (!isset($o[$c])) $o[$c] = ['', ''];
+            $o[$c][$k] = trim($p[1]);
+        }
+    }
+    return $o;
+}
+
+// the first word of a label that looks like a call sign ("KN4TRV HUB" -> KN4TRV), else ''
+function nl_callsign($s) {
+    $w = strtoupper(preg_split('/[\s\/,]+/', trim((string)$s))[0] ?? '');
+    $w = preg_replace('/-[A-Z0-9]{1,2}$/', '', $w);   // EchoLink -L / -R
+    return preg_match('/^([A-Z][A-Z0-9]{0,2}|[0-9][A-Z][A-Z0-9]?|[0-9]{2}[A-Z])[0-9][A-Z]{1,4}$/', $w) ? $w : '';
+}
+
+// ---------------------------------------------------------------- the roster
+// Rows in check-in order: one per station (all its visits merged) plus the hand-added check-ins.
+function nl_roster(array $net) {
+    $id = $net['id'];
+    $start = (int)$net['start'];
+    $end = isset($net['end']) ? (int)$net['end'] : 0;
+    $until = $end ?: time();
+    $visits = [];   // station => list of [in, out|0]
+    $gaps = [];
+    $f = NL_LIVE . "/$id.events";
+    if (is_readable($f)) {
+        foreach (file($f, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $ln) {
+            $p = explode(' ', trim($ln));
+            if (count($p) < 3 || !ctype_digit($p[0])) continue;
+            $t = (int)$p[0];
+            if ($end && $t > $end) break;   // the service may log once more after End Net
+            if ($p[1] === 'J') { $visits[$p[2]][] = [$t, 0]; }
+            elseif ($p[1] === 'L' && isset($visits[$p[2]])) {
+                $k = count($visits[$p[2]]) - 1;
+                if ($visits[$p[2]][$k][1] === 0) $visits[$p[2]][$k][1] = $t;
+            }
+            elseif ($p[1] === 'GAP' && ctype_digit($p[2])) { $gaps[] = [(int)$p[2], $t]; }
+        }
+    }
+    $names = nl_name_map($id);
+    $people = nl_people();
+    $edits = $net['edits'] ?? [];
+    $rows = [];
+    foreach ($visits as $st => $vs) {
+        $first = $vs[0][0];
+        $last = 0; $secs = 0; $on = false;
+        foreach ($vs as $v) {
+            $o = $v[1] ?: $until;
+            if (!$v[1]) $on = !$end;
+            $secs += max(0, $o - $v[0]);
+            $last = max($last, $o);
+        }
+        $nm = $names[$st] ?? ['call' => '', 'name' => '', 'loc' => '', 'desc' => ''];
+        $call = nl_callsign($nm['call']) ?: nl_callsign($nm['desc']);
+        if ($call === '' && !ctype_digit($st)) $call = nl_callsign($st) ?: strtoupper($st);   // web transceiver / phone portal names
+        if ($call === '' && $nm['call'] !== '') $call = strtoupper($nm['call']);   // an EchoLink conference (*NAME*) or a club label
+        $pp = $people[$call] ?? ['', ''];
+        $r = [
+            'key' => $st, 'node' => ctype_digit($st) ? $st : '', 'call' => $call,
+            'name' => $pp[0], 'loc' => $pp[1] ?: $nm['loc'], 'desc' => $nm['desc'],
+            'in' => $first, 'out' => $on ? 0 : $last, 'mins' => (int)round($secs / 60),
+            'visits' => count($vs), 'on' => $on, 'note' => '', 'hand' => false,
+            'via' => preg_match('/^3[0-9]{6}$/', $st) ? 'EchoLink' : (ctype_digit($st) ? $st : 'web'),
+            'echolink' => (bool)preg_match('/^3[0-9]{6}$/', $st),
+        ];
+        if (isset($edits[$st]) && is_array($edits[$st]))
+            foreach (['call', 'name', 'loc', 'note'] as $k) if (($edits[$st][$k] ?? '') !== '') $r[$k] = $edits[$st][$k];
+        if (!empty($edits[$st]['hide'])) continue;
+        $rows[] = $r;
+    }
+    foreach ($net['walkins'] ?? [] as $i => $w) {
+        // typed in by net control: RF check-ins through the repeater, or anyone the logger cannot see
+        $c = $w['call'] ?? '';
+        $pp = $people[nl_callsign($c)] ?? ['', ''];
+        $rows[] = ['key' => 'w' . $i, 'node' => '', 'call' => $c, 'name' => ($w['name'] ?? '') ?: $pp[0], 'loc' => ($w['loc'] ?? '') ?: $pp[1],
+                   'desc' => '', 'in' => (int)($w['time'] ?? $start), 'out' => 0, 'mins' => null, 'visits' => 1, 'on' => false,
+                   'note' => $w['note'] ?? '', 'hand' => true, 'via' => (($w['via'] ?? 'RF') === 'RF' ? 'RF' : 'by hand'), 'echolink' => false];
+    }
+    usort($rows, function ($a, $b) { return $a['in'] <=> $b['in'] ?: strcmp($a['key'], $b['key']); });
+    return ['rows' => $rows, 'gaps' => $gaps];
+}
+
+function nl_clean($s, $max = 60) {
+    $s = preg_replace('/[\x00-\x1F\x7F]+/', ' ', (string)$s);
+    $s = trim($s);
+    return function_exists('mb_substr') ? mb_substr($s, 0, $max) : substr($s, 0, $max);
+}
+
+function nl_time($t) { return $t ? date('g:i A', $t) : ''; }
+function nl_page_head($title) {
+    echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">';
+    echo '<title>' . h($title) . '</title><link rel="stylesheet" href="style.css?v=' . h(NL_VERSION) . '"></head><body>';
+}
