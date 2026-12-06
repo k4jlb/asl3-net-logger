@@ -320,13 +320,50 @@ function nl_known($maxNets = 100, $before = null, $netName = null) {
             if (empty($seen[$c])) { $k[$c]['nets']++; $seen[$c] = 1; }
         }
     }
+    // My regulars (typed in by net control) are always known: never "New", in the fill-in and the buttons
+    foreach (nl_my_regulars() as $c => $name) {
+        if (!isset($k[$c])) $k[$c] = ['name' => $name, 'loc' => '', 'rf' => 1, 'nets' => 0, 'last' => 0];
+        elseif ($k[$c]['name'] === '') $k[$c]['name'] = $name;
+        $k[$c]['mine'] = true;
+    }
     return $cache[$ck] = $k;
+}
+
+// ---------------------------------------------------------------- My regulars
+// A list net control keeps: one call sign per line, a name after it if wanted ("KD4KOY Jerry").
+const NL_REGFILE = NL_NETS . '/regulars.txt';
+
+// parse the typed list: call sign => name. Lines that do not start with a call sign are left out.
+function nl_parse_regulars($text) {
+    $out = [];
+    foreach (preg_split('/\r\n|\r|\n/', (string)$text) as $ln) {
+        $ln = trim(preg_replace('/[\x00-\x1F\x7F]+/', ' ', $ln));
+        if ($ln === '' || $ln[0] === '#') continue;
+        $p = preg_split('/[\s,;:|\-]+/', $ln, 2);
+        $c = nl_callsign($p[0]);
+        if ($c === '') continue;
+        $name = nl_clean(trim($p[1] ?? '', " \t,;:|-"));
+        if (!isset($out[$c]) || $out[$c] === '') $out[$c] = $name;
+    }
+    return $out;
+}
+function nl_my_regulars() {
+    static $r = null;
+    if ($r === null) $r = is_readable(NL_REGFILE) ? nl_parse_regulars((string)@file_get_contents(NL_REGFILE)) : [];
+    return $r;
+}
+function nl_save_my_regulars(array $list) {
+    ksort($list);
+    $t = "# My regulars (ASL3 Net Logger): one call sign per line, a name after it if wanted\n";
+    foreach ($list as $c => $n) $t .= $c . ($n !== '' ? ' ' . $n : '') . "\n";
+    $tmp = NL_REGFILE . '.tmp' . getmypid();
+    return @file_put_contents($tmp, $t) !== false && @rename($tmp, NL_REGFILE);
 }
 
 // the regulars for a net: from earlier nets with the same name, or from all nets when this name is new
 function nl_known_for(array $net) {
     $k = nl_known(100, null, $net['name'] ?? '');
-    foreach ($k as $v) if ($v['rf'] > 0) return $k;
+    foreach ($k as $v) if ($v['rf'] > 0 && $v['nets'] > 0) return $k;   // My regulars alone do not count as history
     return nl_known();
 }
 

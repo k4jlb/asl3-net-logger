@@ -4,7 +4,11 @@ body { margin: 0; font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, s
 header { display: flex; align-items: baseline; gap: .6em; padding: .6em 1em; background: #1f3a5f; color: #fff; }
 header h1 { margin: 0; font-size: 1.3em; }
 header .ver { opacity: .6; font-size: .8em; }
-header .logout { margin-left: auto; }
+header .hlink { margin-left: auto; color: #fff; }
+header .logout { margin-left: 1em; }
+textarea { font: 1.05em/1.4 ui-monospace, Menlo, Consolas, monospace; padding: .5em; border: 1px solid #b8c2d2; border-radius: 6px; width: 100%; }
+pre.ex { background: #f4f6f9; padding: .5em .8em; border-radius: 6px; }
+.ok { color: #1e6b3f; background: #e6f4ea; padding: .5em .8em; border-radius: 6px; }
 header .link { color: #fff; }
 main { max-width: 1100px; margin: 0 auto; padding: 1em; }
 h2 { margin: 0 0 .5em; font-size: 1.15em; }
@@ -26,6 +30,7 @@ button.link { background: none; color: #1f3a5f; text-decoration: underline; padd
 .list tr.on td:first-child { border-left: 4px solid #2e8b57; }
 .list tr.left { color: #6b7587; }
 .list tr.hand td:first-child { border-left: 4px solid #c9a227; }
+.list tr.hand td, .list tr.rf td { background: #e3f0fd; }   /* RF check-ins: light blue */
 .note { font-size: .8em; color: #8a6d00; }
 .dim { color: #7a8496; }
 .warn { color: #8a2b00; background: #fff3e6; padding: .5em .8em; border-radius: 6px; }
@@ -45,8 +50,7 @@ button.ci.yes, span.ci.yes { background: #e6f4ea; color: #1e6b3f; border: 1px so
 .list tr.isci .note, .list tr.isci .dim { font-weight: 400; }
 form.inl { display: inline; }
 .newtag { display: inline-block; background: #1565c0; color: #fff; font-size: .7em; font-weight: 700; padding: .1em .45em; border-radius: 4px; vertical-align: middle; }
-.list tr.isnew td { background: #e3f0fd; }
-.list tr.isnew.isci td { background: #cfe3fa; }
+.list tr.isnew td:first-child { box-shadow: inset 5px 0 0 #1565c0; }   /* New: blue tag and a blue bar */
 .justtag { display: inline-block; background: #f2b705; color: #3d2e00; font-size: .7em; font-weight: 700; padding: .1em .45em; border-radius: 4px; vertical-align: middle; }
 .list tr.justin td { background: #fff6c2; }
 .list tr.justin.flash td { animation: nlflash 1s ease-in-out 3; }
@@ -70,6 +74,6 @@ dialog h3 { margin: 0; }
   main { max-width: none; padding: 0; }
   .list th, .list td { padding: 3pt 5pt; border-bottom: 1px solid #999; }
   .list tr { page-break-inside: avoid; }
-  .list tr.isnew td { background: #e3f0fd; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .list tr.hand td, .list tr.rf td { background: #e3f0fd; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .newtag { -webkit-print-color-adjust: exact; print-color-adjust: exact; border: 1px solid #1565c0; }
 }

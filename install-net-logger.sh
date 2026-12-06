@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.4.0"
+VERSION="0.5.0"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -262,7 +262,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.4.0';
+const NL_VERSION = '0.5.0';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -576,13 +576,50 @@ function nl_known($maxNets = 100, $before = null, $netName = null) {
             if (empty($seen[$c])) { $k[$c]['nets']++; $seen[$c] = 1; }
         }
     }
+    // My regulars (typed in by net control) are always known: never "New", in the fill-in and the buttons
+    foreach (nl_my_regulars() as $c => $name) {
+        if (!isset($k[$c])) $k[$c] = ['name' => $name, 'loc' => '', 'rf' => 1, 'nets' => 0, 'last' => 0];
+        elseif ($k[$c]['name'] === '') $k[$c]['name'] = $name;
+        $k[$c]['mine'] = true;
+    }
     return $cache[$ck] = $k;
+}
+
+// ---------------------------------------------------------------- My regulars
+// A list net control keeps: one call sign per line, a name after it if wanted ("KD4KOY Jerry").
+const NL_REGFILE = NL_NETS . '/regulars.txt';
+
+// parse the typed list: call sign => name. Lines that do not start with a call sign are left out.
+function nl_parse_regulars($text) {
+    $out = [];
+    foreach (preg_split('/\r\n|\r|\n/', (string)$text) as $ln) {
+        $ln = trim(preg_replace('/[\x00-\x1F\x7F]+/', ' ', $ln));
+        if ($ln === '' || $ln[0] === '#') continue;
+        $p = preg_split('/[\s,;:|\-]+/', $ln, 2);
+        $c = nl_callsign($p[0]);
+        if ($c === '') continue;
+        $name = nl_clean(trim($p[1] ?? '', " \t,;:|-"));
+        if (!isset($out[$c]) || $out[$c] === '') $out[$c] = $name;
+    }
+    return $out;
+}
+function nl_my_regulars() {
+    static $r = null;
+    if ($r === null) $r = is_readable(NL_REGFILE) ? nl_parse_regulars((string)@file_get_contents(NL_REGFILE)) : [];
+    return $r;
+}
+function nl_save_my_regulars(array $list) {
+    ksort($list);
+    $t = "# My regulars (ASL3 Net Logger): one call sign per line, a name after it if wanted\n";
+    foreach ($list as $c => $n) $t .= $c . ($n !== '' ? ' ' . $n : '') . "\n";
+    $tmp = NL_REGFILE . '.tmp' . getmypid();
+    return @file_put_contents($tmp, $t) !== false && @rename($tmp, NL_REGFILE);
 }
 
 // the regulars for a net: from earlier nets with the same name, or from all nets when this name is new
 function nl_known_for(array $net) {
     $k = nl_known(100, null, $net['name'] ?? '');
-    foreach ($k as $v) if ($v['rf'] > 0) return $k;
+    foreach ($k as $v) if ($v['rf'] > 0 && $v['nets'] > 0) return $k;   // My regulars alone do not count as history
     return nl_known();
 }
 
@@ -794,6 +831,7 @@ if ($in && $net && ($_GET['part'] ?? '') === 'table') {
 // ---------------------------------------------------------------- page
 nl_page_head($net ? $net['name'] . ' - Net Logger' : 'Net Logger');
 echo '<header><h1>Net Logger</h1><span class="ver">' . h(NL_VERSION) . '</span>';
+if ($in) echo '<a class="hlink" href="regulars.php">My regulars</a>';
 if ($in) echo '<form method="post" class="logout"><input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><button name="do" value="logout" class="link">Log out</button></form>';
 echo '</header><main>';
 if ($msg !== '') echo '<p class="warn">' . h($msg) . '</p>';
@@ -1003,7 +1041,8 @@ $table = function (array $list) use ($how) {
                  . '<input type="hidden" name="key" value="' . h(implode(',', $x['keys'])) . '">' . ($x['ci'] ? '<button class="ci yes" title="Move back to Also linked">&#10003;</button>'
                  : '<input type="hidden" name="on" value="1"><button class="ci">Check in</button>') . '</form> ';
         }
-        echo '<tr' . (!empty($x['new']) ? ' class="isnew"' : '') . '><td>' . $i . '</td><td>' . $btn . '<b>' . h($x['call'] ?: '?') . '</b>' . (!empty($x['new']) ? ' <span class="newtag">New</span>' : '') . '</td><td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
+        $cl = trim((!empty($x['new']) ? 'isnew ' : '') . ($x['hand'] ? 'rf' : ''));
+        echo '<tr' . ($cl !== '' ? ' class="' . $cl . '"' : '') . '><td>' . $i . '</td><td>' . $btn . '<b>' . h($x['call'] ?: '?') . '</b>' . (!empty($x['new']) ? ' <span class="newtag">New</span>' : '') . '</td><td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
         echo '<td>' . h($how($x)) . '</td><td>' . h(nl_time($x['in'])) . '</td><td>' . h($x['on'] ? 'on' : nl_time($x['out'])) . '</td><td>' . h($x['mins'] ?? '') . '</td><td>' . h($x['note']) . '</td></tr>';
     }
     echo '</tbody></table>';
@@ -1039,6 +1078,44 @@ echo '<p class="foot">Logged by ASL3 Net Logger ' . h(NL_VERSION) . '. Linked st
 echo '</main></body></html>';
 NL_EOF_ROSTER
 }
+emit_regulars() { cat <<'NL_EOF_REGULARS'
+<?php
+// net-logger-installer-v1
+// ASL3 Net Logger - My regulars: the stations net control already knows (one call sign per line, a name after it if wanted).
+// They are never tagged New, they pop up while typing, and they can show as tap buttons for RF check-ins.
+require __DIR__ . '/common.php';
+nl_require_login();
+header('Cache-Control: no-store');
+header('X-Frame-Options: DENY');
+
+$msg = '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!nl_csrf_ok()) $msg = 'The page was out of date. Please try again.';
+    else {
+        $list = nl_parse_regulars($_POST['list'] ?? '');
+        if (nl_save_my_regulars($list)) { header('Location: regulars.php?saved=' . count($list)); exit; }
+        $msg = 'Could not save the list (cannot write ' . NL_NETS . ').';
+    }
+}
+
+nl_page_head('My regulars - Net Logger');
+echo '<header><h1>Net Logger</h1><span class="ver">' . h(NL_VERSION) . '</span></header><main>';
+echo '<p><a href="./">&larr; Back to the net</a></p>';
+if ($msg !== '') echo '<p class="warn">' . h($msg) . '</p>';
+if (isset($_GET['saved'])) echo '<p class="ok">Saved. ' . (int)$_GET['saved'] . ' call signs on your list.</p>';
+$cur = nl_my_regulars();
+$text = '';
+foreach ($cur as $c => $n) $text .= $c . ($n !== '' ? ' ' . $n : '') . "\n";
+echo '<form method="post" class="box grid"><input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '">';
+echo '<h2>My regulars (' . count($cur) . ')</h2>';
+echo '<p>Type or paste the stations that check in with you, <b>one per line</b>: the call sign, then a first name if you want. For example:</p>';
+echo '<pre class="ex">KD4KOY Jerry' . "\n" . 'KD4HZN Charles' . "\n" . 'WA1TDH</pre>';
+echo '<p class="dim">People on this list are never marked <span class="newtag">New</span>. They pop up when you type in the RF box, and the RF ones can show as tap buttons. Anyone who was on an earlier net is already known; you only need to add the rest.</p>';
+echo '<textarea name="list" rows="14" autocapitalize="characters" spellcheck="false" placeholder="KD4KOY Jerry">' . h($text) . '</textarea>';
+echo '<button>Save my regulars</button></form>';
+echo '</main></body></html>';
+NL_EOF_REGULARS
+}
 emit_css() { cat <<'NL_EOF_CSS'
 /* net-logger-installer-v1 */
 * { box-sizing: border-box; }
@@ -1046,7 +1123,11 @@ body { margin: 0; font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, s
 header { display: flex; align-items: baseline; gap: .6em; padding: .6em 1em; background: #1f3a5f; color: #fff; }
 header h1 { margin: 0; font-size: 1.3em; }
 header .ver { opacity: .6; font-size: .8em; }
-header .logout { margin-left: auto; }
+header .hlink { margin-left: auto; color: #fff; }
+header .logout { margin-left: 1em; }
+textarea { font: 1.05em/1.4 ui-monospace, Menlo, Consolas, monospace; padding: .5em; border: 1px solid #b8c2d2; border-radius: 6px; width: 100%; }
+pre.ex { background: #f4f6f9; padding: .5em .8em; border-radius: 6px; }
+.ok { color: #1e6b3f; background: #e6f4ea; padding: .5em .8em; border-radius: 6px; }
 header .link { color: #fff; }
 main { max-width: 1100px; margin: 0 auto; padding: 1em; }
 h2 { margin: 0 0 .5em; font-size: 1.15em; }
@@ -1068,6 +1149,7 @@ button.link { background: none; color: #1f3a5f; text-decoration: underline; padd
 .list tr.on td:first-child { border-left: 4px solid #2e8b57; }
 .list tr.left { color: #6b7587; }
 .list tr.hand td:first-child { border-left: 4px solid #c9a227; }
+.list tr.hand td, .list tr.rf td { background: #e3f0fd; }   /* RF check-ins: light blue */
 .note { font-size: .8em; color: #8a6d00; }
 .dim { color: #7a8496; }
 .warn { color: #8a2b00; background: #fff3e6; padding: .5em .8em; border-radius: 6px; }
@@ -1087,8 +1169,7 @@ button.ci.yes, span.ci.yes { background: #e6f4ea; color: #1e6b3f; border: 1px so
 .list tr.isci .note, .list tr.isci .dim { font-weight: 400; }
 form.inl { display: inline; }
 .newtag { display: inline-block; background: #1565c0; color: #fff; font-size: .7em; font-weight: 700; padding: .1em .45em; border-radius: 4px; vertical-align: middle; }
-.list tr.isnew td { background: #e3f0fd; }
-.list tr.isnew.isci td { background: #cfe3fa; }
+.list tr.isnew td:first-child { box-shadow: inset 5px 0 0 #1565c0; }   /* New: blue tag and a blue bar */
 .justtag { display: inline-block; background: #f2b705; color: #3d2e00; font-size: .7em; font-weight: 700; padding: .1em .45em; border-radius: 4px; vertical-align: middle; }
 .list tr.justin td { background: #fff6c2; }
 .list tr.justin.flash td { animation: nlflash 1s ease-in-out 3; }
@@ -1112,7 +1193,7 @@ dialog h3 { margin: 0; }
   main { max-width: none; padding: 0; }
   .list th, .list td { padding: 3pt 5pt; border-bottom: 1px solid #999; }
   .list tr { page-break-inside: avoid; }
-  .list tr.isnew td { background: #e3f0fd; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .list tr.hand td, .list tr.rf td { background: #e3f0fd; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .newtag { -webkit-print-color-adjust: exact; print-color-adjust: exact; border: 1px solid #1565c0; }
 }
 NL_EOF_CSS
@@ -1260,6 +1341,7 @@ install -d -o root -g root -m 755 "$WEB"
 emit_common > "$WEB/common.php"
 emit_index  > "$WEB/index.php"
 emit_roster > "$WEB/roster.php"
+emit_regulars > "$WEB/regulars.php"
 emit_css    > "$WEB/style.css"
 chmod 644 "$WEB"/*
 note "web page installed in $WEB"

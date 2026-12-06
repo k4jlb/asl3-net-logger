@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0 (2026-12-06)
+
+- **My regulars** page (link at the top of the net page): type or paste your regulars, one call
+  sign per line, a first name after it if wanted ("KD4KOY Jerry"). They are never tagged New,
+  they pop up while typing, and they can show as RF tap buttons, from the very first net.
+  Saved in `/var/lib/net-logger/nets/regulars.txt` (kept on update and uninstall).
+- **New** now means: not on any earlier net **and** not on My regulars. A New line has the blue
+  tag and a blue bar at the left.
+- **RF check-ins** now have a light blue line (on screen and on paper), so they are easy to tell
+  apart from linked stations. This blue does not mean New.
+
 ## 0.4.0 (2026-12-06)
 
 - **Sort by first name**: a switch on the net page, under "One line per call sign":
