@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.0 (2026-12-06)
+
+- **Check in** button on each linked station. The roster now has two lists: "Checked in" and
+  "Also linked, did not check in". Quick visits under 5 minutes are left off the second list
+  (choose 0, 2, 5, 10, 15 or 30 on the roster page). The spreadsheet keeps everyone, with a
+  "Checked in" column. Check in can also be tapped on the roster after the net.
+- **Regulars** buttons: RF check-ins from earlier nets, one tap to check them in again.
+- **Fill-in while typing** call signs, from earlier nets; name and place filled in for you.
+- **One line per call sign** (on by default): a station on two nodes, or on a node and RF,
+  shows once. Can be switched off on the net page or the roster.
+- Each finished net now keeps a short list of who it logged, for the regulars and fill-in.
+  Nets from 0.1 get theirs the first time they are needed.
+- Fixed: number-like node keys are handled as text everywhere (no PHP 8.1+ notices).
+
 ## 0.1.1 (2026-12-06)
 
 - The installer's last self-check now follows a redirect from http to https and also tries https, so nodes

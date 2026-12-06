@@ -1,50 +1,97 @@
 <?php
 // net-logger-installer-v1
 // ASL3 Net Logger - the roster of one net, ready to print, or as a spreadsheet file (?csv=1).
+// Two lists: "Checked in" (stations net control marked, and every RF check-in typed in), then
+// "Also linked" (stations that linked but did not check in), leaving out quick visits under ?min= minutes.
 require __DIR__ . '/common.php';
 nl_require_login();
 header('Cache-Control: no-store');
 
 $net = nl_load_net($_GET['id'] ?? '');
 if (!$net) { http_response_code(404); nl_page_head('Not found'); echo '<main><p>That net was not found. <a href="./">Back</a></p></main></body></html>'; exit; }
-$r = nl_roster($net);
+// marking a station as checked in (or taking it back) after the net, from this page
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'ci' && nl_csrf_ok()) {
+    foreach (array_slice(array_filter(explode(',', (string)($_POST['key'] ?? ''))), 0, 20) as $k)
+        if (preg_match('/^[0-9A-Za-z-]{1,20}$/', $k)) $net['edits'][$k] = array_merge($net['edits'][$k] ?? [], ['ci' => !empty($_POST['on'])]);
+    nl_save_net($net);
+    header('Location: ' . ($_SERVER['REQUEST_URI'] ?? 'roster.php?id=' . urlencode($net['id'])));
+    exit;
+}
+$all = !empty($_GET['all']);   // every node on its own line, instead of one line per call sign
+$MINS = [0, 2, 5, 10, 15, 30];
+$min = isset($_GET['min']) && in_array((int)$_GET['min'], $MINS, true) ? (int)$_GET['min'] : 5;
+$r = nl_roster($net, $all ? false : null);
 $rows = $r['rows'];
 $end = $net['end'] ?? 0;
+$ci = array_values(array_filter($rows, function ($x) { return $x['ci']; }));
+$linked = array_values(array_filter($rows, function ($x) { return !$x['ci']; }));
+$short = array_values(array_filter($linked, function ($x) use ($min) { return (int)$x['mins'] < $min; }));
+$linkedShown = array_values(array_filter($linked, function ($x) use ($min) { return (int)$x['mins'] >= $min; }));
+
+$how = function ($x) { return $x['echolink'] ? 'EchoLink' : $x['via']; };
 
 if (!empty($_GET['csv'])) {
+    // the spreadsheet has every station, with a "Checked in" column, so nothing is lost
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="net-' . $net['id'] . '.csv"');
     $o = fopen('php://output', 'w');
     $cell = function ($v) { $v = (string)$v; return preg_match('/^[=+\-@]/', $v) ? "'" . $v : $v; };   // no spreadsheet formulas
-    fputcsv($o, ['#', 'Call', 'Name', 'Location', 'Node / how', 'Time in', 'Time out', 'Minutes', 'Note']);
+    fputcsv($o, ['#', 'Checked in', 'Call', 'Name', 'Location', 'Node / how', 'Time in', 'Time out', 'Minutes', 'Note']);
     $i = 0;
-    foreach ($rows as $x) {
+    foreach (array_merge($ci, $linked) as $x) {
         $i++;
-        fputcsv($o, array_map($cell, [$i, $x['call'], $x['name'], $x['loc'], $x['echolink'] ? 'EchoLink ' . substr($x['key'], 1) : $x['via'],
+        fputcsv($o, array_map($cell, [$i, $x['ci'] ? 'yes' : 'no', $x['call'], $x['name'], $x['loc'], $x['echolink'] ? 'EchoLink ' . substr($x['key'], 1) : $x['via'],
                      date('H:i', $x['in']), $x['out'] ? date('H:i', $x['out']) : '', $x['mins'] ?? '', $x['note']]));
     }
     fclose($o);
     exit;
 }
 
+$self = function (array $set) use ($net, $all, $min) {
+    $q = ['id' => $net['id'], 'min' => $min] + ($all ? ['all' => 1] : []);
+    foreach ($set as $k => $v) { if ($v === null) unset($q[$k]); else $q[$k] = $v; }
+    return 'roster.php?' . http_build_query($q);
+};
+$table = function (array $list) use ($how) {
+    if (!$list) { echo '<p class="dim">None.</p>'; return; }
+    echo '<table class="list"><thead><tr><th>#</th><th>Call</th><th>Name</th><th>Location</th><th>Node / how</th><th>In</th><th>Out</th><th>Min</th><th>Note</th></tr></thead><tbody>';
+    $i = 0;
+    foreach ($list as $x) {
+        $i++;
+        $btn = '';
+        if (!$x['hand']) {
+            $btn = '<form method="post" class="noprint inl"><input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="ci">'
+                 . '<input type="hidden" name="key" value="' . h(implode(',', $x['keys'])) . '">' . ($x['ci'] ? '<button class="ci yes" title="Move back to Also linked">&#10003;</button>'
+                 : '<input type="hidden" name="on" value="1"><button class="ci">Check in</button>') . '</form> ';
+        }
+        echo '<tr><td>' . $i . '</td><td>' . $btn . '<b>' . h($x['call'] ?: '?') . '</b></td><td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
+        echo '<td>' . h($how($x)) . '</td><td>' . h(nl_time($x['in'])) . '</td><td>' . h($x['on'] ? 'on' : nl_time($x['out'])) . '</td><td>' . h($x['mins'] ?? '') . '</td><td>' . h($x['note']) . '</td></tr>';
+    }
+    echo '</tbody></table>';
+};
+
 nl_page_head($net['name'] . ' roster');
 echo '<main class="roster">';
-echo '<p class="noprint"><a href="./">&larr; Net Logger</a> &nbsp; <button onclick="window.print()">Print</button> &nbsp; <a href="roster.php?id=' . h(urlencode($net['id'])) . '&amp;csv=1">Save as spreadsheet (CSV)</a></p>';
+echo '<div class="noprint box"><p><a href="./">&larr; Net Logger</a> &nbsp; <button onclick="window.print()">Print</button> &nbsp; <a href="' . h($self(['csv' => 1])) . '">Save as spreadsheet (CSV)</a></p>';
+echo '<p>Leave off stations that only linked for less than: ';
+foreach ($MINS as $m) echo $m === $min ? ' <b>' . ($m ?: 'show all') . ($m ? ' min' : '') . '</b>' : ' <a href="' . h($self(['min' => $m])) . '">' . ($m ?: 'show all') . ($m ? ' min' : '') . '</a>';
+echo '<br><a href="' . h($self(['all' => $all ? null : 1])) . '">' . ($all ? 'One line per call sign' : 'Show every node on its own line') . '</a></p></div>';
+
 echo '<h1>' . h($net['name']) . '</h1>';
 echo '<p>' . h(date('l, F j, Y', $net['start'])) . ' &nbsp;|&nbsp; ' . h(nl_time($net['start'])) . ' to ' . ($end ? h(nl_time($end)) : '<b>still running</b>');
 if ($end) echo ' (' . (int)round(($end - $net['start']) / 60) . ' min)';
 echo ' &nbsp;|&nbsp; Node ' . h($net['node']);
 if (!empty($net['netcontrol'])) echo ' &nbsp;|&nbsp; Net control: <b>' . h($net['netcontrol']) . '</b>';
-echo '</p><p><b>' . count($rows) . '</b> check-ins</p>';
-echo '<table class="list"><thead><tr><th>#</th><th>Call</th><th>Name</th><th>Location</th><th>Node / how</th><th>In</th><th>Out</th><th>Min</th><th>Note</th></tr></thead><tbody>';
-$i = 0;
-foreach ($rows as $x) {
-    $i++;
-    echo '<tr><td>' . $i . '</td><td><b>' . h($x['call'] ?: '?') . '</b></td><td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
-    echo '<td>' . h($x['via']) . '</td>';
-    echo '<td>' . h(nl_time($x['in'])) . '</td><td>' . h($x['on'] ? 'on' : nl_time($x['out'])) . '</td><td>' . h($x['mins'] ?? '') . '</td><td>' . h($x['note']) . '</td></tr>';
-}
-echo '</tbody></table>';
+echo '</p>';
+
+echo '<h2 class="sec">Checked in: ' . count($ci) . '</h2>';
+if (!$ci && $linked) echo '<p class="dim noprint">No linked station was marked as checked in. Use the Check in button on the net page while the net runs, or look at the list below.</p>';
+$table($ci);
+
+echo '<h2 class="sec">Also linked, did not check in: ' . count($linkedShown) . '</h2>';
+$table($linkedShown);
+if ($short) echo '<p class="dim">' . count($short) . ' more linked for less than ' . $min . ' minutes and are left off. <a class="noprint" href="' . h($self(['min' => 0])) . '">Show them</a></p>';
+
 foreach ($r['gaps'] as $g) echo '<p class="warn">Not logged from ' . h(nl_time($g[0])) . ' to ' . h(nl_time($g[1])) . ' (the node or the logger restarted).</p>';
 echo '<p class="foot">Logged by ASL3 Net Logger ' . h(NL_VERSION) . '. Linked stations are logged by node (a node with several people on it counts once). RF check-ins through the repeater were typed in by net control and show "RF".</p>';
 echo '</main></body></html>';

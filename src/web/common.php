@@ -174,7 +174,7 @@ function nl_callsign($s) {
 
 // ---------------------------------------------------------------- the roster
 // Rows in check-in order: one per station (all its visits merged) plus the hand-added check-ins.
-function nl_roster(array $net) {
+function nl_roster(array $net, $merge = null) {
     $id = $net['id'];
     $start = (int)$net['start'];
     $end = isset($net['end']) ? (int)$net['end'] : 0;
@@ -201,6 +201,7 @@ function nl_roster(array $net) {
     $edits = $net['edits'] ?? [];
     $rows = [];
     foreach ($visits as $st => $vs) {
+        $st = (string)$st;   // PHP turns number-like keys into integers
         $first = $vs[0][0];
         $last = 0; $secs = 0; $on = false;
         foreach ($vs as $v) {
@@ -218,7 +219,7 @@ function nl_roster(array $net) {
             'key' => $st, 'node' => ctype_digit($st) ? $st : '', 'call' => $call,
             'name' => $pp[0], 'loc' => $pp[1] ?: $nm['loc'], 'desc' => $nm['desc'],
             'in' => $first, 'out' => $on ? 0 : $last, 'mins' => (int)round($secs / 60),
-            'visits' => count($vs), 'on' => $on, 'note' => '', 'hand' => false,
+            'visits' => count($vs), 'on' => $on, 'note' => '', 'hand' => false, 'ci' => !empty($edits[$st]['ci']),
             'via' => preg_match('/^3[0-9]{6}$/', $st) ? 'EchoLink' : (ctype_digit($st) ? $st : 'web'),
             'echolink' => (bool)preg_match('/^3[0-9]{6}$/', $st),
         ];
@@ -233,10 +234,80 @@ function nl_roster(array $net) {
         $pp = $people[nl_callsign($c)] ?? ['', ''];
         $rows[] = ['key' => 'w' . $i, 'node' => '', 'call' => $c, 'name' => ($w['name'] ?? '') ?: $pp[0], 'loc' => ($w['loc'] ?? '') ?: $pp[1],
                    'desc' => '', 'in' => (int)($w['time'] ?? $start), 'out' => 0, 'mins' => null, 'visits' => 1, 'on' => false,
-                   'note' => $w['note'] ?? '', 'hand' => true, 'via' => (($w['via'] ?? 'RF') === 'RF' ? 'RF' : 'by hand'), 'echolink' => false];
+                   'note' => $w['note'] ?? '', 'hand' => true, 'ci' => true, 'via' => (($w['via'] ?? 'RF') === 'RF' ? 'RF' : 'by hand'), 'echolink' => false];
     }
-    usort($rows, function ($a, $b) { return $a['in'] <=> $b['in'] ?: strcmp($a['key'], $b['key']); });
+    usort($rows, function ($a, $b) { return $a['in'] <=> $b['in'] ?: strcmp((string)$a['key'], (string)$b['key']); });
+    foreach ($rows as &$x) { $x['key'] = (string)$x['key']; $x['keys'] = [$x['key']]; } unset($x);
+    if ($merge === null) $merge = !isset($net['merge']) || $net['merge'];   // one line per call sign unless switched off
+    if ($merge) $rows = nl_merge_rows($rows);
     return ['rows' => $rows, 'gaps' => $gaps];
+}
+
+// One line per call sign: a station that came in on two nodes (or on a node and on RF) is shown once.
+// Time in = the earliest, time out = the latest (or "on now"), minutes = the longest single line, nodes listed together.
+function nl_merge_rows(array $rows) {
+    $out = []; $at = [];
+    foreach ($rows as $x) {
+        $c = nl_callsign($x['call']) ?: '';
+        if ($c === '' || !isset($at[$c])) { if ($c !== '') $at[$c] = count($out); $out[] = $x; continue; }
+        $m = &$out[$at[$c]];
+        $m['keys'][] = $x['key'];
+        if ($m['name'] === '') $m['name'] = $x['name'];
+        if ($m['loc'] === '') $m['loc'] = $x['loc'];
+        if ($x['note'] !== '' && strpos($m['note'], $x['note']) === false) $m['note'] = trim($m['note'] . '; ' . $x['note'], '; ');
+        if (strpos(', ' . $m['via'] . ',', ', ' . $x['via'] . ',') === false) $m['via'] .= ', ' . $x['via'];
+        $m['on'] = $m['on'] || $x['on'];
+        $m['out'] = $m['on'] ? 0 : max($m['out'], $x['out']);
+        if ($x['mins'] !== null) $m['mins'] = max((int)$m['mins'], $x['mins']);
+        $m['hand'] = $m['hand'] && $x['hand'];
+        $m['ci'] = $m['ci'] || $x['ci'];
+        $m['echolink'] = $m['echolink'] && $x['echolink'];
+        unset($m);
+    }
+    return $out;
+}
+
+// ---------------------------------------------------------------- past nets: regulars and call sign fill-in
+// What each finished net logged, kept in its file after End Net so old rosters need not be worked out again.
+// Each line: [call, name, location, how they came in]
+function nl_summary(array &$net) {
+    if (isset($net['summary']) && is_array($net['summary'])) return $net['summary'];
+    $sum = [];
+    foreach (nl_roster($net, false)['rows'] as $x)
+        if (($c = nl_callsign($x['call'])) !== '') $sum[] = [$c, $x['name'], $x['loc'], $x['hand'] ? $x['via'] : 'link'];
+    $net['summary'] = $sum;
+    if (!empty($net['end'])) nl_save_net($net);   // nets from 0.1 get their summary the first time
+    return $sum;
+}
+
+// call sign => ['name', 'loc', 'rf' => RF check-ins, 'nets' => nets seen, 'last' => last net start], from finished nets
+function nl_known($maxNets = 100) {
+    $k = [];
+    $n = 0;
+    foreach (nl_all_nets() as $net) {
+        if (empty($net['end'])) continue;
+        if (++$n > $maxNets) break;
+        $seen = [];
+        foreach (nl_summary($net) as $l) {
+            [$c, $name, $loc, $via] = $l + ['', '', '', ''];
+            if (!isset($k[$c])) $k[$c] = ['name' => $name, 'loc' => $loc, 'rf' => 0, 'nets' => 0, 'last' => (int)$net['start']];
+            if ($k[$c]['name'] === '') $k[$c]['name'] = $name;   // nets come newest first, so the newest name wins
+            if ($k[$c]['loc'] === '') $k[$c]['loc'] = $loc;
+            if ($via === 'RF') $k[$c]['rf']++;
+            if (empty($seen[$c])) { $k[$c]['nets']++; $seen[$c] = 1; }
+        }
+    }
+    return $k;
+}
+
+// the RF regulars to show as tap buttons: called in on RF before, not checked in tonight, most often first
+function nl_regulars(array $known, array $rows, $max = 30) {
+    $here = [];
+    foreach ($rows as $x) if (($c = nl_callsign($x['call'])) !== '') $here[$c] = 1;
+    $r = [];
+    foreach ($known as $c => $v) if ($v['rf'] > 0 && empty($here[$c])) $r[$c] = $v;
+    uksort($r, function ($a, $b) use ($r) { return [$r[$b]['rf'], $r[$b]['last']] <=> [$r[$a]['rf'], $r[$a]['last']] ?: strcmp($a, $b); });
+    return array_slice($r, 0, $max, true);
 }
 
 function nl_clean($s, $max = 60) {
