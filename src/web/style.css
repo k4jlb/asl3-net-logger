@@ -77,3 +77,6 @@ dialog h3 { margin: 0; }
   .list tr.hand td, .list tr.rf td { background: #e3f0fd; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .newtag { -webkit-print-color-adjust: exact; print-color-adjust: exact; border: 1px solid #1565c0; }
 }
+button.del { background: #b3261e; }
+.delrow { border-top: 1px solid #ddd; margin-top: .6em; padding-top: .6em; }
+ul.past form.inl button.del { margin-left: .4em; padding: .3em .8em; font-size: .8em; }

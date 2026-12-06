@@ -36,6 +36,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         || !@rename(NL_NETS . '/active.tmp', NL_NETS . '/active')) $msg = 'Could not start the net (cannot write ' . NL_NETS . ').';
                 else { header('Location: ./'); exit; }
             }
+        } elseif ($do === 'delnet') {
+            // delete one past net (its file in nets/; the logger tidies its own log of it later)
+            $id = (string)($_POST['id'] ?? '');
+            if (!preg_match(NL_ID_RE, $id) || ($act && $act[0] === $id)) $msg = 'That net cannot be deleted while it is running.';
+            elseif (!is_file(nl_net_file($id)) || !@unlink(nl_net_file($id))) $msg = 'Could not delete that net.';
+            else { header('Location: ./'); exit; }
+        } elseif ($do === 'lookup') {
+            nl_save_setting('lookup', !empty($_POST['on']) ? 'on' : 'off');   // read by the background logger too
+            header('Location: ./'); exit;
         } elseif ($act && ($net = nl_load_net($act[0]))) {
             if ($do === 'end') {
                 $net['end'] = time();
@@ -76,13 +85,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                          'loc' => nl_clean($_POST['loc'] ?? ''), 'note' => nl_clean($_POST['note'] ?? '')];
                 // one line can stand for several (one line per call sign): change them all.
                 // Hand-added lines are removed from the end backwards, so the other numbers stay right.
+                // Delete: a typed check-in is removed; a linked station is left off this net's list and roster
+                // (its link times stay in the log, so nothing else changes).
+                $del = !empty($_POST['remove']);
                 $drop = [];
                 foreach ($keys as $k) {
                     if (preg_match('/^w([0-9]+)$/', $k, $m) && isset($net['walkins'][(int)$m[1]])) {
-                        if (!empty($_POST['remove'])) $drop[] = (int)$m[1];
+                        if ($del) $drop[] = (int)$m[1];
                         else foreach ($vals as $f => $v) $net['walkins'][(int)$m[1]][$f] = $v;
                     } elseif (preg_match('/^[0-9A-Za-z-]{1,20}$/', $k)) {
-                        $net['edits'][$k] = array_merge($net['edits'][$k] ?? [], $vals, ['hide' => !empty($_POST['remove'])]);
+                        $net['edits'][$k] = $del ? array_merge($net['edits'][$k] ?? [], ['hide' => true, 'ci' => false])
+                                                 : array_merge($net['edits'][$k] ?? [], $vals, ['hide' => false]);
                     }
                 }
                 rsort($drop);
@@ -181,6 +194,9 @@ if (!$in) {
     $merge = !isset($net['merge']) || $net['merge'];
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="merge"><input type="hidden" name="on" value="' . ($merge ? '' : '1') . '">';
     echo 'One line per call sign: <b>' . ($merge ? 'On' : 'Off') . '</b> <button class="small">' . ($merge ? 'Show every node' : 'Turn on') . '</button></form>';
+    $lk = nl_lookup_on();
+    echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="lookup"><input type="hidden" name="on" value="' . ($lk ? '' : '1') . '">';
+    echo 'Look up missing names online: <b>' . ($lk ? 'On' : 'Off') . '</b> <button class="small">' . ($lk ? 'Turn off' : 'Turn on') . '</button></form>';
     echo '<p class="switch">Sound when someone links in: <b id="sndstate">On</b> <button type="button" class="small" id="sndbtn">Turn off</button></p>';
     $byName = nl_sort_mode() === 'name';
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="sort"><input type="hidden" name="by" value="' . ($byName ? 'time' : 'name') . '">';
@@ -198,8 +214,9 @@ if (!$in) {
     echo '<dialog id="ed"><form method="post" class="grid">' . $tok . '<input type="hidden" name="do" value="edit"><input type="hidden" name="key">';
     echo '<h3>Fix this check-in</h3><label>Call sign <input name="call" maxlength="15"></label><label>Name <input name="name" maxlength="60"></label>';
     echo '<label>Location <input name="loc" maxlength="60"></label><label>Note <input name="note" maxlength="60"></label>';
-    echo '<label class="chk"><input type="checkbox" name="remove" value="1"> Leave off the roster</label>';
-    echo '<div><button>Save</button> <button type="button" class="link" onclick="this.closest(\'dialog\').close()">Cancel</button></div></form></dialog>';
+    echo '<div><button>Save</button> <button type="button" class="link" onclick="this.closest(\'dialog\').close()">Cancel</button></div>';
+    echo '<div class="delrow"><button name="remove" value="1" class="del" id="delbtn">Delete this check-in</button>';
+    echo '<p class="dim">Takes this line off tonight\'s list and the roster. Use it for a call sign typed in by mistake.</p></div></form></dialog>';
 } else {
     $c = nl_conf();
     echo '<form method="post" class="box grid">' . $tok . '<input type="hidden" name="do" value="start"><h2>Start a net</h2>';
@@ -238,7 +255,10 @@ if (!$in) {
         echo '<ul class="past">';
         foreach ($shown as $n) {
             $cnt = count(array_unique(array_map(function ($l) { return $l[0]; }, nl_summary($n))));
-            echo '<li><a href="roster.php?id=' . h(urlencode($n['id'])) . '">' . h(date('D M j, Y g:i A', $n['start'])) . ' - ' . h($n['name']) . '</a> <span class="dim">(' . $cnt . ' stations)</span></li>';
+            $label = date('D M j, Y g:i A', $n['start']) . ' - ' . $n['name'];
+            echo '<li><a href="roster.php?id=' . h(urlencode($n['id'])) . '">' . h($label) . '</a> <span class="dim">(' . $cnt . ' stations)</span>';
+            echo ' <form method="post" class="inl" onsubmit="return confirm(' . h(json_encode('Delete this net for good?' . "\n\n" . $label . "\n\nIts roster will be gone. This cannot be undone.")) . ')">' . $tok
+               . '<input type="hidden" name="do" value="delnet"><input type="hidden" name="id" value="' . h($n['id']) . '"><button class="small del">Delete</button></form></li>';
         }
         echo '</ul>';
         if (count($all) > count($shown)) echo '<p class="dim">Showing the newest ' . count($shown) . ' of ' . count($all) . '. Search to find older nets.</p>';
@@ -254,8 +274,12 @@ if ($net) { ?>
     var b = e.target.closest('[data-edit]'); if (!b) return;
     var d = JSON.parse(b.getAttribute('data-edit')), f = ed.querySelector('form');
     ['key', 'call', 'name', 'loc', 'note'].forEach(function (k) { f.elements[k].value = d[k] || ''; });
-    f.elements.remove.checked = false;
     ed.showModal();
+  });
+  // Delete asks first, and names the call sign
+  document.getElementById('delbtn').addEventListener('click', function (e) {
+    var c = ed.querySelector('form').elements.call.value || 'this check-in';
+    if (!confirm('Delete ' + c + ' from tonight\'s net?\n\nIt comes off the list and the roster.')) e.preventDefault();
   });
   // a short beep and a flash when a station links in after the net started (sound can be turned off; kept on this phone/computer)
   var seen = null, snd = localStorage.getItem('nlSound') !== 'off', ac = null;

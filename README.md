@@ -35,8 +35,13 @@ a VPS, and logs AllStar, EchoLink and RF repeater check-ins on one roster.
   off. Blue **New** means first time ever; yellow **Just in** means they just arrived.
 - **Sort by first name** (A to Z) or by the order they came in, with one tap. Stations
   with no name go at the bottom. The choice is remembered.
-- Fix a name, add a note ("mobile", "traffic"), or leave a line off the roster with the
-  **Edit** button on any line.
+- **Names looked up for you:** when a station links (or you type an RF check-in) and no name
+  for that call sign is on your node, the logger looks it up online **once**, in the
+  background, and keeps it. See *Where the names come from*. You can turn this off.
+- Fix a name or add a note ("mobile", "traffic") with the **Edit** button on any line. Typed a
+  call sign wrong? **Edit**, then the red **Delete this check-in** button (it asks first).
+- **Delete a past net** (a practice net, say) with the red **Delete** button beside it in
+  the *Past nets* list. It asks first, and it cannot be undone.
 - Press **End Net**, and the roster opens, ready to **print** or **save as a spreadsheet** (CSV).
   It has two lists: **Checked in**, then **Also linked, did not check in**. Quick visits
   (under 5 minutes, which you can change to 0, 2, 10, 15 or 30) are left off the second list.
@@ -61,14 +66,35 @@ files. It never edits `rpt.conf`, StumpyWare, AllScan, Allmon or Apache's settin
 
 ## Where the names come from
 
-Nothing is downloaded during a net. The page reads, if they are on your node:
+The page reads, if they are on your node:
 
 1. The AllStarLink node list (`astdb.txt`) for each node's call sign and location.
 2. **StumpyWare** (if installed), for people's names, places and EchoLink call signs.
 3. Asterisk's own EchoLink list, saved by the logger the moment an EchoLink station links.
+4. **My regulars**, with the names you typed there.
+5. **The online lookup** (new in 0.6.0), for a call sign none of the above has a name for.
 
-StumpyWare is **not** needed. Without it you still get call signs and locations; names
-can be typed with Edit.
+Which name wins: what you typed with **Edit** always wins, then **My regulars**, then
+StumpyWare, then the online lookup.
+
+### The online lookup
+
+- When a call sign with no name shows up during a net, the background logger asks
+  [HamDB.org](https://hamdb.org/) (free, no account, no key) for the name and town. It covers
+  the US, Canada and Australia, plus a few more countries.
+- It asks **one time per call sign, ever**. The answer (or "not found") is kept on your node in
+  `/var/lib/net-logger/lookup/names.txt`, so the next net shows the name right away with no
+  internet at all.
+- It is small: one short question (about 1 KB) at a time, at most 6 a minute, each given up after
+  6 seconds. With no internet it waits 10 minutes and tries again (3 tries per call sign).
+- It runs beside the logger, never when the page loads, so the page and the logging are never slowed.
+- The name shows up on the list about 10 to 20 seconds after the station links.
+- Turn it off or on with the **Look up missing names online** switch on the net page. The names
+  already looked up stay.
+- Nothing about you or your node is sent, only the call sign being looked up.
+
+StumpyWare is **not** needed. Without it you still get call signs, locations and (with the
+online lookup) names; names can also be typed with Edit.
 
 ## Before you install
 
@@ -94,10 +120,10 @@ What it does, in order:
 5. The installer asks once more, then asks for **your call sign** (shown as net control;
    press Enter to skip) and a **password for the page** (typed twice, not shown).
 
-Fingerprint (sha256) of `install-net-logger.sh` 0.5.0:
+Fingerprint (sha256) of `install-net-logger.sh` 0.6.0:
 
 ```
-90e0ade3dac8ce056bb2ac80157840d7451bd93e11edbdbb89548c1786b86e0f
+ebf8371d6b758723c91c71f6d09e5ea1e9bf24fdc1d8070e71ee261d86d3dfda
 ```
 
 When it is done it prints the address of the page, for example
@@ -172,7 +198,8 @@ to go back.
 sudo bash /tmp/install-net-logger.sh --uninstall
 ```
 
-Saved nets are kept in `/var/lib/net-logger/`. To delete them too:
+This also removes the names it looked up online. Saved nets are kept in
+`/var/lib/net-logger/`. To delete them too:
 
 **DO NOT RUN NOW** (deletes every saved roster):
 
@@ -186,6 +213,7 @@ sudo bash /tmp/install-net-logger.sh --uninstall --delete-nets
 | --- | --- |
 | `/var/www/html/net-logger/` | the web page |
 | `/var/lib/net-logger/` | saved nets and My regulars (kept when you update or remove) |
+| `/var/lib/net-logger/lookup/` | names looked up online (kept when you update, removed when you remove) |
 | `/usr/local/sbin/net-logger-poll` | the background logger |
 | `/etc/systemd/system/net-logger.service` | starts the logger at boot |
 | `/etc/net-logger.conf` | your node number(s) and call sign |
@@ -193,7 +221,8 @@ sudo bash /tmp/install-net-logger.sh --uninstall --delete-nets
 The background logger runs as the `asterisk` user. When no net is started it does not talk
 to Asterisk at all; it only checks once every 5 seconds whether a net was started. During a
 net it asks Asterisk which nodes are linked (`rpt nodes`, `rpt lstats`), the same read-only
-questions Allmon and Supermon ask.
+questions Allmon and Supermon ask. It also needs `curl` for the online name lookup (the
+installer adds it if it is missing).
 
 ## Security
 

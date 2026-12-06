@@ -12,7 +12,7 @@ NoNewPrivileges=yes
 ProtectSystem=full
 ProtectHome=yes
 PrivateTmp=yes
-ReadWritePaths=/var/lib/net-logger/live
+ReadWritePaths=/var/lib/net-logger/live /var/lib/net-logger/lookup
 
 [Install]
 WantedBy=multi-user.target

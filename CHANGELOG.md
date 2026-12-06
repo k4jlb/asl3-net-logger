@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.0 (2026-12-06)
+
+- **Names looked up for you.** When a station links during a net (or you type an RF check-in)
+  and your node has no name for that call sign, the logger asks HamDB.org (free, no account)
+  for the name and town **one time**, and keeps the answer on the node for good. No more
+  typing in a name that QRZ already knows. It runs in the background (never when the page
+  loads), asks at most 6 a minute, gives up after 6 seconds, and waits 10 minutes when there
+  is no internet. A name you typed (Edit, or My regulars) always wins. Turn it off with the
+  new **Look up missing names online** switch on the net page.
+- **Delete a check-in.** The Edit box now has a red **Delete this check-in** button for a call
+  sign typed in by mistake. It asks "Are you sure?" first, and removes only that line, from
+  the list and the roster. (It replaces the old "Leave off the roster" tick box.)
+- **Delete a past net.** Each net in the *Past nets* list has a red **Delete** button (for
+  practice nets). It asks first, names the net, and cannot be undone. A deleted net no
+  longer counts for regulars or New. The logger tidies its own log of that net later.
+- Remove (`--uninstall`) now also removes the names looked up online. The installer adds
+  `curl` if it is missing.
+
 ## 0.5.0 (2026-12-06)
 
 - **My regulars** page (link at the top of the net page): type or paste your regulars, one call

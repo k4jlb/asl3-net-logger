@@ -33,6 +33,7 @@ WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
 NETS=$DATA/nets
 LIVE=$DATA/live
+LOOK=$DATA/lookup
 HASH=$DATA/access.hash
 CONF=/etc/net-logger.conf
 POLL=/usr/local/sbin/net-logger-poll
@@ -84,7 +85,8 @@ Options:
   --check         run the checks only, change nothing
   --password      set a new password for the Net Logger page (needs it installed)
   --yes           do not ask for confirmation
-  --uninstall     remove everything this installer added (saved nets are kept)
+  --uninstall     remove everything this installer added, and the names it looked
+                  up online (saved nets are kept)
   --delete-nets   with --uninstall: also delete the saved nets and rosters
   --help          show this text
 EOF_USAGE
@@ -157,6 +159,7 @@ if [ "$MODE" = uninstall ]; then
   ours "$POLL" && rm -f "$POLL"
   if [ -d "$WEB" ] && grep -q "$MARK" "$WEB/index.php" 2>/dev/null; then rm -rf "$WEB" && note "removed the web page $WEB"; fi
   ours "$CONF" && rm -f "$CONF"
+  if [ -d "$LOOK" ]; then rm -rf "$LOOK" && note "removed the names it looked up online"; fi
   if [ "$DELNETS" = 1 ] && [ -d "$DATA" ]; then rm -rf "$DATA" && note "deleted the saved nets"; fi
   say ""
   say "ASL3 Net Logger is removed. Backups from earlier updates stay in $BK (delete that folder if you do not want them)."
@@ -209,6 +212,8 @@ NEEDPKG=()
 command -v php >/dev/null || NEEDPKG+=(php)
 if command -v php >/dev/null && ! ls /etc/apache2/mods-enabled/php*.load >/dev/null 2>&1; then NEEDPKG+=(libapache2-mod-php); fi
 if [ ${#NEEDPKG[@]} -gt 0 ]; then note "missing: ${NEEDPKG[*]} (the installer can add them)"; else note "Apache and PHP are installed"; fi
+if command -v curl >/dev/null; then note "curl is installed (for looking up missing names online)"
+else NEEDPKG+=(curl); note "missing: curl (for looking up missing names online; the installer can add it)"; fi
 id www-data >/dev/null 2>&1 || [ ${#NEEDPKG[@]} -gt 0 ] || die "There is no 'www-data' user (the web server's user)."
 for f in "$POLL" "$UNIT" "$CONF" "$WEB/index.php"; do
   ours "$f" || die "$f is already there and was not made by this installer. Nothing was changed."
@@ -220,6 +225,7 @@ say ""
 say "It will add only these:"
 say "  $WEB/   (the web page)"
 say "  $DATA/   (saved nets; kept when you update or remove)"
+say "  $LOOK/   (names looked up online, one time per call sign; removed with --uninstall)"
 say "  $POLL   (the background logger)"
 say "  $UNIT   (starts it at boot; it sleeps when no net is started)"
 say "  $CONF   (your node number and call sign)"
@@ -260,6 +266,7 @@ CHANGED=1
 install -d -o root -g root -m 755 "$DATA"
 install -d -o www-data -g asterisk -m 2750 "$NETS"   # the logger (asterisk group) reads which net is running
 install -d -o asterisk -g www-data -m 2750 "$LIVE"
+install -d -o asterisk -g www-data -m 2750 "$LOOK"   # names the logger looked up online; the web page reads them
 
 # the web page
 install -d -o root -g root -m 755 "$WEB"

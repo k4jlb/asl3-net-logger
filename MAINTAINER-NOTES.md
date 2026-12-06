@@ -17,8 +17,9 @@ bash tools/build-installer.sh
 bash tests/test-poll.sh
 ```
 
-It runs the background logger against a fake Asterisk (`tests/fake-asterisk.sh`) in a
-temp folder and changes nothing on the machine.
+It runs the background logger against a fake Asterisk (`tests/fake-asterisk.sh`) and a fake
+curl for the name lookup (`tests/fake-curl.sh`) in a temp folder, checks the PHP pages for
+errors, and changes nothing on the machine. It never goes online.
 
 ## Release steps
 
@@ -33,7 +34,7 @@ temp folder and changes nothing on the machine.
 - Never edit `rpt.conf` or another program's files. StumpyWare already uses the
   `connpgm`/`discpgm` lines, and its installer refuses to run if someone else does.
 - The web pages write only in `/var/lib/net-logger/nets`; the logger writes only in
-  `/var/lib/net-logger/live`. Each can only read the other's folder.
+  `/var/lib/net-logger/live` and `/var/lib/net-logger/lookup` (names looked up online). Each can only read the other's folder.
 - Every file the installer writes has the line `net-logger-installer-v1`, so it never
   overwrites a file it did not make.
 - Commands in docs go in their own code box, one per box. Undo or later-only boxes get a
