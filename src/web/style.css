@@ -33,6 +33,18 @@ button.link { background: none; color: #1f3a5f; text-decoration: underline; padd
 .rf .row { display: flex; gap: .5em; }
 .rf .row input { font-size: 1.2em; text-transform: uppercase; }
 .via { color: #8a6d00; font-weight: 600; }
+.regbox { border-left: 6px solid #c9a227; padding-top: .4em; }
+.regbox:has(#regin:empty) { display: none; }
+.regs { display: flex; flex-wrap: wrap; gap: .5em; }
+.regs button { background: #fff8e1; color: #1d2330; border: 1px solid #c9a227; font-weight: 700; padding: .5em .8em; display: grid; line-height: 1.1; text-align: center; }
+.regs button small { font-weight: 400; font-size: .75em; color: #6b7587; }
+.switch { margin: 0 0 .6em; font-size: .9em; }
+.ci { padding: .35em .6em; font-size: .85em; background: #2e8b57; white-space: nowrap; }
+button.ci.yes, span.ci.yes { background: #e6f4ea; color: #1e6b3f; border: 1px solid #2e8b57; border-radius: 6px; display: inline-block; font-weight: 700; }
+.list tr.isci td { font-weight: 600; }
+.list tr.isci .note, .list tr.isci .dim { font-weight: 400; }
+form.inl { display: inline; }
+h2.sec { margin-top: 1.2em; }
 .count { margin: .2em 0 .6em; }
 .past { padding-left: 1.2em; }
 .past li { margin: .3em 0; }
@@ -40,7 +52,7 @@ dialog { border: 1px solid #b8c2d2; border-radius: 8px; max-width: 420px; width:
 dialog h3 { margin: 0; }
 .foot { font-size: .8em; color: #7a8496; margin-top: 1.5em; }
 @media (max-width: 700px) {
-  .list th:nth-child(4), .list td:nth-child(4), .list th:nth-child(8), .list td:nth-child(8) { display: none; }
+  .live th:nth-child(5), .live td:nth-child(5), .live th:nth-child(9), .live td:nth-child(9) { display: none; }
   main { padding: .6em; }
 }
 @media print {

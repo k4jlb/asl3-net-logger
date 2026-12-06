@@ -39,28 +39,51 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($act && ($net = nl_load_net($act[0]))) {
             if ($do === 'end') {
                 $net['end'] = time();
-                nl_save_net($net);
+                unset($net['summary']);
+                nl_summary($net);   // saves the net, with what it logged, for next time's regulars and fill-in
                 @unlink(NL_NETS . '/active');
                 header('Location: roster.php?id=' . urlencode($net['id'])); exit;
             } elseif ($do === 'walkin') {
                 $c = strtoupper(nl_clean($_POST['call'] ?? '', 15));
                 if ($c === '') $msg = 'Type a call sign for the check-in.';
                 else {
+                    // a call sign seen in an earlier net gets its name and place filled in
+                    $kn = nl_known()[nl_callsign($c)] ?? null;
+                    if ($kn && nl_clean($_POST['name'] ?? '') === '') $_POST['name'] = $kn['name'];
+                    if ($kn && nl_clean($_POST['loc'] ?? '') === '') $_POST['loc'] = $kn['loc'];
                     $net['walkins'][] = ['call' => $c, 'name' => nl_clean($_POST['name'] ?? ''), 'loc' => nl_clean($_POST['loc'] ?? ''),
                                          'note' => nl_clean($_POST['note'] ?? ''), 'via' => (($_POST['via'] ?? 'RF') === 'RF' ? 'RF' : 'hand'), 'time' => time()];
                     nl_save_net($net);
                     header('Location: ./'); exit;
                 }
+            } elseif ($do === 'ci') {
+                // tap to mark a linked station as an official check-in (tap again to take it back)
+                $keys = array_slice(array_filter(explode(',', (string)($_POST['key'] ?? ''))), 0, 20);
+                $on = !empty($_POST['on']);
+                foreach ($keys as $k) if (preg_match('/^[0-9A-Za-z-]{1,20}$/', $k)) $net['edits'][$k] = array_merge($net['edits'][$k] ?? [], ['ci' => $on]);
+                nl_save_net($net);
+                header('Location: ./'); exit;
+            } elseif ($do === 'merge') {
+                $net['merge'] = !empty($_POST['on']);
+                nl_save_net($net);
+                header('Location: ./'); exit;
             } elseif ($do === 'edit') {
-                $k = (string)($_POST['key'] ?? '');
+                $keys = array_slice(array_filter(explode(',', (string)($_POST['key'] ?? ''))), 0, 20);
                 $vals = ['call' => strtoupper(nl_clean($_POST['call'] ?? '', 15)), 'name' => nl_clean($_POST['name'] ?? ''),
                          'loc' => nl_clean($_POST['loc'] ?? ''), 'note' => nl_clean($_POST['note'] ?? '')];
-                if (preg_match('/^w([0-9]+)$/', $k, $m) && isset($net['walkins'][(int)$m[1]])) {
-                    if (!empty($_POST['remove'])) { array_splice($net['walkins'], (int)$m[1], 1); }
-                    else foreach ($vals as $f => $v) $net['walkins'][(int)$m[1]][$f] = $v;
-                } elseif (preg_match('/^[0-9A-Za-z-]{1,20}$/', $k)) {
-                    $net['edits'][$k] = $vals + ['hide' => !empty($_POST['remove'])];
+                // one line can stand for several (one line per call sign): change them all.
+                // Hand-added lines are removed from the end backwards, so the other numbers stay right.
+                $drop = [];
+                foreach ($keys as $k) {
+                    if (preg_match('/^w([0-9]+)$/', $k, $m) && isset($net['walkins'][(int)$m[1]])) {
+                        if (!empty($_POST['remove'])) $drop[] = (int)$m[1];
+                        else foreach ($vals as $f => $v) $net['walkins'][(int)$m[1]][$f] = $v;
+                    } elseif (preg_match('/^[0-9A-Za-z-]{1,20}$/', $k)) {
+                        $net['edits'][$k] = array_merge($net['edits'][$k] ?? [], $vals, ['hide' => !empty($_POST['remove'])]);
+                    }
                 }
+                rsort($drop);
+                foreach ($drop as $i) array_splice($net['walkins'], $i, 1);
                 nl_save_net($net);
                 header('Location: ./'); exit;
             }
@@ -74,24 +97,30 @@ $net = $act ? nl_load_net($act[0]) : null;
 
 // ---------------------------------------------------------------- the live list (also sent alone for the page's auto-refresh)
 function live_table(array $net) {
+    global $ROWS;
     $r = nl_roster($net);
-    $rows = $r['rows'];
-    $on = 0; foreach ($rows as $x) if ($x['on']) $on++;
+    $rows = $ROWS = $r['rows'];
+    $on = 0; $ci = 0; foreach ($rows as $x) { if ($x['on']) $on++; if ($x['ci']) $ci++; }
     ob_start();
-    echo '<p class="count"><b>' . count($rows) . '</b> checked in, <b>' . $on . '</b> linked now. Updated ' . h(date('g:i:s A')) . '.</p>';
+    echo '<p class="count"><b>' . $ci . '</b> checked in, <b>' . $on . '</b> linked now, <b>' . count($rows) . '</b> stations in all. Updated ' . h(date('g:i:s A')) . '.</p>';
+    echo '<p class="dim">Tap <b>Check in</b> when a linked station checks in on the air. RF check-ins you type are checked in already.</p>';
     if (!$rows) { echo '<p class="dim">No one yet. Stations show up here a few seconds after they link to node ' . h($net['node']) . '.</p>'; return ob_get_clean(); }
-    echo '<table class="list"><thead><tr><th>#</th><th>Call</th><th>Name</th><th>Location</th><th>Node</th><th>In</th><th>Out</th><th>Min</th><th></th></tr></thead><tbody>';
+    echo '<table class="list live"><thead><tr><th>#</th><th></th><th>Call</th><th>Name</th><th>Location</th><th>Node</th><th>In</th><th>Out</th><th>Min</th><th></th></tr></thead><tbody>';
     $i = 0;
     foreach ($rows as $x) {
         $i++;
         $cls = $x['on'] ? 'on' : ($x['hand'] ? 'hand' : 'left');
         $call = $x['call'] !== '' ? '<a href="https://www.qrz.com/db/' . rawurlencode($x['call']) . '" target="_blank" rel="noopener">' . h($x['call']) . '</a>' : '<span class="dim">?</span>';
-        echo '<tr class="' . $cls . '"><td>' . $i . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
+        $tok = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="ci"><input type="hidden" name="key" value="' . h(implode(',', $x['keys'])) . '">';
+        if ($x['hand']) $cib = '<span class="ci yes">&#10003; RF</span>';
+        elseif ($x['ci']) $cib = '<form method="post">' . $tok . '<button class="ci yes" title="Tap to undo">&#10003; In</button></form>';
+        else $cib = '<form method="post">' . $tok . '<input type="hidden" name="on" value="1"><button class="ci">Check in</button></form>';
+        echo '<tr class="' . $cls . ($x['ci'] ? ' isci' : '') . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
         echo '<td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
         echo '<td>' . ($x['hand'] ? '<span class="via">' . h($x['via']) . '</span>' : h($x['via'])) . '</td>';
         echo '<td>' . h(nl_time($x['in'])) . '</td><td>' . ($x['on'] ? '<b>on now</b>' : ($x['hand'] ? '' : h(nl_time($x['out'])))) . '</td>';
         echo '<td>' . h($x['mins'] === null ? '' : $x['mins']) . '</td>';
-        echo '<td><button type="button" class="small" data-edit="' . h(json_encode(['key' => $x['key'], 'call' => $x['call'], 'name' => $x['name'], 'loc' => $x['loc'], 'note' => $x['note']])) . '">Edit</button></td></tr>';
+        echo '<td><button type="button" class="small" data-edit="' . h(json_encode(['key' => implode(',', $x['keys']), 'call' => $x['call'], 'name' => $x['name'], 'loc' => $x['loc'], 'note' => $x['note']])) . '">Edit</button></td></tr>';
     }
     echo '</tbody></table>';
     if ($r['gaps']) {
@@ -100,7 +129,23 @@ function live_table(array $net) {
     return ob_get_clean();
 }
 
-if ($in && $net && ($_GET['part'] ?? '') === 'table') { echo live_table($net); exit; }
+// tap-to-check-in buttons for RF regulars from earlier nets (each button sends its call sign as an RF check-in)
+function regulars_html(array $rows) {
+    $regs = nl_regulars(nl_known(), $rows);
+    if (!$regs) return '';
+    $o = '<p class="dim">Regulars: tap a call sign to check them in.</p><div class="regs">';
+    foreach ($regs as $c => $v)
+        $o .= '<button name="call" value="' . h($c) . '" title="' . h(trim($v['name'] . ' ' . $v['loc'])) . '">' . h($c)
+            . ($v['name'] !== '' ? '<small>' . h(explode(' ', $v['name'])[0]) . '</small>' : '') . '</button>';
+    return $o . '</div>';
+}
+
+if ($in && $net && ($_GET['part'] ?? '') === 'table') {
+    header('Content-Type: application/json');
+    $t = live_table($net);
+    echo json_encode(['table' => $t, 'regs' => regulars_html($ROWS)]);
+    exit;
+}
 
 // ---------------------------------------------------------------- page
 nl_page_head($net ? $net['name'] . ' - Net Logger' : 'Net Logger');
@@ -121,11 +166,20 @@ if (!$in) {
     echo '.</p><form method="post" onsubmit="return confirm(\'End the net now?\')">' . $tok . '<button name="do" value="end" class="end">End Net</button></form></section>';
     // RF check-ins: stations on the repeater are not nodes, so Asterisk cannot see them. Net control types the call sign here.
     echo '<form method="post" class="box rf">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF">';
-    echo '<label>RF check-in (through the repeater) <span class="row"><input name="call" maxlength="15" autocapitalize="characters" autocomplete="off" placeholder="Call sign" required>';
-    echo '<button>Add</button></span></label><p class="dim">Type the call sign and press Add. The time is filled in for you.</p></form>';
-    echo '<section id="live">' . live_table($net) . '</section>';
+    echo '<label>RF check-in (through the repeater) <span class="row"><input name="call" maxlength="15" autocapitalize="characters" autocomplete="off" placeholder="Call sign" list="calls" required>';
+    echo '<button>Add</button></span></label><p class="dim">Type the call sign and press Add. The time is filled in for you. Calls from earlier nets pop up as you type.</p></form>';
+    $live = live_table($net);
+    echo '<form method="post" class="box regbox" id="regs">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF"><div id="regin">' . regulars_html($ROWS) . '</div></form>';
+    $merge = !isset($net['merge']) || $net['merge'];
+    echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="merge"><input type="hidden" name="on" value="' . ($merge ? '' : '1') . '">';
+    echo 'One line per call sign: <b>' . ($merge ? 'On' : 'Off') . '</b> <button class="small">' . ($merge ? 'Show every node' : 'Turn on') . '</button></form>';
+    echo '<section id="live">' . $live . '</section>';
+    // fill-in list for the call sign boxes: everyone seen in earlier nets
+    echo '<datalist id="calls">';
+    foreach (nl_known() as $c => $v) echo '<option value="' . h($c) . '">' . h(trim($v['name'] . ', ' . $v['loc'], ', ')) . '</option>';
+    echo '</datalist>';
     echo '<details class="box"><summary>Add a check-in with more details</summary><form method="post" class="grid">' . $tok . '<input type="hidden" name="do" value="walkin">';
-    echo '<label>Call sign <input name="call" maxlength="15" autocapitalize="characters" required></label><label>Name <input name="name" maxlength="60"></label>';
+    echo '<label>Call sign <input name="call" maxlength="15" autocapitalize="characters" list="calls" required></label><label>Name <input name="name" maxlength="60" placeholder="filled in if known"></label>';
     echo '<label>Location <input name="loc" maxlength="60"></label><label>Note <input name="note" maxlength="60" placeholder="mobile, traffic, short time"></label>';
     echo '<label>How they checked in <select name="via"><option value="RF">RF (repeater)</option><option value="hand">Other (phone, late, by email)</option></select></label>';
     echo '<button>Add</button></form></details>';
@@ -178,7 +232,12 @@ if ($net) { ?>
     if (ed.open) return;   // only the list is replaced, so typing in the boxes is never lost
     fetch('./?part=table', { credentials: 'same-origin', cache: 'no-store' })
       .then(function (r) { return r.ok ? r.text() : null; })
-      .then(function (t) { if (t !== null && t.indexOf('<p class="count">') === 0) document.getElementById('live').innerHTML = t; else if (t !== null) location.reload(); })
+      .then(function (t) {
+        if (t === null) return;
+        var d; try { d = JSON.parse(t); } catch (e) { location.reload(); return; }   // the net ended or the login ran out
+        document.getElementById('live').innerHTML = d.table;
+        document.getElementById('regin').innerHTML = d.regs;
+      })
       .catch(function () {});
   }, 10000);
 })();

@@ -10,9 +10,24 @@ A web page on your own AllStarLink 3 (ASL3) node for running a net. Built by K4J
 - **RF check-ins through your repeater:** type the call sign in the big **RF check-in**
   box and press Add. The time is filled in for you and the line is marked "RF".
   (See *What it cannot see* below.)
+- **Check in button:** lots of stations link during a net and drop off a few minutes later
+  without checking in. They are logged, but only the ones you tap **Check in** on (when they
+  check in on the air) go in the roster's **Checked in** list. RF check-ins you type are
+  checked in already.
+- **Regulars buttons:** call signs that checked in on **RF** in your earlier nets show as
+  buttons under the RF box. Tap one to check them in. (Linked stations never need this; they
+  are logged by themselves.)
+- **Fill-in while typing:** start typing a call sign and calls from earlier nets pop up, and
+  their name and place are filled in.
+- **One line per call sign:** a station on two nodes (or on a node and on RF) shows once.
+  Switch it off on the net page, or on the roster with *Show every node on its own line*.
 - Fix a name, add a note ("mobile", "traffic"), or leave a line off the roster with the
   **Edit** button on any line.
 - Press **End Net**, and the roster opens, ready to **print** or **save as a spreadsheet** (CSV).
+  It has two lists: **Checked in**, then **Also linked, did not check in**. Quick visits
+  (under 5 minutes, which you can change to 0, 2, 10, 15 or 30) are left off the second list.
+  The spreadsheet always has everyone, with a "Checked in" column. You can still tap
+  **Check in** on the roster page after the net.
 - Past nets are kept on the node, so you can open or print an old roster any time.
 - Works on a phone. The list updates by itself every 10 seconds.
 
@@ -64,10 +79,10 @@ What it does, in order:
 5. The installer asks once more, then asks for **your call sign** (shown as net control;
    press Enter to skip) and a **password for the page** (typed twice, not shown).
 
-Fingerprint (sha256) of `install-net-logger.sh` 0.1.0:
+Fingerprint (sha256) of `install-net-logger.sh` 0.2.0:
 
 ```
-0bd29005f4d1891c31d89ab1128ce905d047788403908ee545a5d16dc768a618
+c90a184735cd94cedd9963a0710b4d646d85d6b37044b291e64d9b4f19f49fa3
 ```
 
 When it is done it prints the address of the page, for example
@@ -112,8 +127,10 @@ The Start Net screen then lets you pick the node.
 1. Open the page and log in.
 2. Type the net name and press **Start Net**. Anyone already linked counts as checked in.
 3. As stations link, they show up within a few seconds. Green bar = linked now.
-4. RF check-ins: type the call sign in the **RF check-in** box, press **Add**.
-5. Press **End Net**. The roster opens. Press **Print**, or **Save as spreadsheet**.
+4. When a linked station checks in on the air, tap **Check in** on its line.
+5. RF check-ins: type the call sign in the **RF check-in** box and press **Add**, or tap their
+   button under *Regulars*.
+6. Press **End Net**. The roster opens. Press **Print**, or **Save as spreadsheet**.
 
 If the node reboots during a net, the net keeps going when it comes back, and the roster
 says which minutes were not logged.
