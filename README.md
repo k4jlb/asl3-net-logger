@@ -2,6 +2,10 @@
 
 A web page on your own AllStarLink 3 (ASL3) node for running a net. Built by K4JLB.
 
+In plain words: if you are net control for a ham radio net on AllStar and want the
+check-in log kept for you, this is it. It works on an ASL3 node on a Raspberry Pi or
+a VPS, and logs AllStar, EchoLink and RF repeater check-ins on one roster.
+
 - Press **Start Net**. Every station that links to your node is logged by itself:
   call sign (click it for QRZ), name, location, time in, time out and minutes on.
 - **EchoLink** stations are logged too, with their call sign (the -L / -R ending is
@@ -194,3 +198,8 @@ questions Allmon and Supermon ask.
 ## License
 
 GPL v3. See [LICENSE](LICENSE).
+
+## More ham radio tools by K4JLB
+
+- [StumpyWare (Connect Lookup)](https://github.com/k4jlb/stumpyware): a live web page that shows who is connected to your AllStarLink node, now and in the last 24 hours.
+- [ASL3 44Net + Tailscale](https://github.com/k4jlb/asl3-44net-tailscale): makes 44Net Connect (WireGuard) and Tailscale work together on an ASL3 node. Script by BUBBA KD4HZN.
