@@ -14,9 +14,11 @@ A web page on your own AllStarLink 3 (ASL3) node for running a net. Built by K4J
   without checking in. They are logged, but only the ones you tap **Check in** on (when they
   check in on the air) go in the roster's **Checked in** list. RF check-ins you type are
   checked in already.
-- **Regulars buttons:** call signs that checked in on **RF** in your earlier nets show as
-  buttons under the RF box. Tap one to check them in. (Linked stations never need this; they
-  are logged by themselves.)
+- **Regulars buttons:** the 12 call signs that checked in on **RF** most often in your earlier
+  nets *of the same name* show as buttons under the RF box. Tap one to check them in. (Linked
+  stations never need this; they are logged by themselves.)
+- **Newcomers** (a call sign never seen in an earlier net) show in light blue with a **New**
+  tag, on screen and on paper, so you can welcome them.
 - **Fill-in while typing:** start typing a call sign and calls from earlier nets pop up, and
   their name and place are filled in.
 - **One line per call sign:** a station on two nodes (or on a node and on RF) shows once.
@@ -28,7 +30,8 @@ A web page on your own AllStarLink 3 (ASL3) node for running a net. Built by K4J
   (under 5 minutes, which you can change to 0, 2, 10, 15 or 30) are left off the second list.
   The spreadsheet always has everyone, with a "Checked in" column. You can still tap
   **Check in** on the roster page after the net.
-- Past nets are kept on the node, so you can open or print an old roster any time.
+- Past nets are kept on the node, so you can open or print an old roster any time. Search them
+  by net name, call sign or date.
 - Works on a phone. The list updates by itself every 10 seconds.
 
 It installs with **one pasted line** and removes with one line. It only adds its own
@@ -79,10 +82,10 @@ What it does, in order:
 5. The installer asks once more, then asks for **your call sign** (shown as net control;
    press Enter to skip) and a **password for the page** (typed twice, not shown).
 
-Fingerprint (sha256) of `install-net-logger.sh` 0.2.0:
+Fingerprint (sha256) of `install-net-logger.sh` 0.3.0:
 
 ```
-c90a184735cd94cedd9963a0710b4d646d85d6b37044b291e64d9b4f19f49fa3
+25be8d1acdfea7acbf99ffedc4b321d7c185b7c8994279310859bace1272cbf9
 ```
 
 When it is done it prints the address of the page, for example

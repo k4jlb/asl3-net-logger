@@ -36,11 +36,11 @@ if (!empty($_GET['csv'])) {
     header('Content-Disposition: attachment; filename="net-' . $net['id'] . '.csv"');
     $o = fopen('php://output', 'w');
     $cell = function ($v) { $v = (string)$v; return preg_match('/^[=+\-@]/', $v) ? "'" . $v : $v; };   // no spreadsheet formulas
-    fputcsv($o, ['#', 'Checked in', 'Call', 'Name', 'Location', 'Node / how', 'Time in', 'Time out', 'Minutes', 'Note']);
+    fputcsv($o, ['#', 'Checked in', 'New', 'Call', 'Name', 'Location', 'Node / how', 'Time in', 'Time out', 'Minutes', 'Note']);
     $i = 0;
     foreach (array_merge($ci, $linked) as $x) {
         $i++;
-        fputcsv($o, array_map($cell, [$i, $x['ci'] ? 'yes' : 'no', $x['call'], $x['name'], $x['loc'], $x['echolink'] ? 'EchoLink ' . substr($x['key'], 1) : $x['via'],
+        fputcsv($o, array_map($cell, [$i, $x['ci'] ? 'yes' : 'no', !empty($x['new']) ? 'yes' : '', $x['call'], $x['name'], $x['loc'], $x['echolink'] ? 'EchoLink ' . substr($x['key'], 1) : $x['via'],
                      date('H:i', $x['in']), $x['out'] ? date('H:i', $x['out']) : '', $x['mins'] ?? '', $x['note']]));
     }
     fclose($o);
@@ -64,7 +64,7 @@ $table = function (array $list) use ($how) {
                  . '<input type="hidden" name="key" value="' . h(implode(',', $x['keys'])) . '">' . ($x['ci'] ? '<button class="ci yes" title="Move back to Also linked">&#10003;</button>'
                  : '<input type="hidden" name="on" value="1"><button class="ci">Check in</button>') . '</form> ';
         }
-        echo '<tr><td>' . $i . '</td><td>' . $btn . '<b>' . h($x['call'] ?: '?') . '</b></td><td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
+        echo '<tr' . (!empty($x['new']) ? ' class="isnew"' : '') . '><td>' . $i . '</td><td>' . $btn . '<b>' . h($x['call'] ?: '?') . '</b>' . (!empty($x['new']) ? ' <span class="newtag">New</span>' : '') . '</td><td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
         echo '<td>' . h($how($x)) . '</td><td>' . h(nl_time($x['in'])) . '</td><td>' . h($x['on'] ? 'on' : nl_time($x['out'])) . '</td><td>' . h($x['mins'] ?? '') . '</td><td>' . h($x['note']) . '</td></tr>';
     }
     echo '</tbody></table>';
@@ -84,7 +84,9 @@ echo ' &nbsp;|&nbsp; Node ' . h($net['node']);
 if (!empty($net['netcontrol'])) echo ' &nbsp;|&nbsp; Net control: <b>' . h($net['netcontrol']) . '</b>';
 echo '</p>';
 
+$nw = count(array_filter($rows, function ($x) { return !empty($x['new']); }));
 echo '<h2 class="sec">Checked in: ' . count($ci) . '</h2>';
+if ($nw) echo '<p><span class="newtag">New</span> = first time on this net log (' . $nw . ' tonight). Welcome them!</p>';
 if (!$ci && $linked) echo '<p class="dim noprint">No linked station was marked as checked in. Use the Check in button on the net page while the net runs, or look at the list below.</p>';
 $table($ci);
 

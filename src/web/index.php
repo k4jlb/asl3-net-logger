@@ -100,9 +100,9 @@ function live_table(array $net) {
     global $ROWS;
     $r = nl_roster($net);
     $rows = $ROWS = $r['rows'];
-    $on = 0; $ci = 0; foreach ($rows as $x) { if ($x['on']) $on++; if ($x['ci']) $ci++; }
+    $on = 0; $ci = 0; $nw = 0; foreach ($rows as $x) { if ($x['on']) $on++; if ($x['ci']) $ci++; if (!empty($x['new'])) $nw++; }
     ob_start();
-    echo '<p class="count"><b>' . $ci . '</b> checked in, <b>' . $on . '</b> linked now, <b>' . count($rows) . '</b> stations in all. Updated ' . h(date('g:i:s A')) . '.</p>';
+    echo '<p class="count"><b>' . $ci . '</b> checked in, <b>' . $on . '</b> linked now, <b>' . count($rows) . '</b> stations in all' . ($nw ? ', <b class="newc">' . $nw . ' new</b>' : '') . '. Updated ' . h(date('g:i:s A')) . '.</p>';
     echo '<p class="dim">Tap <b>Check in</b> when a linked station checks in on the air. RF check-ins you type are checked in already.</p>';
     if (!$rows) { echo '<p class="dim">No one yet. Stations show up here a few seconds after they link to node ' . h($net['node']) . '.</p>'; return ob_get_clean(); }
     echo '<table class="list live"><thead><tr><th>#</th><th></th><th>Call</th><th>Name</th><th>Location</th><th>Node</th><th>In</th><th>Out</th><th>Min</th><th></th></tr></thead><tbody>';
@@ -115,7 +115,8 @@ function live_table(array $net) {
         if ($x['hand']) $cib = '<span class="ci yes">&#10003; RF</span>';
         elseif ($x['ci']) $cib = '<form method="post">' . $tok . '<button class="ci yes" title="Tap to undo">&#10003; In</button></form>';
         else $cib = '<form method="post">' . $tok . '<input type="hidden" name="on" value="1"><button class="ci">Check in</button></form>';
-        echo '<tr class="' . $cls . ($x['ci'] ? ' isci' : '') . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
+        if (!empty($x['new'])) $call .= ' <span class="newtag">New</span>';
+        echo '<tr class="' . $cls . ($x['ci'] ? ' isci' : '') . (!empty($x['new']) ? ' isnew' : '') . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
         echo '<td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
         echo '<td>' . ($x['hand'] ? '<span class="via">' . h($x['via']) . '</span>' : h($x['via'])) . '</td>';
         echo '<td>' . h(nl_time($x['in'])) . '</td><td>' . ($x['on'] ? '<b>on now</b>' : ($x['hand'] ? '' : h(nl_time($x['out'])))) . '</td>';
@@ -131,9 +132,10 @@ function live_table(array $net) {
 
 // tap-to-check-in buttons for RF regulars from earlier nets (each button sends its call sign as an RF check-in)
 function regulars_html(array $rows) {
-    $regs = nl_regulars(nl_known(), $rows);
+    global $net;
+    $regs = nl_regulars(nl_known_for($net), $rows);   // the top 12; everyone else is found by typing
     if (!$regs) return '';
-    $o = '<p class="dim">Regulars: tap a call sign to check them in.</p><div class="regs">';
+    $o = '<p class="dim">Regulars: tap a call sign to check them in. Others: type the first letters in the RF box.</p><div class="regs">';
     foreach ($regs as $c => $v)
         $o .= '<button name="call" value="' . h($c) . '" title="' . h(trim($v['name'] . ' ' . $v['loc'])) . '">' . h($c)
             . ($v['name'] !== '' ? '<small>' . h(explode(' ', $v['name'])[0]) . '</small>' : '') . '</button>';
@@ -203,16 +205,33 @@ if (!$in) {
         echo '<p class="warn">No node is set in ' . h(NL_CONF) . '. Run the installer again.</p>';
     }
     echo '<button class="start">Start Net</button><p class="dim">Anyone already linked when you press Start counts as checked in.</p></form>';
-    $all = nl_all_nets();
+    // past nets, newest first, with a search box (date, net name or call sign)
+    $q = trim((string)($_GET['q'] ?? ''));
+    $all = array_values(array_filter(nl_all_nets(), function ($n) { return !empty($n['end']); }));
     echo '<section class="box"><h2>Past nets</h2>';
-    if (!$all) echo '<p class="dim">None yet.</p>';
+    if ($all) {
+        echo '<form method="get" class="search"><input name="q" value="' . h($q) . '" placeholder="Search: net name, call sign, or date like Dec 6" autocapitalize="off">';
+        echo '<button>Search</button>' . ($q !== '' ? ' <a href="./">Show all</a>' : '') . '</form>';
+    }
+    if ($q !== '') {
+        $qq = strtolower($q);
+        $all = array_values(array_filter($all, function ($n) use ($qq) {
+            $hay = strtolower($n['name'] . ' ' . date('D M j Y F l n/j/Y Y-m-d', $n['start']));
+            if (strpos($hay, $qq) !== false) return true;
+            foreach (nl_summary($n) as $l) if (strtolower($l[0]) === $qq || ($l[1] !== '' && strpos(strtolower($l[1]), $qq) !== false)) return true;
+            return false;
+        }));
+    }
+    $shown = array_slice($all, 0, 40);
+    if (!$all) echo '<p class="dim">' . ($q !== '' ? 'No net matches that.' : 'None yet.') . '</p>';
     else {
         echo '<ul class="past">';
-        foreach ($all as $n) {
-            if (empty($n['end'])) continue;
-            echo '<li><a href="roster.php?id=' . h(urlencode($n['id'])) . '">' . h(date('D M j, Y g:i A', $n['start'])) . ' - ' . h($n['name']) . '</a></li>';
+        foreach ($shown as $n) {
+            $cnt = count(array_unique(array_map(function ($l) { return $l[0]; }, nl_summary($n))));
+            echo '<li><a href="roster.php?id=' . h(urlencode($n['id'])) . '">' . h(date('D M j, Y g:i A', $n['start'])) . ' - ' . h($n['name']) . '</a> <span class="dim">(' . $cnt . ' stations)</span></li>';
         }
         echo '</ul>';
+        if (count($all) > count($shown)) echo '<p class="dim">Showing the newest ' . count($shown) . ' of ' . count($all) . '. Search to find older nets.</p>';
     }
     echo '</section>';
 }
