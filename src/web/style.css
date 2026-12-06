@@ -47,6 +47,10 @@ form.inl { display: inline; }
 .newtag { display: inline-block; background: #1565c0; color: #fff; font-size: .7em; font-weight: 700; padding: .1em .45em; border-radius: 4px; vertical-align: middle; }
 .list tr.isnew td { background: #e3f0fd; }
 .list tr.isnew.isci td { background: #cfe3fa; }
+.justtag { display: inline-block; background: #f2b705; color: #3d2e00; font-size: .7em; font-weight: 700; padding: .1em .45em; border-radius: 4px; vertical-align: middle; }
+.list tr.justin td { background: #fff6c2; }
+.list tr.justin.flash td { animation: nlflash 1s ease-in-out 3; }
+@keyframes nlflash { 50% { background: #ffd84d; } }
 .newc { color: #1565c0; }
 .search { display: flex; gap: .5em; align-items: center; margin-bottom: .6em; }
 h2.sec { margin-top: 1.2em; }

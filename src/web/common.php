@@ -13,6 +13,8 @@ const NL_LIVE  = NL_BASE . '/live';
 const NL_HASH  = NL_BASE . '/access.hash';
 const NL_CONF  = '/etc/net-logger.conf';
 const NL_ID_RE = '/^[0-9]{8}-[0-9]{6}$/';
+const NL_JUSTIN_SECS = 120;   // how long a station that just linked stays highlighted
+const NL_EVERY_GRACE = 15;    // stations seen in the first 15 seconds were already there at Start Net
 
 // ---------------------------------------------------------------- time zone
 // PHP often defaults to UTC; use the node's own time zone so times match the clock on the wall.
@@ -219,6 +221,7 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
             'key' => $st, 'node' => ctype_digit($st) ? $st : '', 'call' => $call,
             'name' => $pp[0], 'loc' => $pp[1] ?: $nm['loc'], 'desc' => $nm['desc'],
             'in' => $first, 'out' => $on ? 0 : $last, 'mins' => (int)round($secs / 60),
+            'lastin' => $vs[count($vs) - 1][0],   // when they last linked (a station can leave and come back)
             'visits' => count($vs), 'on' => $on, 'note' => '', 'hand' => false, 'ci' => !empty($edits[$st]['ci']),
             'via' => preg_match('/^3[0-9]{6}$/', $st) ? 'EchoLink' : (ctype_digit($st) ? $st : 'web'),
             'echolink' => (bool)preg_match('/^3[0-9]{6}$/', $st),
@@ -233,7 +236,7 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
         $c = $w['call'] ?? '';
         $pp = $people[nl_callsign($c)] ?? ['', ''];
         $rows[] = ['key' => 'w' . $i, 'node' => '', 'call' => $c, 'name' => ($w['name'] ?? '') ?: $pp[0], 'loc' => ($w['loc'] ?? '') ?: $pp[1],
-                   'desc' => '', 'in' => (int)($w['time'] ?? $start), 'out' => 0, 'mins' => null, 'visits' => 1, 'on' => false,
+                   'desc' => '', 'in' => (int)($w['time'] ?? $start), 'lastin' => 0, 'out' => 0, 'mins' => null, 'visits' => 1, 'on' => false,
                    'note' => $w['note'] ?? '', 'hand' => true, 'ci' => true, 'via' => (($w['via'] ?? 'RF') === 'RF' ? 'RF' : 'by hand'), 'echolink' => false];
     }
     usort($rows, function ($a, $b) { return $a['in'] <=> $b['in'] ?: strcmp((string)$a['key'], (string)$b['key']); });
@@ -243,6 +246,12 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
     foreach ($rows as &$x) { $c = nl_callsign($x['call']); $x['new'] = $prev && $c !== '' && !isset($prev[$c]); } unset($x);
     if ($merge === null) $merge = !isset($net['merge']) || $net['merge'];   // one line per call sign unless switched off
     if ($merge) $rows = nl_merge_rows($rows);
+    // "Just in": linked AFTER the net started (not there at Start Net), in the last 2 minutes, still linked,
+    // and not checked in yet. Only while the net runs.
+    foreach ($rows as &$x)
+        $x['justin'] = !$end && !$x['hand'] && $x['on'] && !$x['ci'] && $x['lastin'] > $start + NL_EVERY_GRACE
+                       && time() - $x['lastin'] <= NL_JUSTIN_SECS;
+    unset($x);
     return ['rows' => $rows, 'gaps' => $gaps];
 }
 
@@ -264,6 +273,7 @@ function nl_merge_rows(array $rows) {
         if ($x['mins'] !== null) $m['mins'] = max((int)$m['mins'], $x['mins']);
         $m['hand'] = $m['hand'] && $x['hand'];
         $m['ci'] = $m['ci'] || $x['ci'];
+        $m['lastin'] = max($m['lastin'], $x['lastin']);
         $m['new'] = !empty($m['new']) && !empty($x['new']);
         $m['echolink'] = $m['echolink'] && $x['echolink'];
         unset($m);
@@ -328,6 +338,31 @@ function nl_regulars(array $known, array $rows, $max = 12) {
     foreach ($known as $c => $v) if ($v['rf'] > 0 && empty($here[$c])) $r[$c] = $v;
     uksort($r, function ($a, $b) use ($r) { return [$r[$b]['rf'], $r[$b]['last']] <=> [$r[$a]['rf'], $r[$a]['last']] ?: strcmp($a, $b); });
     return array_slice($r, 0, $max, true);
+}
+
+// ---------------------------------------------------------------- page settings kept between nets
+function nl_settings() {
+    $f = NL_NETS . '/settings.json';
+    $s = is_readable($f) ? json_decode((string)@file_get_contents($f), true) : null;
+    return is_array($s) ? $s : [];
+}
+function nl_save_setting($k, $v) {
+    $s = nl_settings(); $s[$k] = $v;
+    $f = NL_NETS . '/settings.json'; $tmp = $f . '.tmp' . getmypid();
+    return @file_put_contents($tmp, json_encode($s)) !== false && @rename($tmp, $f);
+}
+// how the lists are sorted: 'time' (order they came in, the default) or 'name' (by first name)
+function nl_sort_mode() { return (nl_settings()['sort'] ?? 'time') === 'name' ? 'name' : 'time'; }
+
+// By first name, A to Z: the first word of the Name. Stations with no name go last, sorted by call sign.
+function nl_sort_by_name(array $rows) {
+    usort($rows, function ($a, $b) {
+        $fa = strtolower(trim(preg_split('/\s+/', trim($a['name']))[0] ?? ''));
+        $fb = strtolower(trim(preg_split('/\s+/', trim($b['name']))[0] ?? ''));
+        if (($fa === '') !== ($fb === '')) return $fa === '' ? 1 : -1;
+        return [$fa, strtolower($a['name']), $a['call'], $a['in']] <=> [$fb, strtolower($b['name']), $b['call'], $b['in']];
+    });
+    return $rows;
 }
 
 function nl_clean($s, $max = 60) {

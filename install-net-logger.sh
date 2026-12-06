@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.3.0"
+VERSION="0.4.0"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -262,13 +262,15 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.3.0';
+const NL_VERSION = '0.4.0';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
 const NL_HASH  = NL_BASE . '/access.hash';
 const NL_CONF  = '/etc/net-logger.conf';
 const NL_ID_RE = '/^[0-9]{8}-[0-9]{6}$/';
+const NL_JUSTIN_SECS = 120;   // how long a station that just linked stays highlighted
+const NL_EVERY_GRACE = 15;    // stations seen in the first 15 seconds were already there at Start Net
 
 // ---------------------------------------------------------------- time zone
 // PHP often defaults to UTC; use the node's own time zone so times match the clock on the wall.
@@ -475,6 +477,7 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
             'key' => $st, 'node' => ctype_digit($st) ? $st : '', 'call' => $call,
             'name' => $pp[0], 'loc' => $pp[1] ?: $nm['loc'], 'desc' => $nm['desc'],
             'in' => $first, 'out' => $on ? 0 : $last, 'mins' => (int)round($secs / 60),
+            'lastin' => $vs[count($vs) - 1][0],   // when they last linked (a station can leave and come back)
             'visits' => count($vs), 'on' => $on, 'note' => '', 'hand' => false, 'ci' => !empty($edits[$st]['ci']),
             'via' => preg_match('/^3[0-9]{6}$/', $st) ? 'EchoLink' : (ctype_digit($st) ? $st : 'web'),
             'echolink' => (bool)preg_match('/^3[0-9]{6}$/', $st),
@@ -489,7 +492,7 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
         $c = $w['call'] ?? '';
         $pp = $people[nl_callsign($c)] ?? ['', ''];
         $rows[] = ['key' => 'w' . $i, 'node' => '', 'call' => $c, 'name' => ($w['name'] ?? '') ?: $pp[0], 'loc' => ($w['loc'] ?? '') ?: $pp[1],
-                   'desc' => '', 'in' => (int)($w['time'] ?? $start), 'out' => 0, 'mins' => null, 'visits' => 1, 'on' => false,
+                   'desc' => '', 'in' => (int)($w['time'] ?? $start), 'lastin' => 0, 'out' => 0, 'mins' => null, 'visits' => 1, 'on' => false,
                    'note' => $w['note'] ?? '', 'hand' => true, 'ci' => true, 'via' => (($w['via'] ?? 'RF') === 'RF' ? 'RF' : 'by hand'), 'echolink' => false];
     }
     usort($rows, function ($a, $b) { return $a['in'] <=> $b['in'] ?: strcmp((string)$a['key'], (string)$b['key']); });
@@ -499,6 +502,12 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
     foreach ($rows as &$x) { $c = nl_callsign($x['call']); $x['new'] = $prev && $c !== '' && !isset($prev[$c]); } unset($x);
     if ($merge === null) $merge = !isset($net['merge']) || $net['merge'];   // one line per call sign unless switched off
     if ($merge) $rows = nl_merge_rows($rows);
+    // "Just in": linked AFTER the net started (not there at Start Net), in the last 2 minutes, still linked,
+    // and not checked in yet. Only while the net runs.
+    foreach ($rows as &$x)
+        $x['justin'] = !$end && !$x['hand'] && $x['on'] && !$x['ci'] && $x['lastin'] > $start + NL_EVERY_GRACE
+                       && time() - $x['lastin'] <= NL_JUSTIN_SECS;
+    unset($x);
     return ['rows' => $rows, 'gaps' => $gaps];
 }
 
@@ -520,6 +529,7 @@ function nl_merge_rows(array $rows) {
         if ($x['mins'] !== null) $m['mins'] = max((int)$m['mins'], $x['mins']);
         $m['hand'] = $m['hand'] && $x['hand'];
         $m['ci'] = $m['ci'] || $x['ci'];
+        $m['lastin'] = max($m['lastin'], $x['lastin']);
         $m['new'] = !empty($m['new']) && !empty($x['new']);
         $m['echolink'] = $m['echolink'] && $x['echolink'];
         unset($m);
@@ -584,6 +594,31 @@ function nl_regulars(array $known, array $rows, $max = 12) {
     foreach ($known as $c => $v) if ($v['rf'] > 0 && empty($here[$c])) $r[$c] = $v;
     uksort($r, function ($a, $b) use ($r) { return [$r[$b]['rf'], $r[$b]['last']] <=> [$r[$a]['rf'], $r[$a]['last']] ?: strcmp($a, $b); });
     return array_slice($r, 0, $max, true);
+}
+
+// ---------------------------------------------------------------- page settings kept between nets
+function nl_settings() {
+    $f = NL_NETS . '/settings.json';
+    $s = is_readable($f) ? json_decode((string)@file_get_contents($f), true) : null;
+    return is_array($s) ? $s : [];
+}
+function nl_save_setting($k, $v) {
+    $s = nl_settings(); $s[$k] = $v;
+    $f = NL_NETS . '/settings.json'; $tmp = $f . '.tmp' . getmypid();
+    return @file_put_contents($tmp, json_encode($s)) !== false && @rename($tmp, $f);
+}
+// how the lists are sorted: 'time' (order they came in, the default) or 'name' (by first name)
+function nl_sort_mode() { return (nl_settings()['sort'] ?? 'time') === 'name' ? 'name' : 'time'; }
+
+// By first name, A to Z: the first word of the Name. Stations with no name go last, sorted by call sign.
+function nl_sort_by_name(array $rows) {
+    usort($rows, function ($a, $b) {
+        $fa = strtolower(trim(preg_split('/\s+/', trim($a['name']))[0] ?? ''));
+        $fb = strtolower(trim(preg_split('/\s+/', trim($b['name']))[0] ?? ''));
+        if (($fa === '') !== ($fb === '')) return $fa === '' ? 1 : -1;
+        return [$fa, strtolower($a['name']), $a['call'], $a['in']] <=> [$fb, strtolower($b['name']), $b['call'], $b['in']];
+    });
+    return $rows;
 }
 
 function nl_clean($s, $max = 60) {
@@ -665,6 +700,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 foreach ($keys as $k) if (preg_match('/^[0-9A-Za-z-]{1,20}$/', $k)) $net['edits'][$k] = array_merge($net['edits'][$k] ?? [], ['ci' => $on]);
                 nl_save_net($net);
                 header('Location: ./'); exit;
+            } elseif ($do === 'sort') {
+                nl_save_setting('sort', ($_POST['by'] ?? '') === 'name' ? 'name' : 'time');   // remembered for the next nets too
+                header('Location: ./'); exit;
             } elseif ($do === 'merge') {
                 $net['merge'] = !empty($_POST['on']);
                 nl_save_net($net);
@@ -702,6 +740,7 @@ function live_table(array $net) {
     global $ROWS;
     $r = nl_roster($net);
     $rows = $ROWS = $r['rows'];
+    if (nl_sort_mode() === 'name') $rows = nl_sort_by_name($rows);
     $on = 0; $ci = 0; $nw = 0; foreach ($rows as $x) { if ($x['on']) $on++; if ($x['ci']) $ci++; if (!empty($x['new'])) $nw++; }
     ob_start();
     echo '<p class="count"><b>' . $ci . '</b> checked in, <b>' . $on . '</b> linked now, <b>' . count($rows) . '</b> stations in all' . ($nw ? ', <b class="newc">' . $nw . ' new</b>' : '') . '. Updated ' . h(date('g:i:s A')) . '.</p>';
@@ -718,7 +757,8 @@ function live_table(array $net) {
         elseif ($x['ci']) $cib = '<form method="post">' . $tok . '<button class="ci yes" title="Tap to undo">&#10003; In</button></form>';
         else $cib = '<form method="post">' . $tok . '<input type="hidden" name="on" value="1"><button class="ci">Check in</button></form>';
         if (!empty($x['new'])) $call .= ' <span class="newtag">New</span>';
-        echo '<tr class="' . $cls . ($x['ci'] ? ' isci' : '') . (!empty($x['new']) ? ' isnew' : '') . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
+        if (!empty($x['justin'])) $call .= ' <span class="justtag">Just in</span>';
+        echo '<tr class="' . $cls . ($x['ci'] ? ' isci' : '') . (!empty($x['new']) ? ' isnew' : '') . (!empty($x['justin']) ? ' justin' : '') . '" data-k="' . h(implode(',', $x['keys'])) . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
         echo '<td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
         echo '<td>' . ($x['hand'] ? '<span class="via">' . h($x['via']) . '</span>' : h($x['via'])) . '</td>';
         echo '<td>' . h(nl_time($x['in'])) . '</td><td>' . ($x['on'] ? '<b>on now</b>' : ($x['hand'] ? '' : h(nl_time($x['out'])))) . '</td>';
@@ -777,6 +817,10 @@ if (!$in) {
     $merge = !isset($net['merge']) || $net['merge'];
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="merge"><input type="hidden" name="on" value="' . ($merge ? '' : '1') . '">';
     echo 'One line per call sign: <b>' . ($merge ? 'On' : 'Off') . '</b> <button class="small">' . ($merge ? 'Show every node' : 'Turn on') . '</button></form>';
+    echo '<p class="switch">Sound when someone links in: <b id="sndstate">On</b> <button type="button" class="small" id="sndbtn">Turn off</button></p>';
+    $byName = nl_sort_mode() === 'name';
+    echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="sort"><input type="hidden" name="by" value="' . ($byName ? 'time' : 'name') . '">';
+    echo 'Sort: <b>' . ($byName ? 'by first name (A to Z)' : 'order they came in') . '</b> <button class="small">' . ($byName ? 'Sort by time in' : 'Sort by first name') . '</button></form>';
     echo '<section id="live">' . $live . '</section>';
     // fill-in list for the call sign boxes: everyone seen in earlier nets
     echo '<datalist id="calls">';
@@ -849,6 +893,28 @@ if ($net) { ?>
     f.elements.remove.checked = false;
     ed.showModal();
   });
+  // a short beep and a flash when a station links in after the net started (sound can be turned off; kept on this phone/computer)
+  var seen = null, snd = localStorage.getItem('nlSound') !== 'off', ac = null;
+  function showSnd() { document.getElementById('sndstate').textContent = snd ? 'On' : 'Off'; document.getElementById('sndbtn').textContent = snd ? 'Turn off' : 'Turn on'; }
+  document.getElementById('sndbtn').addEventListener('click', function () { snd = !snd; localStorage.setItem('nlSound', snd ? 'on' : 'off'); showSnd(); if (snd) beep(); });
+  function beep() {
+    try {
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+      var o = ac.createOscillator(), g = ac.createGain();
+      o.frequency.value = 880; g.gain.value = 0.15; o.connect(g); g.connect(ac.destination);
+      o.start(); o.stop(ac.currentTime + 0.25);
+    } catch (e) {}
+  }
+  function justIn() {
+    var now = {}, fresh = false;
+    document.querySelectorAll('#live tr.justin').forEach(function (tr) {
+      var k = tr.getAttribute('data-k'); now[k] = 1;
+      if (seen && !seen[k]) { fresh = true; tr.classList.add('flash'); }
+    });
+    if (fresh && snd) beep();
+    seen = now;   // someone who leaves and links in again later beeps again
+  }
+  showSnd(); justIn();
   setInterval(function () {
     if (ed.open) return;   // only the list is replaced, so typing in the boxes is never lost
     fetch('./?part=table', { credentials: 'same-origin', cache: 'no-store' })
@@ -858,6 +924,7 @@ if ($net) { ?>
         var d; try { d = JSON.parse(t); } catch (e) { location.reload(); return; }   // the net ended or the login ran out
         document.getElementById('live').innerHTML = d.table;
         document.getElementById('regin').innerHTML = d.regs;
+        justIn();
       })
       .catch(function () {});
   }, 10000);
@@ -891,7 +958,8 @@ $all = !empty($_GET['all']);   // every node on its own line, instead of one lin
 $MINS = [0, 2, 5, 10, 15, 30];
 $min = isset($_GET['min']) && in_array((int)$_GET['min'], $MINS, true) ? (int)$_GET['min'] : 5;
 $r = nl_roster($net, $all ? false : null);
-$rows = $r['rows'];
+$sort = in_array($_GET['sort'] ?? '', ['name', 'time'], true) ? $_GET['sort'] : nl_sort_mode();
+$rows = $sort === 'name' ? nl_sort_by_name($r['rows']) : $r['rows'];
 $end = $net['end'] ?? 0;
 $ci = array_values(array_filter($rows, function ($x) { return $x['ci']; }));
 $linked = array_values(array_filter($rows, function ($x) { return !$x['ci']; }));
@@ -918,7 +986,8 @@ if (!empty($_GET['csv'])) {
 }
 
 $self = function (array $set) use ($net, $all, $min) {
-    $q = ['id' => $net['id'], 'min' => $min] + ($all ? ['all' => 1] : []);
+    global $sort;
+    $q = ['id' => $net['id'], 'min' => $min, 'sort' => $sort] + ($all ? ['all' => 1] : []);
     foreach ($set as $k => $v) { if ($v === null) unset($q[$k]); else $q[$k] = $v; }
     return 'roster.php?' . http_build_query($q);
 };
@@ -945,6 +1014,7 @@ echo '<main class="roster">';
 echo '<div class="noprint box"><p><a href="./">&larr; Net Logger</a> &nbsp; <button onclick="window.print()">Print</button> &nbsp; <a href="' . h($self(['csv' => 1])) . '">Save as spreadsheet (CSV)</a></p>';
 echo '<p>Leave off stations that only linked for less than: ';
 foreach ($MINS as $m) echo $m === $min ? ' <b>' . ($m ?: 'show all') . ($m ? ' min' : '') . '</b>' : ' <a href="' . h($self(['min' => $m])) . '">' . ($m ?: 'show all') . ($m ? ' min' : '') . '</a>';
+echo '<br>Sort: <b>' . ($sort === 'name' ? 'by first name' : 'order they came in') . '</b> <a href="' . h($self(['sort' => $sort === 'name' ? 'time' : 'name'])) . '">' . ($sort === 'name' ? 'Sort by time in' : 'Sort by first name') . '</a>';
 echo '<br><a href="' . h($self(['all' => $all ? null : 1])) . '">' . ($all ? 'One line per call sign' : 'Show every node on its own line') . '</a></p></div>';
 
 echo '<h1>' . h($net['name']) . '</h1>';
@@ -1019,6 +1089,10 @@ form.inl { display: inline; }
 .newtag { display: inline-block; background: #1565c0; color: #fff; font-size: .7em; font-weight: 700; padding: .1em .45em; border-radius: 4px; vertical-align: middle; }
 .list tr.isnew td { background: #e3f0fd; }
 .list tr.isnew.isci td { background: #cfe3fa; }
+.justtag { display: inline-block; background: #f2b705; color: #3d2e00; font-size: .7em; font-weight: 700; padding: .1em .45em; border-radius: 4px; vertical-align: middle; }
+.list tr.justin td { background: #fff6c2; }
+.list tr.justin.flash td { animation: nlflash 1s ease-in-out 3; }
+@keyframes nlflash { 50% { background: #ffd84d; } }
 .newc { color: #1565c0; }
 .search { display: flex; gap: .5em; align-items: center; margin-bottom: .6em; }
 h2.sec { margin-top: 1.2em; }
