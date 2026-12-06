@@ -120,7 +120,8 @@ function live_table(array $net) {
         elseif ($x['ci']) $cib = '<form method="post">' . $tok . '<button class="ci yes" title="Tap to undo">&#10003; In</button></form>';
         else $cib = '<form method="post">' . $tok . '<input type="hidden" name="on" value="1"><button class="ci">Check in</button></form>';
         if (!empty($x['new'])) $call .= ' <span class="newtag">New</span>';
-        echo '<tr class="' . $cls . ($x['ci'] ? ' isci' : '') . (!empty($x['new']) ? ' isnew' : '') . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
+        if (!empty($x['justin'])) $call .= ' <span class="justtag">Just in</span>';
+        echo '<tr class="' . $cls . ($x['ci'] ? ' isci' : '') . (!empty($x['new']) ? ' isnew' : '') . (!empty($x['justin']) ? ' justin' : '') . '" data-k="' . h(implode(',', $x['keys'])) . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
         echo '<td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
         echo '<td>' . ($x['hand'] ? '<span class="via">' . h($x['via']) . '</span>' : h($x['via'])) . '</td>';
         echo '<td>' . h(nl_time($x['in'])) . '</td><td>' . ($x['on'] ? '<b>on now</b>' : ($x['hand'] ? '' : h(nl_time($x['out'])))) . '</td>';
@@ -179,6 +180,7 @@ if (!$in) {
     $merge = !isset($net['merge']) || $net['merge'];
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="merge"><input type="hidden" name="on" value="' . ($merge ? '' : '1') . '">';
     echo 'One line per call sign: <b>' . ($merge ? 'On' : 'Off') . '</b> <button class="small">' . ($merge ? 'Show every node' : 'Turn on') . '</button></form>';
+    echo '<p class="switch">Sound when someone links in: <b id="sndstate">On</b> <button type="button" class="small" id="sndbtn">Turn off</button></p>';
     $byName = nl_sort_mode() === 'name';
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="sort"><input type="hidden" name="by" value="' . ($byName ? 'time' : 'name') . '">';
     echo 'Sort: <b>' . ($byName ? 'by first name (A to Z)' : 'order they came in') . '</b> <button class="small">' . ($byName ? 'Sort by time in' : 'Sort by first name') . '</button></form>';
@@ -254,6 +256,28 @@ if ($net) { ?>
     f.elements.remove.checked = false;
     ed.showModal();
   });
+  // a short beep and a flash when a station links in after the net started (sound can be turned off; kept on this phone/computer)
+  var seen = null, snd = localStorage.getItem('nlSound') !== 'off', ac = null;
+  function showSnd() { document.getElementById('sndstate').textContent = snd ? 'On' : 'Off'; document.getElementById('sndbtn').textContent = snd ? 'Turn off' : 'Turn on'; }
+  document.getElementById('sndbtn').addEventListener('click', function () { snd = !snd; localStorage.setItem('nlSound', snd ? 'on' : 'off'); showSnd(); if (snd) beep(); });
+  function beep() {
+    try {
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+      var o = ac.createOscillator(), g = ac.createGain();
+      o.frequency.value = 880; g.gain.value = 0.15; o.connect(g); g.connect(ac.destination);
+      o.start(); o.stop(ac.currentTime + 0.25);
+    } catch (e) {}
+  }
+  function justIn() {
+    var now = {}, fresh = false;
+    document.querySelectorAll('#live tr.justin').forEach(function (tr) {
+      var k = tr.getAttribute('data-k'); now[k] = 1;
+      if (seen && !seen[k]) { fresh = true; tr.classList.add('flash'); }
+    });
+    if (fresh && snd) beep();
+    seen = now;   // someone who leaves and links in again later beeps again
+  }
+  showSnd(); justIn();
   setInterval(function () {
     if (ed.open) return;   // only the list is replaced, so typing in the boxes is never lost
     fetch('./?part=table', { credentials: 'same-origin', cache: 'no-store' })
@@ -263,6 +287,7 @@ if ($net) { ?>
         var d; try { d = JSON.parse(t); } catch (e) { location.reload(); return; }   // the net ended or the login ran out
         document.getElementById('live').innerHTML = d.table;
         document.getElementById('regin').innerHTML = d.regs;
+        justIn();
       })
       .catch(function () {});
   }, 10000);

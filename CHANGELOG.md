@@ -8,6 +8,10 @@
   the Name is used; stations with no name go at the bottom, by call sign. In, Out and Min
   stay the same. The choice is remembered for the next nets, and the roster page uses it
   too (with its own link to switch).
+- **Just in**: a station that links in after the net started (AllStar, EchoLink or web) gets
+  a light yellow line and a yellow **Just in** tag for 2 minutes, or until you tap Check in.
+  The line flashes and the page beeps once (the sound can be turned off; the choice is kept on
+  that phone or computer). Works with either sort. Blue **New** still means first time ever.
 
 ## 0.3.0 (2026-12-06)
 

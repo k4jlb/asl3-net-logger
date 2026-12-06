@@ -27,6 +27,9 @@ a VPS, and logs AllStar, EchoLink and RF repeater check-ins on one roster.
   their name and place are filled in.
 - **One line per call sign:** a station on two nodes (or on a node and on RF) shows once.
   Switch it off on the net page, or on the roster with *Show every node on its own line*.
+- **Just in**: anyone who links in after the net started flashes and gets a yellow line and
+  a **Just in** tag for 2 minutes (or until you tap Check in), with a short beep you can turn
+  off. Blue **New** means first time ever; yellow **Just in** means they just arrived.
 - **Sort by first name** (A to Z) or by the order they came in, with one tap. Stations
   with no name go at the bottom. The choice is remembered.
 - Fix a name, add a note ("mobile", "traffic"), or leave a line off the roster with the
@@ -91,7 +94,7 @@ What it does, in order:
 Fingerprint (sha256) of `install-net-logger.sh` 0.4.0:
 
 ```
-cffa2685826232fa16ee8294bd0cea8c1d29323eb9ef9e332dda07bd748d9daf
+39e257b7f4aa261bd3e2131b3623039990c7964db04567e501dfffc761c49278
 ```
 
 When it is done it prints the address of the page, for example
