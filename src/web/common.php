@@ -174,7 +174,7 @@ function nl_callsign($s) {
 
 // ---------------------------------------------------------------- the roster
 // Rows in check-in order: one per station (all its visits merged) plus the hand-added check-ins.
-function nl_roster(array $net, $merge = null) {
+function nl_roster(array $net, $merge = null, $markNew = true) {
     $id = $net['id'];
     $start = (int)$net['start'];
     $end = isset($net['end']) ? (int)$net['end'] : 0;
@@ -238,6 +238,9 @@ function nl_roster(array $net, $merge = null) {
     }
     usort($rows, function ($a, $b) { return $a['in'] <=> $b['in'] ?: strcmp((string)$a['key'], (string)$b['key']); });
     foreach ($rows as &$x) { $x['key'] = (string)$x['key']; $x['keys'] = [$x['key']]; } unset($x);
+    // newcomers: a call sign never seen in any earlier net (only when there is an earlier net to compare with)
+    $prev = $markNew ? nl_known(200, (int)$net['start']) : [];
+    foreach ($rows as &$x) { $c = nl_callsign($x['call']); $x['new'] = $prev && $c !== '' && !isset($prev[$c]); } unset($x);
     if ($merge === null) $merge = !isset($net['merge']) || $net['merge'];   // one line per call sign unless switched off
     if ($merge) $rows = nl_merge_rows($rows);
     return ['rows' => $rows, 'gaps' => $gaps];
@@ -261,6 +264,7 @@ function nl_merge_rows(array $rows) {
         if ($x['mins'] !== null) $m['mins'] = max((int)$m['mins'], $x['mins']);
         $m['hand'] = $m['hand'] && $x['hand'];
         $m['ci'] = $m['ci'] || $x['ci'];
+        $m['new'] = !empty($m['new']) && !empty($x['new']);
         $m['echolink'] = $m['echolink'] && $x['echolink'];
         unset($m);
     }
@@ -273,19 +277,28 @@ function nl_merge_rows(array $rows) {
 function nl_summary(array &$net) {
     if (isset($net['summary']) && is_array($net['summary'])) return $net['summary'];
     $sum = [];
-    foreach (nl_roster($net, false)['rows'] as $x)
+    foreach (nl_roster($net, false, false)['rows'] as $x)
         if (($c = nl_callsign($x['call'])) !== '') $sum[] = [$c, $x['name'], $x['loc'], $x['hand'] ? $x['via'] : 'link'];
     $net['summary'] = $sum;
     if (!empty($net['end'])) nl_save_net($net);   // nets from 0.1 get their summary the first time
     return $sum;
 }
 
-// call sign => ['name', 'loc', 'rf' => RF check-ins, 'nets' => nets seen, 'last' => last net start], from finished nets
-function nl_known($maxNets = 100) {
+// a net's name, made comparable: "2 Cent Net" and "2 CENT NET " are the same net
+function nl_netkey($name) { return strtolower(preg_replace('/\s+/', ' ', trim((string)$name))); }
+
+// call sign => ['name', 'loc', 'rf' => RF check-ins, 'nets' => nets seen, 'last' => last net start], from finished nets.
+// $before: only nets that started before this time. $netName: only nets with this name.
+function nl_known($maxNets = 100, $before = null, $netName = null) {
+    static $cache = [];
+    $ck = $maxNets . '|' . $before . '|' . ($netName === null ? "\0" : nl_netkey($netName));
+    if (isset($cache[$ck])) return $cache[$ck];
     $k = [];
     $n = 0;
     foreach (nl_all_nets() as $net) {
         if (empty($net['end'])) continue;
+        if ($before !== null && (int)$net['start'] >= $before) continue;
+        if ($netName !== null && nl_netkey($net['name'] ?? '') !== nl_netkey($netName)) continue;
         if (++$n > $maxNets) break;
         $seen = [];
         foreach (nl_summary($net) as $l) {
@@ -297,11 +310,18 @@ function nl_known($maxNets = 100) {
             if (empty($seen[$c])) { $k[$c]['nets']++; $seen[$c] = 1; }
         }
     }
-    return $k;
+    return $cache[$ck] = $k;
+}
+
+// the regulars for a net: from earlier nets with the same name, or from all nets when this name is new
+function nl_known_for(array $net) {
+    $k = nl_known(100, null, $net['name'] ?? '');
+    foreach ($k as $v) if ($v['rf'] > 0) return $k;
+    return nl_known();
 }
 
 // the RF regulars to show as tap buttons: called in on RF before, not checked in tonight, most often first
-function nl_regulars(array $known, array $rows, $max = 30) {
+function nl_regulars(array $known, array $rows, $max = 12) {
     $here = [];
     foreach ($rows as $x) if (($c = nl_callsign($x['call'])) !== '') $here[$c] = 1;
     $r = [];

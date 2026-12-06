@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.2.0"
+VERSION="0.3.0"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -262,7 +262,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.2.0';
+const NL_VERSION = '0.3.0';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -430,7 +430,7 @@ function nl_callsign($s) {
 
 // ---------------------------------------------------------------- the roster
 // Rows in check-in order: one per station (all its visits merged) plus the hand-added check-ins.
-function nl_roster(array $net, $merge = null) {
+function nl_roster(array $net, $merge = null, $markNew = true) {
     $id = $net['id'];
     $start = (int)$net['start'];
     $end = isset($net['end']) ? (int)$net['end'] : 0;
@@ -494,6 +494,9 @@ function nl_roster(array $net, $merge = null) {
     }
     usort($rows, function ($a, $b) { return $a['in'] <=> $b['in'] ?: strcmp((string)$a['key'], (string)$b['key']); });
     foreach ($rows as &$x) { $x['key'] = (string)$x['key']; $x['keys'] = [$x['key']]; } unset($x);
+    // newcomers: a call sign never seen in any earlier net (only when there is an earlier net to compare with)
+    $prev = $markNew ? nl_known(200, (int)$net['start']) : [];
+    foreach ($rows as &$x) { $c = nl_callsign($x['call']); $x['new'] = $prev && $c !== '' && !isset($prev[$c]); } unset($x);
     if ($merge === null) $merge = !isset($net['merge']) || $net['merge'];   // one line per call sign unless switched off
     if ($merge) $rows = nl_merge_rows($rows);
     return ['rows' => $rows, 'gaps' => $gaps];
@@ -517,6 +520,7 @@ function nl_merge_rows(array $rows) {
         if ($x['mins'] !== null) $m['mins'] = max((int)$m['mins'], $x['mins']);
         $m['hand'] = $m['hand'] && $x['hand'];
         $m['ci'] = $m['ci'] || $x['ci'];
+        $m['new'] = !empty($m['new']) && !empty($x['new']);
         $m['echolink'] = $m['echolink'] && $x['echolink'];
         unset($m);
     }
@@ -529,19 +533,28 @@ function nl_merge_rows(array $rows) {
 function nl_summary(array &$net) {
     if (isset($net['summary']) && is_array($net['summary'])) return $net['summary'];
     $sum = [];
-    foreach (nl_roster($net, false)['rows'] as $x)
+    foreach (nl_roster($net, false, false)['rows'] as $x)
         if (($c = nl_callsign($x['call'])) !== '') $sum[] = [$c, $x['name'], $x['loc'], $x['hand'] ? $x['via'] : 'link'];
     $net['summary'] = $sum;
     if (!empty($net['end'])) nl_save_net($net);   // nets from 0.1 get their summary the first time
     return $sum;
 }
 
-// call sign => ['name', 'loc', 'rf' => RF check-ins, 'nets' => nets seen, 'last' => last net start], from finished nets
-function nl_known($maxNets = 100) {
+// a net's name, made comparable: "2 Cent Net" and "2 CENT NET " are the same net
+function nl_netkey($name) { return strtolower(preg_replace('/\s+/', ' ', trim((string)$name))); }
+
+// call sign => ['name', 'loc', 'rf' => RF check-ins, 'nets' => nets seen, 'last' => last net start], from finished nets.
+// $before: only nets that started before this time. $netName: only nets with this name.
+function nl_known($maxNets = 100, $before = null, $netName = null) {
+    static $cache = [];
+    $ck = $maxNets . '|' . $before . '|' . ($netName === null ? "\0" : nl_netkey($netName));
+    if (isset($cache[$ck])) return $cache[$ck];
     $k = [];
     $n = 0;
     foreach (nl_all_nets() as $net) {
         if (empty($net['end'])) continue;
+        if ($before !== null && (int)$net['start'] >= $before) continue;
+        if ($netName !== null && nl_netkey($net['name'] ?? '') !== nl_netkey($netName)) continue;
         if (++$n > $maxNets) break;
         $seen = [];
         foreach (nl_summary($net) as $l) {
@@ -553,11 +566,18 @@ function nl_known($maxNets = 100) {
             if (empty($seen[$c])) { $k[$c]['nets']++; $seen[$c] = 1; }
         }
     }
-    return $k;
+    return $cache[$ck] = $k;
+}
+
+// the regulars for a net: from earlier nets with the same name, or from all nets when this name is new
+function nl_known_for(array $net) {
+    $k = nl_known(100, null, $net['name'] ?? '');
+    foreach ($k as $v) if ($v['rf'] > 0) return $k;
+    return nl_known();
 }
 
 // the RF regulars to show as tap buttons: called in on RF before, not checked in tonight, most often first
-function nl_regulars(array $known, array $rows, $max = 30) {
+function nl_regulars(array $known, array $rows, $max = 12) {
     $here = [];
     foreach ($rows as $x) if (($c = nl_callsign($x['call'])) !== '') $here[$c] = 1;
     $r = [];
@@ -682,9 +702,9 @@ function live_table(array $net) {
     global $ROWS;
     $r = nl_roster($net);
     $rows = $ROWS = $r['rows'];
-    $on = 0; $ci = 0; foreach ($rows as $x) { if ($x['on']) $on++; if ($x['ci']) $ci++; }
+    $on = 0; $ci = 0; $nw = 0; foreach ($rows as $x) { if ($x['on']) $on++; if ($x['ci']) $ci++; if (!empty($x['new'])) $nw++; }
     ob_start();
-    echo '<p class="count"><b>' . $ci . '</b> checked in, <b>' . $on . '</b> linked now, <b>' . count($rows) . '</b> stations in all. Updated ' . h(date('g:i:s A')) . '.</p>';
+    echo '<p class="count"><b>' . $ci . '</b> checked in, <b>' . $on . '</b> linked now, <b>' . count($rows) . '</b> stations in all' . ($nw ? ', <b class="newc">' . $nw . ' new</b>' : '') . '. Updated ' . h(date('g:i:s A')) . '.</p>';
     echo '<p class="dim">Tap <b>Check in</b> when a linked station checks in on the air. RF check-ins you type are checked in already.</p>';
     if (!$rows) { echo '<p class="dim">No one yet. Stations show up here a few seconds after they link to node ' . h($net['node']) . '.</p>'; return ob_get_clean(); }
     echo '<table class="list live"><thead><tr><th>#</th><th></th><th>Call</th><th>Name</th><th>Location</th><th>Node</th><th>In</th><th>Out</th><th>Min</th><th></th></tr></thead><tbody>';
@@ -697,7 +717,8 @@ function live_table(array $net) {
         if ($x['hand']) $cib = '<span class="ci yes">&#10003; RF</span>';
         elseif ($x['ci']) $cib = '<form method="post">' . $tok . '<button class="ci yes" title="Tap to undo">&#10003; In</button></form>';
         else $cib = '<form method="post">' . $tok . '<input type="hidden" name="on" value="1"><button class="ci">Check in</button></form>';
-        echo '<tr class="' . $cls . ($x['ci'] ? ' isci' : '') . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
+        if (!empty($x['new'])) $call .= ' <span class="newtag">New</span>';
+        echo '<tr class="' . $cls . ($x['ci'] ? ' isci' : '') . (!empty($x['new']) ? ' isnew' : '') . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
         echo '<td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
         echo '<td>' . ($x['hand'] ? '<span class="via">' . h($x['via']) . '</span>' : h($x['via'])) . '</td>';
         echo '<td>' . h(nl_time($x['in'])) . '</td><td>' . ($x['on'] ? '<b>on now</b>' : ($x['hand'] ? '' : h(nl_time($x['out'])))) . '</td>';
@@ -713,9 +734,10 @@ function live_table(array $net) {
 
 // tap-to-check-in buttons for RF regulars from earlier nets (each button sends its call sign as an RF check-in)
 function regulars_html(array $rows) {
-    $regs = nl_regulars(nl_known(), $rows);
+    global $net;
+    $regs = nl_regulars(nl_known_for($net), $rows);   // the top 12; everyone else is found by typing
     if (!$regs) return '';
-    $o = '<p class="dim">Regulars: tap a call sign to check them in.</p><div class="regs">';
+    $o = '<p class="dim">Regulars: tap a call sign to check them in. Others: type the first letters in the RF box.</p><div class="regs">';
     foreach ($regs as $c => $v)
         $o .= '<button name="call" value="' . h($c) . '" title="' . h(trim($v['name'] . ' ' . $v['loc'])) . '">' . h($c)
             . ($v['name'] !== '' ? '<small>' . h(explode(' ', $v['name'])[0]) . '</small>' : '') . '</button>';
@@ -785,16 +807,33 @@ if (!$in) {
         echo '<p class="warn">No node is set in ' . h(NL_CONF) . '. Run the installer again.</p>';
     }
     echo '<button class="start">Start Net</button><p class="dim">Anyone already linked when you press Start counts as checked in.</p></form>';
-    $all = nl_all_nets();
+    // past nets, newest first, with a search box (date, net name or call sign)
+    $q = trim((string)($_GET['q'] ?? ''));
+    $all = array_values(array_filter(nl_all_nets(), function ($n) { return !empty($n['end']); }));
     echo '<section class="box"><h2>Past nets</h2>';
-    if (!$all) echo '<p class="dim">None yet.</p>';
+    if ($all) {
+        echo '<form method="get" class="search"><input name="q" value="' . h($q) . '" placeholder="Search: net name, call sign, or date like Dec 6" autocapitalize="off">';
+        echo '<button>Search</button>' . ($q !== '' ? ' <a href="./">Show all</a>' : '') . '</form>';
+    }
+    if ($q !== '') {
+        $qq = strtolower($q);
+        $all = array_values(array_filter($all, function ($n) use ($qq) {
+            $hay = strtolower($n['name'] . ' ' . date('D M j Y F l n/j/Y Y-m-d', $n['start']));
+            if (strpos($hay, $qq) !== false) return true;
+            foreach (nl_summary($n) as $l) if (strtolower($l[0]) === $qq || ($l[1] !== '' && strpos(strtolower($l[1]), $qq) !== false)) return true;
+            return false;
+        }));
+    }
+    $shown = array_slice($all, 0, 40);
+    if (!$all) echo '<p class="dim">' . ($q !== '' ? 'No net matches that.' : 'None yet.') . '</p>';
     else {
         echo '<ul class="past">';
-        foreach ($all as $n) {
-            if (empty($n['end'])) continue;
-            echo '<li><a href="roster.php?id=' . h(urlencode($n['id'])) . '">' . h(date('D M j, Y g:i A', $n['start'])) . ' - ' . h($n['name']) . '</a></li>';
+        foreach ($shown as $n) {
+            $cnt = count(array_unique(array_map(function ($l) { return $l[0]; }, nl_summary($n))));
+            echo '<li><a href="roster.php?id=' . h(urlencode($n['id'])) . '">' . h(date('D M j, Y g:i A', $n['start'])) . ' - ' . h($n['name']) . '</a> <span class="dim">(' . $cnt . ' stations)</span></li>';
         }
         echo '</ul>';
+        if (count($all) > count($shown)) echo '<p class="dim">Showing the newest ' . count($shown) . ' of ' . count($all) . '. Search to find older nets.</p>';
     }
     echo '</section>';
 }
@@ -867,11 +906,11 @@ if (!empty($_GET['csv'])) {
     header('Content-Disposition: attachment; filename="net-' . $net['id'] . '.csv"');
     $o = fopen('php://output', 'w');
     $cell = function ($v) { $v = (string)$v; return preg_match('/^[=+\-@]/', $v) ? "'" . $v : $v; };   // no spreadsheet formulas
-    fputcsv($o, ['#', 'Checked in', 'Call', 'Name', 'Location', 'Node / how', 'Time in', 'Time out', 'Minutes', 'Note']);
+    fputcsv($o, ['#', 'Checked in', 'New', 'Call', 'Name', 'Location', 'Node / how', 'Time in', 'Time out', 'Minutes', 'Note']);
     $i = 0;
     foreach (array_merge($ci, $linked) as $x) {
         $i++;
-        fputcsv($o, array_map($cell, [$i, $x['ci'] ? 'yes' : 'no', $x['call'], $x['name'], $x['loc'], $x['echolink'] ? 'EchoLink ' . substr($x['key'], 1) : $x['via'],
+        fputcsv($o, array_map($cell, [$i, $x['ci'] ? 'yes' : 'no', !empty($x['new']) ? 'yes' : '', $x['call'], $x['name'], $x['loc'], $x['echolink'] ? 'EchoLink ' . substr($x['key'], 1) : $x['via'],
                      date('H:i', $x['in']), $x['out'] ? date('H:i', $x['out']) : '', $x['mins'] ?? '', $x['note']]));
     }
     fclose($o);
@@ -895,7 +934,7 @@ $table = function (array $list) use ($how) {
                  . '<input type="hidden" name="key" value="' . h(implode(',', $x['keys'])) . '">' . ($x['ci'] ? '<button class="ci yes" title="Move back to Also linked">&#10003;</button>'
                  : '<input type="hidden" name="on" value="1"><button class="ci">Check in</button>') . '</form> ';
         }
-        echo '<tr><td>' . $i . '</td><td>' . $btn . '<b>' . h($x['call'] ?: '?') . '</b></td><td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
+        echo '<tr' . (!empty($x['new']) ? ' class="isnew"' : '') . '><td>' . $i . '</td><td>' . $btn . '<b>' . h($x['call'] ?: '?') . '</b>' . (!empty($x['new']) ? ' <span class="newtag">New</span>' : '') . '</td><td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
         echo '<td>' . h($how($x)) . '</td><td>' . h(nl_time($x['in'])) . '</td><td>' . h($x['on'] ? 'on' : nl_time($x['out'])) . '</td><td>' . h($x['mins'] ?? '') . '</td><td>' . h($x['note']) . '</td></tr>';
     }
     echo '</tbody></table>';
@@ -915,7 +954,9 @@ echo ' &nbsp;|&nbsp; Node ' . h($net['node']);
 if (!empty($net['netcontrol'])) echo ' &nbsp;|&nbsp; Net control: <b>' . h($net['netcontrol']) . '</b>';
 echo '</p>';
 
+$nw = count(array_filter($rows, function ($x) { return !empty($x['new']); }));
 echo '<h2 class="sec">Checked in: ' . count($ci) . '</h2>';
+if ($nw) echo '<p><span class="newtag">New</span> = first time on this net log (' . $nw . ' tonight). Welcome them!</p>';
 if (!$ci && $linked) echo '<p class="dim noprint">No linked station was marked as checked in. Use the Check in button on the net page while the net runs, or look at the list below.</p>';
 $table($ci);
 
@@ -975,6 +1016,11 @@ button.ci.yes, span.ci.yes { background: #e6f4ea; color: #1e6b3f; border: 1px so
 .list tr.isci td { font-weight: 600; }
 .list tr.isci .note, .list tr.isci .dim { font-weight: 400; }
 form.inl { display: inline; }
+.newtag { display: inline-block; background: #1565c0; color: #fff; font-size: .7em; font-weight: 700; padding: .1em .45em; border-radius: 4px; vertical-align: middle; }
+.list tr.isnew td { background: #e3f0fd; }
+.list tr.isnew.isci td { background: #cfe3fa; }
+.newc { color: #1565c0; }
+.search { display: flex; gap: .5em; align-items: center; margin-bottom: .6em; }
 h2.sec { margin-top: 1.2em; }
 .count { margin: .2em 0 .6em; }
 .past { padding-left: 1.2em; }
@@ -992,6 +1038,8 @@ dialog h3 { margin: 0; }
   main { max-width: none; padding: 0; }
   .list th, .list td { padding: 3pt 5pt; border-bottom: 1px solid #999; }
   .list tr { page-break-inside: avoid; }
+  .list tr.isnew td { background: #e3f0fd; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .newtag { -webkit-print-color-adjust: exact; print-color-adjust: exact; border: 1px solid #1565c0; }
 }
 NL_EOF_CSS
 }

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0 (2026-12-06)
+
+- **Newcomers** show in light blue with a blue **New** tag, on the net page and on the printed
+  roster, with a count at the top ("2 new"), so net control can welcome them. New means the
+  call sign is in none of the earlier nets on this node. The spreadsheet has a "New" column.
+- **Regulars** buttons: only the top 12 are shown, counted from earlier nets with the **same
+  net name** (so one net's regulars do not mix with another's). A net name used for the first
+  time uses all nets. Everyone else is found by typing in the RF box.
+- **Past nets** list: a search box (net name, call sign, a name, or a date like "Dec 6"),
+  the number of stations beside each net, and the newest 40 shown.
+
 ## 0.2.0 (2026-12-06)
 
 - **Check in** button on each linked station. The roster now has two lists: "Checked in" and

@@ -44,6 +44,11 @@ button.ci.yes, span.ci.yes { background: #e6f4ea; color: #1e6b3f; border: 1px so
 .list tr.isci td { font-weight: 600; }
 .list tr.isci .note, .list tr.isci .dim { font-weight: 400; }
 form.inl { display: inline; }
+.newtag { display: inline-block; background: #1565c0; color: #fff; font-size: .7em; font-weight: 700; padding: .1em .45em; border-radius: 4px; vertical-align: middle; }
+.list tr.isnew td { background: #e3f0fd; }
+.list tr.isnew.isci td { background: #cfe3fa; }
+.newc { color: #1565c0; }
+.search { display: flex; gap: .5em; align-items: center; margin-bottom: .6em; }
 h2.sec { margin-top: 1.2em; }
 .count { margin: .2em 0 .6em; }
 .past { padding-left: 1.2em; }
@@ -61,4 +66,6 @@ dialog h3 { margin: 0; }
   main { max-width: none; padding: 0; }
   .list th, .list td { padding: 3pt 5pt; border-bottom: 1px solid #999; }
   .list tr { page-break-inside: avoid; }
+  .list tr.isnew td { background: #e3f0fd; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .newtag { -webkit-print-color-adjust: exact; print-color-adjust: exact; border: 1px solid #1565c0; }
 }
