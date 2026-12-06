@@ -1,0 +1,187 @@
+<?php
+// net-logger-installer-v1
+// ASL3 Net Logger - the main page: log in, Start Net, the live check-in list, End Net, past nets.
+require __DIR__ . '/common.php';
+nl_session();
+header('Cache-Control: no-store');
+header('X-Frame-Options: DENY');
+
+$msg = '';
+
+// ---------------------------------------------------------------- actions (all POST, all need the page's token)
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $do = $_POST['do'] ?? '';
+    if ($do === 'login') {
+        if (!nl_try_login($_POST['pw'] ?? '')) $msg = 'Wrong password.';
+        else { header('Location: ./'); exit; }
+    } elseif (!nl_logged_in()) {
+        $msg = 'Please log in.';
+    } elseif (!nl_csrf_ok()) {
+        $msg = 'The page was out of date. Please try again.';
+    } else {
+        $act = nl_active();
+        if ($do === 'logout') {
+            $_SESSION = []; session_destroy();
+            header('Location: ./'); exit;
+        } elseif ($do === 'start' && !$act) {
+            $nodes = nl_conf()['NODES'];
+            $node = (string)($_POST['node'] ?? '');
+            if (!in_array($node, $nodes, true)) $msg = 'Pick one of your nodes.';
+            else {
+                $t = time();
+                $net = ['id' => date('Ymd-His', $t), 'name' => nl_clean($_POST['name'] ?? '') ?: 'Net', 'node' => $node,
+                        'netcontrol' => strtoupper(nl_clean($_POST['nc'] ?? '', 15)), 'start' => $t, 'walkins' => [], 'edits' => []];
+                if (nl_load_net($net['id'])) $msg = 'Please wait a second and press Start Net again.';
+                elseif (!nl_save_net($net) || @file_put_contents(NL_NETS . '/active.tmp', $net['id'] . ' ' . $node . "\n") === false
+                        || !@rename(NL_NETS . '/active.tmp', NL_NETS . '/active')) $msg = 'Could not start the net (cannot write ' . NL_NETS . ').';
+                else { header('Location: ./'); exit; }
+            }
+        } elseif ($act && ($net = nl_load_net($act[0]))) {
+            if ($do === 'end') {
+                $net['end'] = time();
+                nl_save_net($net);
+                @unlink(NL_NETS . '/active');
+                header('Location: roster.php?id=' . urlencode($net['id'])); exit;
+            } elseif ($do === 'walkin') {
+                $c = strtoupper(nl_clean($_POST['call'] ?? '', 15));
+                if ($c === '') $msg = 'Type a call sign for the check-in.';
+                else {
+                    $net['walkins'][] = ['call' => $c, 'name' => nl_clean($_POST['name'] ?? ''), 'loc' => nl_clean($_POST['loc'] ?? ''),
+                                         'note' => nl_clean($_POST['note'] ?? ''), 'via' => (($_POST['via'] ?? 'RF') === 'RF' ? 'RF' : 'hand'), 'time' => time()];
+                    nl_save_net($net);
+                    header('Location: ./'); exit;
+                }
+            } elseif ($do === 'edit') {
+                $k = (string)($_POST['key'] ?? '');
+                $vals = ['call' => strtoupper(nl_clean($_POST['call'] ?? '', 15)), 'name' => nl_clean($_POST['name'] ?? ''),
+                         'loc' => nl_clean($_POST['loc'] ?? ''), 'note' => nl_clean($_POST['note'] ?? '')];
+                if (preg_match('/^w([0-9]+)$/', $k, $m) && isset($net['walkins'][(int)$m[1]])) {
+                    if (!empty($_POST['remove'])) { array_splice($net['walkins'], (int)$m[1], 1); }
+                    else foreach ($vals as $f => $v) $net['walkins'][(int)$m[1]][$f] = $v;
+                } elseif (preg_match('/^[0-9A-Za-z-]{1,20}$/', $k)) {
+                    $net['edits'][$k] = $vals + ['hide' => !empty($_POST['remove'])];
+                }
+                nl_save_net($net);
+                header('Location: ./'); exit;
+            }
+        }
+    }
+}
+
+$in = nl_logged_in();
+$act = $in ? nl_active() : null;
+$net = $act ? nl_load_net($act[0]) : null;
+
+// ---------------------------------------------------------------- the live list (also sent alone for the page's auto-refresh)
+function live_table(array $net) {
+    $r = nl_roster($net);
+    $rows = $r['rows'];
+    $on = 0; foreach ($rows as $x) if ($x['on']) $on++;
+    ob_start();
+    echo '<p class="count"><b>' . count($rows) . '</b> checked in, <b>' . $on . '</b> linked now. Updated ' . h(date('g:i:s A')) . '.</p>';
+    if (!$rows) { echo '<p class="dim">No one yet. Stations show up here a few seconds after they link to node ' . h($net['node']) . '.</p>'; return ob_get_clean(); }
+    echo '<table class="list"><thead><tr><th>#</th><th>Call</th><th>Name</th><th>Location</th><th>Node</th><th>In</th><th>Out</th><th>Min</th><th></th></tr></thead><tbody>';
+    $i = 0;
+    foreach ($rows as $x) {
+        $i++;
+        $cls = $x['on'] ? 'on' : ($x['hand'] ? 'hand' : 'left');
+        $call = $x['call'] !== '' ? '<a href="https://www.qrz.com/db/' . rawurlencode($x['call']) . '" target="_blank" rel="noopener">' . h($x['call']) . '</a>' : '<span class="dim">?</span>';
+        echo '<tr class="' . $cls . '"><td>' . $i . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
+        echo '<td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
+        echo '<td>' . ($x['hand'] ? '<span class="via">' . h($x['via']) . '</span>' : h($x['via'])) . '</td>';
+        echo '<td>' . h(nl_time($x['in'])) . '</td><td>' . ($x['on'] ? '<b>on now</b>' : ($x['hand'] ? '' : h(nl_time($x['out'])))) . '</td>';
+        echo '<td>' . h($x['mins'] === null ? '' : $x['mins']) . '</td>';
+        echo '<td><button type="button" class="small" data-edit="' . h(json_encode(['key' => $x['key'], 'call' => $x['call'], 'name' => $x['name'], 'loc' => $x['loc'], 'note' => $x['note']])) . '">Edit</button></td></tr>';
+    }
+    echo '</tbody></table>';
+    if ($r['gaps']) {
+        foreach ($r['gaps'] as $g) echo '<p class="warn">Not logged from ' . h(nl_time($g[0])) . ' to ' . h(nl_time($g[1])) . ' (the node or the logger restarted).</p>';
+    }
+    return ob_get_clean();
+}
+
+if ($in && $net && ($_GET['part'] ?? '') === 'table') { echo live_table($net); exit; }
+
+// ---------------------------------------------------------------- page
+nl_page_head($net ? $net['name'] . ' - Net Logger' : 'Net Logger');
+echo '<header><h1>Net Logger</h1><span class="ver">' . h(NL_VERSION) . '</span>';
+if ($in) echo '<form method="post" class="logout"><input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><button name="do" value="logout" class="link">Log out</button></form>';
+echo '</header><main>';
+if ($msg !== '') echo '<p class="warn">' . h($msg) . '</p>';
+$tok = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf'] ?? '') . '">';
+
+if (!$in) {
+    echo '<form method="post" class="box"><h2>Log in</h2><input type="hidden" name="do" value="login">';
+    echo '<label>Password <input type="password" name="pw" autofocus autocomplete="current-password"></label> <button>Log in</button></form>';
+} elseif ($net) {
+    $mins = (int)floor((time() - $net['start']) / 60);
+    echo '<section class="box running"><h2>' . h($net['name']) . '</h2>';
+    echo '<p>Started ' . h(date('D M j, g:i A', $net['start'])) . ' on node ' . h($net['node']) . ' (' . $mins . ' min ago)';
+    if (!empty($net['netcontrol'])) echo '. Net control: <b>' . h($net['netcontrol']) . '</b>';
+    echo '.</p><form method="post" onsubmit="return confirm(\'End the net now?\')">' . $tok . '<button name="do" value="end" class="end">End Net</button></form></section>';
+    // RF check-ins: stations on the repeater are not nodes, so Asterisk cannot see them. Net control types the call sign here.
+    echo '<form method="post" class="box rf">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF">';
+    echo '<label>RF check-in (through the repeater) <span class="row"><input name="call" maxlength="15" autocapitalize="characters" autocomplete="off" placeholder="Call sign" required>';
+    echo '<button>Add</button></span></label><p class="dim">Type the call sign and press Add. The time is filled in for you.</p></form>';
+    echo '<section id="live">' . live_table($net) . '</section>';
+    echo '<details class="box"><summary>Add a check-in with more details</summary><form method="post" class="grid">' . $tok . '<input type="hidden" name="do" value="walkin">';
+    echo '<label>Call sign <input name="call" maxlength="15" autocapitalize="characters" required></label><label>Name <input name="name" maxlength="60"></label>';
+    echo '<label>Location <input name="loc" maxlength="60"></label><label>Note <input name="note" maxlength="60" placeholder="mobile, traffic, short time"></label>';
+    echo '<label>How they checked in <select name="via"><option value="RF">RF (repeater)</option><option value="hand">Other (phone, late, by email)</option></select></label>';
+    echo '<button>Add</button></form></details>';
+    echo '<dialog id="ed"><form method="post" class="grid">' . $tok . '<input type="hidden" name="do" value="edit"><input type="hidden" name="key">';
+    echo '<h3>Fix this check-in</h3><label>Call sign <input name="call" maxlength="15"></label><label>Name <input name="name" maxlength="60"></label>';
+    echo '<label>Location <input name="loc" maxlength="60"></label><label>Note <input name="note" maxlength="60"></label>';
+    echo '<label class="chk"><input type="checkbox" name="remove" value="1"> Leave off the roster</label>';
+    echo '<div><button>Save</button> <button type="button" class="link" onclick="this.closest(\'dialog\').close()">Cancel</button></div></form></dialog>';
+} else {
+    $c = nl_conf();
+    echo '<form method="post" class="box grid">' . $tok . '<input type="hidden" name="do" value="start"><h2>Start a net</h2>';
+    echo '<label>Net name <input name="name" maxlength="60" placeholder="Tuesday Night Net" required></label>';
+    echo '<label>Net control <input name="nc" maxlength="15" autocapitalize="characters" value="' . h($c['NETCONTROL'] ?? '') . '"></label>';
+    if (count($c['NODES']) > 1) {
+        echo '<label>Node <select name="node">';
+        foreach ($c['NODES'] as $n) echo '<option>' . h($n) . '</option>';
+        echo '</select></label>';
+    } elseif ($c['NODES']) {
+        echo '<input type="hidden" name="node" value="' . h($c['NODES'][0]) . '"><p>Node ' . h($c['NODES'][0]) . '</p>';
+    } else {
+        echo '<p class="warn">No node is set in ' . h(NL_CONF) . '. Run the installer again.</p>';
+    }
+    echo '<button class="start">Start Net</button><p class="dim">Anyone already linked when you press Start counts as checked in.</p></form>';
+    $all = nl_all_nets();
+    echo '<section class="box"><h2>Past nets</h2>';
+    if (!$all) echo '<p class="dim">None yet.</p>';
+    else {
+        echo '<ul class="past">';
+        foreach ($all as $n) {
+            if (empty($n['end'])) continue;
+            echo '<li><a href="roster.php?id=' . h(urlencode($n['id'])) . '">' . h(date('D M j, Y g:i A', $n['start'])) . ' - ' . h($n['name']) . '</a></li>';
+        }
+        echo '</ul>';
+    }
+    echo '</section>';
+}
+echo '</main>';
+if ($net) { ?>
+<script>
+(function () {
+  var ed = document.getElementById('ed');
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-edit]'); if (!b) return;
+    var d = JSON.parse(b.getAttribute('data-edit')), f = ed.querySelector('form');
+    ['key', 'call', 'name', 'loc', 'note'].forEach(function (k) { f.elements[k].value = d[k] || ''; });
+    f.elements.remove.checked = false;
+    ed.showModal();
+  });
+  setInterval(function () {
+    if (ed.open) return;   // only the list is replaced, so typing in the boxes is never lost
+    fetch('./?part=table', { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.text() : null; })
+      .then(function (t) { if (t !== null && t.indexOf('<p class="count">') === 0) document.getElementById('live').innerHTML = t; else if (t !== null) location.reload(); })
+      .catch(function () {});
+  }, 10000);
+})();
+</script>
+<?php }
+echo '</body></html>';

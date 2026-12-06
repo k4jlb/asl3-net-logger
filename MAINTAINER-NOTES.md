@@ -1,0 +1,40 @@
+# Maintainer notes
+
+## Where the code lives
+
+- `src/` holds the real files: the background logger, the systemd unit, the web pages and
+  `install-template.sh`.
+- `install-net-logger.sh` is **built** from them. Never edit it by hand. After any change in
+  `src/`, run:
+
+```
+bash tools/build-installer.sh
+```
+
+## Tests
+
+```
+bash tests/test-poll.sh
+```
+
+It runs the background logger against a fake Asterisk (`tests/fake-asterisk.sh`) in a
+temp folder and changes nothing on the machine.
+
+## Release steps
+
+1. Change the number in `VERSION`.
+2. Run `bash tools/build-installer.sh` and copy the sha256 it prints.
+3. Put that sha256 in `README.md` (Fingerprint box).
+4. Add a `CHANGELOG.md` entry.
+5. Commit all of it together.
+
+## Rules this project keeps
+
+- Never edit `rpt.conf` or another program's files. StumpyWare already uses the
+  `connpgm`/`discpgm` lines, and its installer refuses to run if someone else does.
+- The web pages write only in `/var/lib/net-logger/nets`; the logger writes only in
+  `/var/lib/net-logger/live`. Each can only read the other's folder.
+- Every file the installer writes has the line `net-logger-installer-v1`, so it never
+  overwrites a file it did not make.
+- Commands in docs go in their own code box, one per box. Undo or later-only boxes get a
+  bold **DO NOT RUN NOW** line above them.

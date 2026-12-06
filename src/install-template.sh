@@ -1,0 +1,295 @@
+#!/bin/bash
+# ======================================================================
+#  ASL3 Net Logger - installer for AllStarLink 3 (ASL3) nodes
+#
+#  Adds a web page to your node for running a net: press Start Net, and
+#  every station that links to your node is logged with call sign, name,
+#  location, time in and time out. Press End Net for a roster you can
+#  print or save as a spreadsheet. Built by K4JLB.
+#
+#  Install:     sudo bash install-net-logger.sh YOURNODE
+#  Check only:  sudo bash install-net-logger.sh YOURNODE --check
+#  Remove:      sudo bash install-net-logger.sh --uninstall
+#
+#  Run it with --help for the options.
+#
+#  It never edits rpt.conf, StumpyWare, AllScan, Allmon or Apache's own
+#  settings. It only adds its own files (listed by --check).
+#
+#  ASL3 Net Logger - Copyright (C) 2026 K4JLB
+#  This program is free software: you can redistribute it and/or modify it
+#  under the terms of the GNU General Public License as published by the Free
+#  Software Foundation, either version 3 of the License, or (at your option)
+#  any later version. It is distributed in the hope that it will be useful,
+#  but WITHOUT ANY WARRANTY; without even the implied warranty of
+#  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General
+#  Public License for details: the LICENSE file, or https://www.gnu.org/licenses/
+# ======================================================================
+case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
+
+VERSION="@VERSION@"
+MARK="net-logger-installer-v1"
+WEB=/var/www/html/net-logger
+DATA=/var/lib/net-logger
+NETS=$DATA/nets
+LIVE=$DATA/live
+HASH=$DATA/access.hash
+CONF=/etc/net-logger.conf
+POLL=/usr/local/sbin/net-logger-poll
+UNIT=/etc/systemd/system/net-logger.service
+BK=/var/backups/net-logger
+RPT=/etc/asterisk/rpt.conf
+AST=/usr/sbin/asterisk
+STAMP=$(date +%Y%m%d-%H%M%S)
+
+NODES=()
+YES=0
+PWSET=0
+DELNETS=0
+MODE=install
+CHANGED=0
+
+# ----------------------------------------------------------------------
+#  Small helpers
+# ----------------------------------------------------------------------
+say()  { printf '%s\n' "$*"; }
+note() { printf '  - %s\n' "$*"; }
+warn() { printf '  WARNING: %s\n' "$*"; }
+die() {
+  printf '\nERROR: %s\n' "$*" >&2
+  if [ "$CHANGED" = 1 ] && [ "$MODE" = install ]; then
+    printf '\nThe install stopped part-way. To remove what was added, run:\n  sudo bash %s --uninstall\n' "$0" >&2
+  elif [ "$CHANGED" = 0 ]; then
+    printf 'Nothing on this node was changed.\n' >&2
+  fi
+  exit 1
+}
+ask() {
+  [ "$YES" = 1 ] && return 0
+  local a
+  printf '\n  %s\n  Type  y  and press Enter to go ahead, or just press Enter to cancel: ' "$1"
+  read -r a </dev/tty 2>/dev/null || { printf '\n'; return 1; }
+  case "$a" in y|Y|yes|YES|Yes) return 0 ;; *) return 1 ;; esac
+}
+usage() {
+  cat <<'EOF_USAGE'
+ASL3 Net Logger installer
+
+  Install:     sudo bash install-net-logger.sh YOURNODE [MORE NODES]
+  Check only:  sudo bash install-net-logger.sh YOURNODE --check
+               (looks at your node and changes nothing)
+  Remove:      sudo bash install-net-logger.sh --uninstall
+
+Options:
+  --check         run the checks only, change nothing
+  --password      set a new password for the Net Logger page (needs it installed)
+  --yes           do not ask for confirmation
+  --uninstall     remove everything this installer added (saved nets are kept)
+  --delete-nets   with --uninstall: also delete the saved nets and rosters
+  --help          show this text
+EOF_USAGE
+}
+# a file we may replace: missing, or written by this installer
+ours() { [ ! -e "$1" ] || grep -q "$MARK" "$1" 2>/dev/null; }
+
+# ----------------------------------------------------------------------
+#  The files this installer writes (from the src/ folder of the repo)
+# ----------------------------------------------------------------------
+emit_poll() { cat <<'NL_EOF_POLL'
+@@FILE:src/net-logger-poll.sh@@
+NL_EOF_POLL
+}
+emit_unit() { cat <<'NL_EOF_UNIT'
+@@FILE:src/net-logger.service@@
+NL_EOF_UNIT
+}
+emit_common() { cat <<'NL_EOF_COMMON'
+@@FILE:src/web/common.php@@
+NL_EOF_COMMON
+}
+emit_index() { cat <<'NL_EOF_INDEX'
+@@FILE:src/web/index.php@@
+NL_EOF_INDEX
+}
+emit_roster() { cat <<'NL_EOF_ROSTER'
+@@FILE:src/web/roster.php@@
+NL_EOF_ROSTER
+}
+emit_css() { cat <<'NL_EOF_CSS'
+@@FILE:src/web/style.css@@
+NL_EOF_CSS
+}
+
+# ----------------------------------------------------------------------
+#  Arguments
+# ----------------------------------------------------------------------
+for a in "$@"; do
+  case "$a" in
+    --check) MODE=check ;;
+    --uninstall) MODE=uninstall ;;
+    --password) PWSET=1 ;;
+    --delete-nets) DELNETS=1 ;;
+    --yes|-y) YES=1 ;;
+    --help|-h) usage; exit 0 ;;
+    *) if [[ $a =~ ^[0-9]{3,7}$ ]]; then NODES+=("$a"); else usage; die "Not understood: $a"; fi ;;
+  esac
+done
+[ "$(id -u)" = 0 ] || die "Run it with sudo, for example:  sudo bash $0 YOURNODE"
+
+# ----------------------------------------------------------------------
+#  Uninstall
+# ----------------------------------------------------------------------
+if [ "$MODE" = uninstall ]; then
+  say "ASL3 Net Logger: remove"
+  say "This removes the Net Logger page, its background service and its settings file."
+  if [ "$DELNETS" = 1 ]; then say "It ALSO deletes every saved net and roster in $DATA."; else say "Your saved nets in $DATA are kept (add --delete-nets to delete them too)."; fi
+  ask "Remove ASL3 Net Logger?" || { say "Cancelled. Nothing was changed."; exit 0; }
+  CHANGED=1
+  if [ -f "$UNIT" ]; then
+    systemctl disable --now net-logger.service >/dev/null 2>&1
+    ours "$UNIT" && rm -f "$UNIT" && note "removed the background service"
+    systemctl daemon-reload
+  fi
+  ours "$POLL" && rm -f "$POLL"
+  if [ -d "$WEB" ] && grep -q "$MARK" "$WEB/index.php" 2>/dev/null; then rm -rf "$WEB" && note "removed the web page $WEB"; fi
+  ours "$CONF" && rm -f "$CONF"
+  if [ "$DELNETS" = 1 ] && [ -d "$DATA" ]; then rm -rf "$DATA" && note "deleted the saved nets"; fi
+  say ""
+  say "ASL3 Net Logger is removed. Backups from earlier updates stay in $BK (delete that folder if you do not want them)."
+  exit 0
+fi
+
+# ----------------------------------------------------------------------
+#  Password only
+# ----------------------------------------------------------------------
+set_password() {
+  local p1 p2
+  while :; do
+    printf '\n  Choose a password for the Net Logger page (at least 6 characters): '
+    read -rs p1 </dev/tty || die "No password was typed."
+    printf '\n  Type it again: '
+    read -rs p2 </dev/tty || die "No password was typed."
+    printf '\n'
+    [ "$p1" = "$p2" ] || { say "  They did not match. Try again."; continue; }
+    [ ${#p1} -ge 6 ] || { say "  Too short. Try again."; continue; }
+    break
+  done
+  # the password goes to PHP on standard input, never on a command line
+  printf '%s' "$p1" | php -r 'echo password_hash(stream_get_contents(STDIN), PASSWORD_DEFAULT);' > "$HASH.tmp" || die "Could not save the password."
+  [ -s "$HASH.tmp" ] || die "Could not save the password."
+  chown root:www-data "$HASH.tmp"; chmod 640 "$HASH.tmp"; mv -f "$HASH.tmp" "$HASH"
+  note "password saved"
+}
+if [ "$PWSET" = 1 ] && [ "$MODE" = install ] && [ ${#NODES[@]} = 0 ]; then
+  [ -d "$DATA" ] || die "ASL3 Net Logger is not installed yet."
+  command -v php >/dev/null || die "PHP is missing."
+  set_password; exit 0
+fi
+
+# ----------------------------------------------------------------------
+#  Checks (change nothing)
+# ----------------------------------------------------------------------
+[ ${#NODES[@]} -gt 0 ] || { usage; die "Type your node number after the file name."; }
+say "ASL3 Net Logger $VERSION: checking this node"
+[ -x "$AST" ] || die "Asterisk was not found at $AST. Is this an AllStarLink 3 node?"
+"$AST" -rx "core show version" >/dev/null 2>&1 || die "Asterisk is not running, or cannot be reached. Start it and try again."
+note "Asterisk is running"
+for n in "${NODES[@]}"; do
+  if grep -qE "^\[$n\]" "$RPT" 2>/dev/null || "$AST" -rx "rpt localnodes" 2>/dev/null | grep -qx "[[:space:]]*${n}[[:space:]]*"; then note "node $n found"
+  else die "Node $n is not set up on this server ($RPT has no [$n] section)."; fi
+done
+id asterisk >/dev/null 2>&1 || die "There is no 'asterisk' user on this node."
+command -v systemctl >/dev/null || die "systemd is needed."
+NEEDPKG=()
+[ -d /etc/apache2 ] && command -v apache2ctl >/dev/null || NEEDPKG+=(apache2)
+command -v php >/dev/null || NEEDPKG+=(php)
+if command -v php >/dev/null && ! ls /etc/apache2/mods-enabled/php*.load >/dev/null 2>&1; then NEEDPKG+=(libapache2-mod-php); fi
+if [ ${#NEEDPKG[@]} -gt 0 ]; then note "missing: ${NEEDPKG[*]} (the installer can add them)"; else note "Apache and PHP are installed"; fi
+id www-data >/dev/null 2>&1 || [ ${#NEEDPKG[@]} -gt 0 ] || die "There is no 'www-data' user (the web server's user)."
+for f in "$POLL" "$UNIT" "$CONF" "$WEB/index.php"; do
+  ours "$f" || die "$f is already there and was not made by this installer. Nothing was changed."
+done
+UPDATE=0; [ -f "$UNIT" ] && UPDATE=1
+if [ "$UPDATE" = 1 ]; then note "Net Logger is already installed: this will update it to $VERSION (your password and saved nets are kept)"; fi
+
+say ""
+say "It will add only these:"
+say "  $WEB/   (the web page)"
+say "  $DATA/   (saved nets; kept when you update or remove)"
+say "  $POLL   (the background logger)"
+say "  $UNIT   (starts it at boot; it sleeps when no net is started)"
+say "  $CONF   (your node number and call sign)"
+[ ${#NEEDPKG[@]} -gt 0 ] && say "  and the packages: ${NEEDPKG[*]}"
+say "It does not change rpt.conf, StumpyWare, AllScan, Allmon or Apache's settings."
+
+if [ "$MODE" = check ]; then say ""; say "Check only: nothing was changed."; exit 0; fi
+
+ask "Install ASL3 Net Logger $VERSION for node ${NODES[*]}?" || { say "Cancelled. Nothing was changed."; exit 0; }
+
+# ----------------------------------------------------------------------
+#  Install
+# ----------------------------------------------------------------------
+if [ ${#NEEDPKG[@]} -gt 0 ]; then
+  say "Adding ${NEEDPKG[*]} ..."
+  CHANGED=1
+  DEBIAN_FRONTEND=noninteractive apt-get install -y "${NEEDPKG[@]}" >/dev/null || die "Could not install ${NEEDPKG[*]}."
+  id www-data >/dev/null 2>&1 || die "There is no 'www-data' user after installing Apache."
+fi
+
+# keep the call sign from an earlier install
+NC=""
+[ -f "$CONF" ] && NC=$(sed -n 's/^NETCONTROL="\{0,1\}\([A-Za-z0-9\/-]*\)"\{0,1\}$/\1/p' "$CONF" | head -1)
+if [ -z "$NC" ] && [ "$YES" = 0 ]; then
+  printf '\n  Your call sign, shown as net control (you can change it when you start a net).\n  Type it, or just press Enter to skip: '
+  read -r NC </dev/tty || NC=""
+  NC=$(printf '%s' "$NC" | tr -cd 'A-Za-z0-9/-' | tr a-z A-Z | cut -c1-15)
+fi
+
+if [ "$UPDATE" = 1 ]; then
+  mkdir -p "$BK" && chmod 700 "$BK"
+  tar -czf "$BK/net-logger-before-$STAMP.tgz" "$WEB" "$POLL" "$UNIT" "$CONF" 2>/dev/null \
+    && note "backup of the old version: $BK/net-logger-before-$STAMP.tgz"
+fi
+CHANGED=1
+
+# data folders: nets = the web page's, live = the background logger's (the web page can only read it)
+install -d -o root -g root -m 755 "$DATA"
+install -d -o www-data -g asterisk -m 2750 "$NETS"   # the logger (asterisk group) reads which net is running
+install -d -o asterisk -g www-data -m 2750 "$LIVE"
+
+# the web page
+install -d -o root -g root -m 755 "$WEB"
+emit_common > "$WEB/common.php"
+emit_index  > "$WEB/index.php"
+emit_roster > "$WEB/roster.php"
+emit_css    > "$WEB/style.css"
+chmod 644 "$WEB"/*
+note "web page installed in $WEB"
+
+# settings
+{ echo "# $MARK"; echo "# ASL3 Net Logger settings. Run the installer again to change the nodes."; echo "NODES=\"${NODES[*]}\""; echo "NETCONTROL=\"$NC\""; } > "$CONF.tmp"
+chmod 644 "$CONF.tmp"; mv -f "$CONF.tmp" "$CONF"
+
+# the background logger
+emit_poll > "$POLL.tmp" && chmod 755 "$POLL.tmp" && mv -f "$POLL.tmp" "$POLL"
+emit_unit > "$UNIT"
+chmod 644 "$UNIT"
+systemctl daemon-reload
+systemctl enable net-logger.service >/dev/null 2>&1
+systemctl restart net-logger.service || die "The background logger did not start. See: journalctl -u net-logger"
+note "background logger started"
+
+if [ ! -s "$HASH" ] || [ "$PWSET" = 1 ]; then
+  if [ "$YES" = 1 ] && [ ! -s "$HASH" ]; then warn "no password set yet. Run: sudo bash $0 --password"
+  elif [ "$YES" = 0 ]; then set_password; fi
+fi
+
+# a quick look that the web server really runs the page
+if command -v curl >/dev/null && curl -s -m 5 http://127.0.0.1/net-logger/ 2>/dev/null | grep -q "Net Logger"; then note "the page answers"
+else warn "could not open http://127.0.0.1/net-logger/ from this node. Check that Apache is running."; fi
+
+say ""
+say "ASL3 Net Logger $VERSION is installed."
+say "Open it in a browser at:  http://THIS-NODE/net-logger/"
+for ip in $(hostname -I 2>/dev/null); do [[ $ip == *:* ]] || say "   http://$ip/net-logger/"; done
+say "To remove it later:  sudo bash $0 --uninstall"

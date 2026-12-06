@@ -1,0 +1,982 @@
+#!/bin/bash
+# ======================================================================
+#  ASL3 Net Logger - installer for AllStarLink 3 (ASL3) nodes
+#
+#  Adds a web page to your node for running a net: press Start Net, and
+#  every station that links to your node is logged with call sign, name,
+#  location, time in and time out. Press End Net for a roster you can
+#  print or save as a spreadsheet. Built by K4JLB.
+#
+#  Install:     sudo bash install-net-logger.sh YOURNODE
+#  Check only:  sudo bash install-net-logger.sh YOURNODE --check
+#  Remove:      sudo bash install-net-logger.sh --uninstall
+#
+#  Run it with --help for the options.
+#
+#  It never edits rpt.conf, StumpyWare, AllScan, Allmon or Apache's own
+#  settings. It only adds its own files (listed by --check).
+#
+#  ASL3 Net Logger - Copyright (C) 2026 K4JLB
+#  This program is free software: you can redistribute it and/or modify it
+#  under the terms of the GNU General Public License as published by the Free
+#  Software Foundation, either version 3 of the License, or (at your option)
+#  any later version. It is distributed in the hope that it will be useful,
+#  but WITHOUT ANY WARRANTY; without even the implied warranty of
+#  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General
+#  Public License for details: the LICENSE file, or https://www.gnu.org/licenses/
+# ======================================================================
+case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
+
+VERSION="0.1.0"
+MARK="net-logger-installer-v1"
+WEB=/var/www/html/net-logger
+DATA=/var/lib/net-logger
+NETS=$DATA/nets
+LIVE=$DATA/live
+HASH=$DATA/access.hash
+CONF=/etc/net-logger.conf
+POLL=/usr/local/sbin/net-logger-poll
+UNIT=/etc/systemd/system/net-logger.service
+BK=/var/backups/net-logger
+RPT=/etc/asterisk/rpt.conf
+AST=/usr/sbin/asterisk
+STAMP=$(date +%Y%m%d-%H%M%S)
+
+NODES=()
+YES=0
+PWSET=0
+DELNETS=0
+MODE=install
+CHANGED=0
+
+# ----------------------------------------------------------------------
+#  Small helpers
+# ----------------------------------------------------------------------
+say()  { printf '%s\n' "$*"; }
+note() { printf '  - %s\n' "$*"; }
+warn() { printf '  WARNING: %s\n' "$*"; }
+die() {
+  printf '\nERROR: %s\n' "$*" >&2
+  if [ "$CHANGED" = 1 ] && [ "$MODE" = install ]; then
+    printf '\nThe install stopped part-way. To remove what was added, run:\n  sudo bash %s --uninstall\n' "$0" >&2
+  elif [ "$CHANGED" = 0 ]; then
+    printf 'Nothing on this node was changed.\n' >&2
+  fi
+  exit 1
+}
+ask() {
+  [ "$YES" = 1 ] && return 0
+  local a
+  printf '\n  %s\n  Type  y  and press Enter to go ahead, or just press Enter to cancel: ' "$1"
+  read -r a </dev/tty 2>/dev/null || { printf '\n'; return 1; }
+  case "$a" in y|Y|yes|YES|Yes) return 0 ;; *) return 1 ;; esac
+}
+usage() {
+  cat <<'EOF_USAGE'
+ASL3 Net Logger installer
+
+  Install:     sudo bash install-net-logger.sh YOURNODE [MORE NODES]
+  Check only:  sudo bash install-net-logger.sh YOURNODE --check
+               (looks at your node and changes nothing)
+  Remove:      sudo bash install-net-logger.sh --uninstall
+
+Options:
+  --check         run the checks only, change nothing
+  --password      set a new password for the Net Logger page (needs it installed)
+  --yes           do not ask for confirmation
+  --uninstall     remove everything this installer added (saved nets are kept)
+  --delete-nets   with --uninstall: also delete the saved nets and rosters
+  --help          show this text
+EOF_USAGE
+}
+# a file we may replace: missing, or written by this installer
+ours() { [ ! -e "$1" ] || grep -q "$MARK" "$1" 2>/dev/null; }
+
+# ----------------------------------------------------------------------
+#  The files this installer writes (from the src/ folder of the repo)
+# ----------------------------------------------------------------------
+emit_poll() { cat <<'NL_EOF_POLL'
+#!/bin/bash
+# net-logger-installer-v1
+# ======================================================================
+#  ASL3 Net Logger - background service (runs as the asterisk user)
+#
+#  While a net is started (the web page writes the file
+#  /var/lib/net-logger/nets/active), this asks Asterisk every few seconds
+#  which nodes are linked, and writes who joined and who left to
+#  /var/lib/net-logger/live/<net id>.events.
+#
+#  When no net is started it only looks for that one file and sleeps;
+#  it does not talk to Asterisk at all.
+#
+#  It only READS from Asterisk ("rpt nodes", "rpt lstats", "echolink
+#  dbdump"). It never changes a setting, never connects or disconnects
+#  anything, and never writes outside /var/lib/net-logger/live.
+#
+#  Event lines (one per line, newest last):
+#    <epoch> START <node>     the first round of a new net
+#    <epoch> J <station>      a station was seen linked (joined)
+#    <epoch> L <station>      a station was no longer linked (left)
+#    <epoch> GAP <epoch2>     nothing was logged from epoch2 until now
+#                             (the node or this service was restarted)
+# ======================================================================
+set -u
+umask 027
+
+BASE=${NL_BASE:-/var/lib/net-logger}
+AST=${NL_ASTERISK:-/usr/sbin/asterisk}
+EVERY=${NL_EVERY:-5}          # seconds between rounds while a net runs
+IDLE=${NL_IDLE:-5}            # seconds between looks when no net runs
+ONCE=${NL_ONCE:-0}            # tests only: do one round, then stop
+ACTIVE=$BASE/nets/active
+LIVE=$BASE/live
+
+cur_id=""
+last_good=0
+declare -A have=()
+
+# the stations linked to node $1, one per line. Returns 1 when Asterisk did not answer,
+# so a missed answer is never taken to mean "everyone left".
+linked() {
+  local node=$1 raw lst l f x dir
+  local -a parts
+  local -A s=()
+  raw=$("$AST" -rx "rpt nodes $node" 2>/dev/null) || return 1
+  [[ $raw == *"CONNECTED NODES"* ]] || return 1
+  while IFS= read -r l; do
+    [[ $l == *'*'* ]] && continue
+    IFS=',' read -r -a parts <<< "$l"
+    for f in "${parts[@]}"; do
+      f=${f//[$' \t\r']/}
+      [[ $f =~ ^[TR]([0-9A-Za-z-]{1,20})$ ]] || continue
+      x=${BASH_REMATCH[1]}
+      [ "$x" = "$node" ] && continue
+      s[$x]=1
+    done
+  done <<< "$raw"
+  # a listen-only (monitor) link is left out of "rpt nodes" but is in "rpt lstats"
+  if lst=$("$AST" -rx "rpt lstats $node" 2>/dev/null); then
+    while read -r x _ _ dir l; do
+      [ "$dir" = IN ] || [ "$dir" = OUT ] || continue
+      [[ $l == *ESTABLISHED* ]] || continue
+      [[ $x =~ ^[0-9A-Za-z-]{1,20}$ ]] || continue
+      [ "$x" = "$node" ] && continue
+      s[$x]=1
+    done <<< "$lst"
+  fi
+  for x in "${!s[@]}"; do printf '%s\n' "$x"; done
+  return 0
+}
+
+# EchoLink stations show as 3 + their 6-digit EchoLink number. Save the call sign that
+# Asterisk's EchoLink module knows for it, so the roster can show it after they leave.
+el_name() {
+  local n=$1 id c names=$LIVE/$cur_id.names
+  id=$((10#${n:1}))
+  grep -q "^$n|" "$names" 2>/dev/null && return 0
+  c=$("$AST" -rx "echolink dbdump" 2>/dev/null | awk -F'|' -v i="$id" '$1 == i { print $2; exit }')
+  c=${c//[^0-9A-Za-z\/-]/}
+  [ -n "$c" ] && printf '%s|%s\n' "$n" "$c" >> "$names"
+  return 0
+}
+
+nap() { [ "$ONCE" = 1 ] && exit 0; sleep "$1"; }
+
+while :; do
+  id=""; node=""
+  if [ -f "$ACTIVE" ] && [ ! -L "$ACTIVE" ]; then
+    read -r id node _ < "$ACTIVE" 2>/dev/null || true
+  fi
+  # the web page writes this file; accept only the exact shapes it writes
+  if ! [[ $id =~ ^[0-9]{8}-[0-9]{6}$ && $node =~ ^[0-9]{3,7}$ ]]; then
+    cur_id=""; have=(); last_good=0
+    nap "$IDLE"; continue
+  fi
+  ev=$LIVE/$id.events
+  nowf=$LIVE/$id.now
+
+  if [ "$id" != "$cur_id" ]; then
+    # a net we have not followed yet in this run: a new net, or the same net after a restart
+    cur_id=$id; have=(); last_good=0
+    if [ -f "$nowf" ]; then
+      { read -r last_good; while read -r x; do [ -n "$x" ] && have[$x]=1; done; } < "$nowf"
+    fi
+    [[ $last_good =~ ^[0-9]+$ ]] || last_good=0
+    t=$(date +%s)
+    if [ ! -s "$ev" ]; then
+      printf '%s START %s\n' "$t" "$node" >> "$ev"
+    elif [ "$last_good" -gt 0 ] && [ $((t - last_good)) -gt $((EVERY * 6)) ]; then
+      printf '%s GAP %s\n' "$t" "$last_good" >> "$ev"
+    fi
+  fi
+
+  if list=$(linked "$node"); then
+    t=$(date +%s)
+    unset now; declare -A now=()
+    while read -r x; do [ -n "$x" ] && now[$x]=1; done <<< "$list"
+    for x in "${!now[@]}"; do
+      if [ -z "${have[$x]:-}" ]; then
+        printf '%s J %s\n' "$t" "$x" >> "$ev"
+        [[ $x =~ ^3[0-9]{6}$ ]] && el_name "$x"
+      fi
+    done
+    for x in "${!have[@]}"; do
+      [ -n "${now[$x]:-}" ] || printf '%s L %s\n' "$t" "$x" >> "$ev"
+    done
+    have=()
+    for x in "${!now[@]}"; do have[$x]=1; done
+    last_good=$t
+    { printf '%s\n' "$t"; for x in "${!have[@]}"; do printf '%s\n' "$x"; done; } > "$nowf.tmp" && mv -f "$nowf.tmp" "$nowf"
+  fi
+  nap "$EVERY"
+done
+NL_EOF_POLL
+}
+emit_unit() { cat <<'NL_EOF_UNIT'
+# net-logger-installer-v1
+[Unit]
+Description=ASL3 Net Logger (logs who links during a net; idle when no net is started)
+After=asterisk.service
+
+[Service]
+User=asterisk
+ExecStart=/usr/local/sbin/net-logger-poll
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/net-logger/live
+
+[Install]
+WantedBy=multi-user.target
+NL_EOF_UNIT
+}
+emit_common() { cat <<'NL_EOF_COMMON'
+<?php
+// net-logger-installer-v1
+// ASL3 Net Logger - shared code for the web pages.
+// The pages only write in /var/lib/net-logger/nets (owned by the web server).
+// They READ the background service's files in /var/lib/net-logger/live and, when they
+// are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
+// name files). They never change any of those.
+
+const NL_VERSION = '0.1.0';
+const NL_BASE  = '/var/lib/net-logger';
+const NL_NETS  = NL_BASE . '/nets';
+const NL_LIVE  = NL_BASE . '/live';
+const NL_HASH  = NL_BASE . '/access.hash';
+const NL_CONF  = '/etc/net-logger.conf';
+const NL_ID_RE = '/^[0-9]{8}-[0-9]{6}$/';
+
+// ---------------------------------------------------------------- time zone
+// PHP often defaults to UTC; use the node's own time zone so times match the clock on the wall.
+(function () {
+    $tz = '';
+    if (is_readable('/etc/timezone')) $tz = trim((string)@file_get_contents('/etc/timezone'));
+    if ($tz === '' && is_link('/etc/localtime')) {
+        $l = (string)@readlink('/etc/localtime');
+        $p = strpos($l, 'zoneinfo/');
+        if ($p !== false) $tz = substr($l, $p + 9);
+    }
+    if ($tz === '' || !@date_default_timezone_set($tz)) date_default_timezone_set('UTC');
+})();
+
+function h($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
+
+// ---------------------------------------------------------------- settings
+function nl_conf() {
+    static $c = null;
+    if ($c !== null) return $c;
+    $c = ['NODES' => []];
+    if (is_readable(NL_CONF)) {
+        foreach (file(NL_CONF, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $ln) {
+            if (preg_match('/^\s*NODES\s*=\s*"?([0-9 ]+)"?\s*$/', $ln, $m))
+                $c['NODES'] = array_values(array_filter(preg_split('/\s+/', trim($m[1])), function ($n) { return preg_match('/^[0-9]{3,7}$/', $n); }));
+            elseif (preg_match('/^\s*NETCONTROL\s*=\s*"?([A-Za-z0-9\/-]{0,15})"?\s*$/', $ln, $m))
+                $c['NETCONTROL'] = strtoupper($m[1]);
+        }
+    }
+    return $c;
+}
+
+// ---------------------------------------------------------------- login
+function nl_session() {
+    if (session_status() === PHP_SESSION_ACTIVE) return;
+    session_name('netlogger');
+    session_set_cookie_params(['lifetime' => 0, 'path' => '/net-logger/', 'httponly' => true, 'samesite' => 'Strict',
+                               'secure' => (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')]);
+    session_start();
+    if (empty($_SESSION['csrf'])) $_SESSION['csrf'] = bin2hex(random_bytes(16));
+}
+
+function nl_logged_in() { nl_session(); return !empty($_SESSION['ok']); }
+
+function nl_try_login($pw) {
+    nl_session();
+    $hash = is_readable(NL_HASH) ? trim((string)@file_get_contents(NL_HASH)) : '';
+    if ($hash !== '' && password_verify((string)$pw, $hash)) {
+        session_regenerate_id(true);
+        $_SESSION['ok'] = 1;
+        $_SESSION['csrf'] = bin2hex(random_bytes(16));
+        return true;
+    }
+    sleep(2);   // slows down anyone guessing
+    return false;
+}
+
+function nl_csrf_ok() {
+    nl_session();
+    return isset($_POST['csrf']) && is_string($_POST['csrf']) && hash_equals($_SESSION['csrf'], $_POST['csrf']);
+}
+
+function nl_require_login() {
+    if (nl_logged_in()) return;
+    header('Location: ./');
+    exit;
+}
+
+// ---------------------------------------------------------------- nets
+function nl_net_file($id) { return NL_NETS . '/' . $id . '.json'; }
+
+function nl_load_net($id) {
+    if (!preg_match(NL_ID_RE, (string)$id)) return null;
+    $f = nl_net_file($id);
+    if (!is_readable($f)) return null;
+    $n = json_decode((string)@file_get_contents($f), true);
+    return is_array($n) ? $n : null;
+}
+
+function nl_save_net(array $n) {
+    if (!preg_match(NL_ID_RE, $n['id'] ?? '')) return false;
+    $f = nl_net_file($n['id']);
+    $tmp = $f . '.tmp' . getmypid();
+    if (@file_put_contents($tmp, json_encode($n, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)) === false) return false;
+    return @rename($tmp, $f);
+}
+
+// [id, node] of the net running now, or null
+function nl_active() {
+    $f = NL_NETS . '/active';
+    if (!is_file($f) || is_link($f)) return null;
+    $p = preg_split('/\s+/', trim((string)@file_get_contents($f)));
+    if (count($p) < 2 || !preg_match(NL_ID_RE, $p[0]) || !preg_match('/^[0-9]{3,7}$/', $p[1])) return null;
+    return [$p[0], $p[1]];
+}
+
+// every saved net, newest first
+function nl_all_nets() {
+    $out = [];
+    foreach (glob(NL_NETS . '/*.json') ?: [] as $f) {
+        $id = basename($f, '.json');
+        if (!preg_match(NL_ID_RE, $id)) continue;
+        $n = nl_load_net($id);
+        if ($n) $out[] = $n;
+    }
+    usort($out, function ($a, $b) { return strcmp($b['id'], $a['id']); });
+    return $out;
+}
+
+// ---------------------------------------------------------------- names
+// node => ['call'=>, 'name'=>, 'loc'=>, 'desc'=>] from every list this node already has.
+// Each file is read only if it is there; nothing is downloaded.
+function nl_name_map($netId = null) {
+    $m = [];
+    $put = function ($node, $call, $desc, $loc) use (&$m) {
+        $node = trim($node); if ($node === '') return;
+        $e = $m[$node] ?? ['call' => '', 'name' => '', 'loc' => '', 'desc' => ''];
+        if ($e['call'] === '' && trim($call) !== '') $e['call'] = trim($call);
+        if ($e['desc'] === '' && trim($desc) !== '') $e['desc'] = trim($desc);
+        if ($e['loc'] === '' && trim($loc) !== '') $e['loc'] = trim($loc);
+        $m[$node] = $e;
+    };
+    $lines = function ($f) { return is_readable($f) ? (file($f, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: []) : []; };
+
+    // the background service saved EchoLink call signs while the net ran
+    if ($netId && preg_match(NL_ID_RE, $netId))
+        foreach ($lines(NL_LIVE . "/$netId.names") as $ln) { $p = explode('|', $ln); if (count($p) >= 2) $put($p[0], $p[1], '', ''); }
+    // StumpyWare (if installed): its name list and EchoLink list
+    foreach ($lines('/var/www/html/connect-lookup/names.txt') as $ln) { $p = explode('|', $ln); if (count($p) >= 2) $put($p[0], $p[1], '', $p[3] ?? ''); }
+    foreach ($lines('/var/log/asterisk/node-history/elnames.txt') as $ln) { $p = explode('|', $ln); if (count($p) >= 2) $put('3' . trim($p[0]), $p[1], '', ''); }
+    // the AllStarLink node list (node|call|description|location), wherever this node keeps it
+    foreach (['/var/lib/asterisk/astdb.txt', '/var/log/asterisk/astdb.txt'] as $f)
+        foreach ($lines($f) as $ln) { $p = explode('|', $ln); if (count($p) >= 2) $put($p[0], $p[1], $p[2] ?? '', $p[3] ?? ''); }
+    return $m;
+}
+
+// call sign => [person's name, place] from StumpyWare's lookups, if it is installed
+function nl_people() {
+    $o = [];
+    foreach (['/var/log/asterisk/node-history/people.txt' => 0, '/var/log/asterisk/node-history/peopleloc.txt' => 1] as $f => $k) {
+        if (!is_readable($f)) continue;
+        foreach (file($f, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $ln) {
+            $p = explode('|', $ln);
+            if (count($p) < 2) continue;
+            $c = strtoupper(trim($p[0]));
+            if (!isset($o[$c])) $o[$c] = ['', ''];
+            $o[$c][$k] = trim($p[1]);
+        }
+    }
+    return $o;
+}
+
+// the first word of a label that looks like a call sign ("KN4TRV HUB" -> KN4TRV), else ''
+function nl_callsign($s) {
+    $w = strtoupper(preg_split('/[\s\/,]+/', trim((string)$s))[0] ?? '');
+    $w = preg_replace('/-[A-Z0-9]{1,2}$/', '', $w);   // EchoLink -L / -R
+    return preg_match('/^([A-Z][A-Z0-9]{0,2}|[0-9][A-Z][A-Z0-9]?|[0-9]{2}[A-Z])[0-9][A-Z]{1,4}$/', $w) ? $w : '';
+}
+
+// ---------------------------------------------------------------- the roster
+// Rows in check-in order: one per station (all its visits merged) plus the hand-added check-ins.
+function nl_roster(array $net) {
+    $id = $net['id'];
+    $start = (int)$net['start'];
+    $end = isset($net['end']) ? (int)$net['end'] : 0;
+    $until = $end ?: time();
+    $visits = [];   // station => list of [in, out|0]
+    $gaps = [];
+    $f = NL_LIVE . "/$id.events";
+    if (is_readable($f)) {
+        foreach (file($f, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $ln) {
+            $p = explode(' ', trim($ln));
+            if (count($p) < 3 || !ctype_digit($p[0])) continue;
+            $t = (int)$p[0];
+            if ($end && $t > $end) break;   // the service may log once more after End Net
+            if ($p[1] === 'J') { $visits[$p[2]][] = [$t, 0]; }
+            elseif ($p[1] === 'L' && isset($visits[$p[2]])) {
+                $k = count($visits[$p[2]]) - 1;
+                if ($visits[$p[2]][$k][1] === 0) $visits[$p[2]][$k][1] = $t;
+            }
+            elseif ($p[1] === 'GAP' && ctype_digit($p[2])) { $gaps[] = [(int)$p[2], $t]; }
+        }
+    }
+    $names = nl_name_map($id);
+    $people = nl_people();
+    $edits = $net['edits'] ?? [];
+    $rows = [];
+    foreach ($visits as $st => $vs) {
+        $first = $vs[0][0];
+        $last = 0; $secs = 0; $on = false;
+        foreach ($vs as $v) {
+            $o = $v[1] ?: $until;
+            if (!$v[1]) $on = !$end;
+            $secs += max(0, $o - $v[0]);
+            $last = max($last, $o);
+        }
+        $nm = $names[$st] ?? ['call' => '', 'name' => '', 'loc' => '', 'desc' => ''];
+        $call = nl_callsign($nm['call']) ?: nl_callsign($nm['desc']);
+        if ($call === '' && !ctype_digit($st)) $call = nl_callsign($st) ?: strtoupper($st);   // web transceiver / phone portal names
+        if ($call === '' && $nm['call'] !== '') $call = strtoupper($nm['call']);   // an EchoLink conference (*NAME*) or a club label
+        $pp = $people[$call] ?? ['', ''];
+        $r = [
+            'key' => $st, 'node' => ctype_digit($st) ? $st : '', 'call' => $call,
+            'name' => $pp[0], 'loc' => $pp[1] ?: $nm['loc'], 'desc' => $nm['desc'],
+            'in' => $first, 'out' => $on ? 0 : $last, 'mins' => (int)round($secs / 60),
+            'visits' => count($vs), 'on' => $on, 'note' => '', 'hand' => false,
+            'via' => preg_match('/^3[0-9]{6}$/', $st) ? 'EchoLink' : (ctype_digit($st) ? $st : 'web'),
+            'echolink' => (bool)preg_match('/^3[0-9]{6}$/', $st),
+        ];
+        if (isset($edits[$st]) && is_array($edits[$st]))
+            foreach (['call', 'name', 'loc', 'note'] as $k) if (($edits[$st][$k] ?? '') !== '') $r[$k] = $edits[$st][$k];
+        if (!empty($edits[$st]['hide'])) continue;
+        $rows[] = $r;
+    }
+    foreach ($net['walkins'] ?? [] as $i => $w) {
+        // typed in by net control: RF check-ins through the repeater, or anyone the logger cannot see
+        $c = $w['call'] ?? '';
+        $pp = $people[nl_callsign($c)] ?? ['', ''];
+        $rows[] = ['key' => 'w' . $i, 'node' => '', 'call' => $c, 'name' => ($w['name'] ?? '') ?: $pp[0], 'loc' => ($w['loc'] ?? '') ?: $pp[1],
+                   'desc' => '', 'in' => (int)($w['time'] ?? $start), 'out' => 0, 'mins' => null, 'visits' => 1, 'on' => false,
+                   'note' => $w['note'] ?? '', 'hand' => true, 'via' => (($w['via'] ?? 'RF') === 'RF' ? 'RF' : 'by hand'), 'echolink' => false];
+    }
+    usort($rows, function ($a, $b) { return $a['in'] <=> $b['in'] ?: strcmp($a['key'], $b['key']); });
+    return ['rows' => $rows, 'gaps' => $gaps];
+}
+
+function nl_clean($s, $max = 60) {
+    $s = preg_replace('/[\x00-\x1F\x7F]+/', ' ', (string)$s);
+    $s = trim($s);
+    return function_exists('mb_substr') ? mb_substr($s, 0, $max) : substr($s, 0, $max);
+}
+
+function nl_time($t) { return $t ? date('g:i A', $t) : ''; }
+function nl_page_head($title) {
+    echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">';
+    echo '<title>' . h($title) . '</title><link rel="stylesheet" href="style.css?v=' . h(NL_VERSION) . '"></head><body>';
+}
+NL_EOF_COMMON
+}
+emit_index() { cat <<'NL_EOF_INDEX'
+<?php
+// net-logger-installer-v1
+// ASL3 Net Logger - the main page: log in, Start Net, the live check-in list, End Net, past nets.
+require __DIR__ . '/common.php';
+nl_session();
+header('Cache-Control: no-store');
+header('X-Frame-Options: DENY');
+
+$msg = '';
+
+// ---------------------------------------------------------------- actions (all POST, all need the page's token)
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $do = $_POST['do'] ?? '';
+    if ($do === 'login') {
+        if (!nl_try_login($_POST['pw'] ?? '')) $msg = 'Wrong password.';
+        else { header('Location: ./'); exit; }
+    } elseif (!nl_logged_in()) {
+        $msg = 'Please log in.';
+    } elseif (!nl_csrf_ok()) {
+        $msg = 'The page was out of date. Please try again.';
+    } else {
+        $act = nl_active();
+        if ($do === 'logout') {
+            $_SESSION = []; session_destroy();
+            header('Location: ./'); exit;
+        } elseif ($do === 'start' && !$act) {
+            $nodes = nl_conf()['NODES'];
+            $node = (string)($_POST['node'] ?? '');
+            if (!in_array($node, $nodes, true)) $msg = 'Pick one of your nodes.';
+            else {
+                $t = time();
+                $net = ['id' => date('Ymd-His', $t), 'name' => nl_clean($_POST['name'] ?? '') ?: 'Net', 'node' => $node,
+                        'netcontrol' => strtoupper(nl_clean($_POST['nc'] ?? '', 15)), 'start' => $t, 'walkins' => [], 'edits' => []];
+                if (nl_load_net($net['id'])) $msg = 'Please wait a second and press Start Net again.';
+                elseif (!nl_save_net($net) || @file_put_contents(NL_NETS . '/active.tmp', $net['id'] . ' ' . $node . "\n") === false
+                        || !@rename(NL_NETS . '/active.tmp', NL_NETS . '/active')) $msg = 'Could not start the net (cannot write ' . NL_NETS . ').';
+                else { header('Location: ./'); exit; }
+            }
+        } elseif ($act && ($net = nl_load_net($act[0]))) {
+            if ($do === 'end') {
+                $net['end'] = time();
+                nl_save_net($net);
+                @unlink(NL_NETS . '/active');
+                header('Location: roster.php?id=' . urlencode($net['id'])); exit;
+            } elseif ($do === 'walkin') {
+                $c = strtoupper(nl_clean($_POST['call'] ?? '', 15));
+                if ($c === '') $msg = 'Type a call sign for the check-in.';
+                else {
+                    $net['walkins'][] = ['call' => $c, 'name' => nl_clean($_POST['name'] ?? ''), 'loc' => nl_clean($_POST['loc'] ?? ''),
+                                         'note' => nl_clean($_POST['note'] ?? ''), 'via' => (($_POST['via'] ?? 'RF') === 'RF' ? 'RF' : 'hand'), 'time' => time()];
+                    nl_save_net($net);
+                    header('Location: ./'); exit;
+                }
+            } elseif ($do === 'edit') {
+                $k = (string)($_POST['key'] ?? '');
+                $vals = ['call' => strtoupper(nl_clean($_POST['call'] ?? '', 15)), 'name' => nl_clean($_POST['name'] ?? ''),
+                         'loc' => nl_clean($_POST['loc'] ?? ''), 'note' => nl_clean($_POST['note'] ?? '')];
+                if (preg_match('/^w([0-9]+)$/', $k, $m) && isset($net['walkins'][(int)$m[1]])) {
+                    if (!empty($_POST['remove'])) { array_splice($net['walkins'], (int)$m[1], 1); }
+                    else foreach ($vals as $f => $v) $net['walkins'][(int)$m[1]][$f] = $v;
+                } elseif (preg_match('/^[0-9A-Za-z-]{1,20}$/', $k)) {
+                    $net['edits'][$k] = $vals + ['hide' => !empty($_POST['remove'])];
+                }
+                nl_save_net($net);
+                header('Location: ./'); exit;
+            }
+        }
+    }
+}
+
+$in = nl_logged_in();
+$act = $in ? nl_active() : null;
+$net = $act ? nl_load_net($act[0]) : null;
+
+// ---------------------------------------------------------------- the live list (also sent alone for the page's auto-refresh)
+function live_table(array $net) {
+    $r = nl_roster($net);
+    $rows = $r['rows'];
+    $on = 0; foreach ($rows as $x) if ($x['on']) $on++;
+    ob_start();
+    echo '<p class="count"><b>' . count($rows) . '</b> checked in, <b>' . $on . '</b> linked now. Updated ' . h(date('g:i:s A')) . '.</p>';
+    if (!$rows) { echo '<p class="dim">No one yet. Stations show up here a few seconds after they link to node ' . h($net['node']) . '.</p>'; return ob_get_clean(); }
+    echo '<table class="list"><thead><tr><th>#</th><th>Call</th><th>Name</th><th>Location</th><th>Node</th><th>In</th><th>Out</th><th>Min</th><th></th></tr></thead><tbody>';
+    $i = 0;
+    foreach ($rows as $x) {
+        $i++;
+        $cls = $x['on'] ? 'on' : ($x['hand'] ? 'hand' : 'left');
+        $call = $x['call'] !== '' ? '<a href="https://www.qrz.com/db/' . rawurlencode($x['call']) . '" target="_blank" rel="noopener">' . h($x['call']) . '</a>' : '<span class="dim">?</span>';
+        echo '<tr class="' . $cls . '"><td>' . $i . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
+        echo '<td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
+        echo '<td>' . ($x['hand'] ? '<span class="via">' . h($x['via']) . '</span>' : h($x['via'])) . '</td>';
+        echo '<td>' . h(nl_time($x['in'])) . '</td><td>' . ($x['on'] ? '<b>on now</b>' : ($x['hand'] ? '' : h(nl_time($x['out'])))) . '</td>';
+        echo '<td>' . h($x['mins'] === null ? '' : $x['mins']) . '</td>';
+        echo '<td><button type="button" class="small" data-edit="' . h(json_encode(['key' => $x['key'], 'call' => $x['call'], 'name' => $x['name'], 'loc' => $x['loc'], 'note' => $x['note']])) . '">Edit</button></td></tr>';
+    }
+    echo '</tbody></table>';
+    if ($r['gaps']) {
+        foreach ($r['gaps'] as $g) echo '<p class="warn">Not logged from ' . h(nl_time($g[0])) . ' to ' . h(nl_time($g[1])) . ' (the node or the logger restarted).</p>';
+    }
+    return ob_get_clean();
+}
+
+if ($in && $net && ($_GET['part'] ?? '') === 'table') { echo live_table($net); exit; }
+
+// ---------------------------------------------------------------- page
+nl_page_head($net ? $net['name'] . ' - Net Logger' : 'Net Logger');
+echo '<header><h1>Net Logger</h1><span class="ver">' . h(NL_VERSION) . '</span>';
+if ($in) echo '<form method="post" class="logout"><input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><button name="do" value="logout" class="link">Log out</button></form>';
+echo '</header><main>';
+if ($msg !== '') echo '<p class="warn">' . h($msg) . '</p>';
+$tok = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf'] ?? '') . '">';
+
+if (!$in) {
+    echo '<form method="post" class="box"><h2>Log in</h2><input type="hidden" name="do" value="login">';
+    echo '<label>Password <input type="password" name="pw" autofocus autocomplete="current-password"></label> <button>Log in</button></form>';
+} elseif ($net) {
+    $mins = (int)floor((time() - $net['start']) / 60);
+    echo '<section class="box running"><h2>' . h($net['name']) . '</h2>';
+    echo '<p>Started ' . h(date('D M j, g:i A', $net['start'])) . ' on node ' . h($net['node']) . ' (' . $mins . ' min ago)';
+    if (!empty($net['netcontrol'])) echo '. Net control: <b>' . h($net['netcontrol']) . '</b>';
+    echo '.</p><form method="post" onsubmit="return confirm(\'End the net now?\')">' . $tok . '<button name="do" value="end" class="end">End Net</button></form></section>';
+    // RF check-ins: stations on the repeater are not nodes, so Asterisk cannot see them. Net control types the call sign here.
+    echo '<form method="post" class="box rf">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF">';
+    echo '<label>RF check-in (through the repeater) <span class="row"><input name="call" maxlength="15" autocapitalize="characters" autocomplete="off" placeholder="Call sign" required>';
+    echo '<button>Add</button></span></label><p class="dim">Type the call sign and press Add. The time is filled in for you.</p></form>';
+    echo '<section id="live">' . live_table($net) . '</section>';
+    echo '<details class="box"><summary>Add a check-in with more details</summary><form method="post" class="grid">' . $tok . '<input type="hidden" name="do" value="walkin">';
+    echo '<label>Call sign <input name="call" maxlength="15" autocapitalize="characters" required></label><label>Name <input name="name" maxlength="60"></label>';
+    echo '<label>Location <input name="loc" maxlength="60"></label><label>Note <input name="note" maxlength="60" placeholder="mobile, traffic, short time"></label>';
+    echo '<label>How they checked in <select name="via"><option value="RF">RF (repeater)</option><option value="hand">Other (phone, late, by email)</option></select></label>';
+    echo '<button>Add</button></form></details>';
+    echo '<dialog id="ed"><form method="post" class="grid">' . $tok . '<input type="hidden" name="do" value="edit"><input type="hidden" name="key">';
+    echo '<h3>Fix this check-in</h3><label>Call sign <input name="call" maxlength="15"></label><label>Name <input name="name" maxlength="60"></label>';
+    echo '<label>Location <input name="loc" maxlength="60"></label><label>Note <input name="note" maxlength="60"></label>';
+    echo '<label class="chk"><input type="checkbox" name="remove" value="1"> Leave off the roster</label>';
+    echo '<div><button>Save</button> <button type="button" class="link" onclick="this.closest(\'dialog\').close()">Cancel</button></div></form></dialog>';
+} else {
+    $c = nl_conf();
+    echo '<form method="post" class="box grid">' . $tok . '<input type="hidden" name="do" value="start"><h2>Start a net</h2>';
+    echo '<label>Net name <input name="name" maxlength="60" placeholder="Tuesday Night Net" required></label>';
+    echo '<label>Net control <input name="nc" maxlength="15" autocapitalize="characters" value="' . h($c['NETCONTROL'] ?? '') . '"></label>';
+    if (count($c['NODES']) > 1) {
+        echo '<label>Node <select name="node">';
+        foreach ($c['NODES'] as $n) echo '<option>' . h($n) . '</option>';
+        echo '</select></label>';
+    } elseif ($c['NODES']) {
+        echo '<input type="hidden" name="node" value="' . h($c['NODES'][0]) . '"><p>Node ' . h($c['NODES'][0]) . '</p>';
+    } else {
+        echo '<p class="warn">No node is set in ' . h(NL_CONF) . '. Run the installer again.</p>';
+    }
+    echo '<button class="start">Start Net</button><p class="dim">Anyone already linked when you press Start counts as checked in.</p></form>';
+    $all = nl_all_nets();
+    echo '<section class="box"><h2>Past nets</h2>';
+    if (!$all) echo '<p class="dim">None yet.</p>';
+    else {
+        echo '<ul class="past">';
+        foreach ($all as $n) {
+            if (empty($n['end'])) continue;
+            echo '<li><a href="roster.php?id=' . h(urlencode($n['id'])) . '">' . h(date('D M j, Y g:i A', $n['start'])) . ' - ' . h($n['name']) . '</a></li>';
+        }
+        echo '</ul>';
+    }
+    echo '</section>';
+}
+echo '</main>';
+if ($net) { ?>
+<script>
+(function () {
+  var ed = document.getElementById('ed');
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-edit]'); if (!b) return;
+    var d = JSON.parse(b.getAttribute('data-edit')), f = ed.querySelector('form');
+    ['key', 'call', 'name', 'loc', 'note'].forEach(function (k) { f.elements[k].value = d[k] || ''; });
+    f.elements.remove.checked = false;
+    ed.showModal();
+  });
+  setInterval(function () {
+    if (ed.open) return;   // only the list is replaced, so typing in the boxes is never lost
+    fetch('./?part=table', { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.text() : null; })
+      .then(function (t) { if (t !== null && t.indexOf('<p class="count">') === 0) document.getElementById('live').innerHTML = t; else if (t !== null) location.reload(); })
+      .catch(function () {});
+  }, 10000);
+})();
+</script>
+<?php }
+echo '</body></html>';
+NL_EOF_INDEX
+}
+emit_roster() { cat <<'NL_EOF_ROSTER'
+<?php
+// net-logger-installer-v1
+// ASL3 Net Logger - the roster of one net, ready to print, or as a spreadsheet file (?csv=1).
+require __DIR__ . '/common.php';
+nl_require_login();
+header('Cache-Control: no-store');
+
+$net = nl_load_net($_GET['id'] ?? '');
+if (!$net) { http_response_code(404); nl_page_head('Not found'); echo '<main><p>That net was not found. <a href="./">Back</a></p></main></body></html>'; exit; }
+$r = nl_roster($net);
+$rows = $r['rows'];
+$end = $net['end'] ?? 0;
+
+if (!empty($_GET['csv'])) {
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename="net-' . $net['id'] . '.csv"');
+    $o = fopen('php://output', 'w');
+    $cell = function ($v) { $v = (string)$v; return preg_match('/^[=+\-@]/', $v) ? "'" . $v : $v; };   // no spreadsheet formulas
+    fputcsv($o, ['#', 'Call', 'Name', 'Location', 'Node / how', 'Time in', 'Time out', 'Minutes', 'Note']);
+    $i = 0;
+    foreach ($rows as $x) {
+        $i++;
+        fputcsv($o, array_map($cell, [$i, $x['call'], $x['name'], $x['loc'], $x['echolink'] ? 'EchoLink ' . substr($x['key'], 1) : $x['via'],
+                     date('H:i', $x['in']), $x['out'] ? date('H:i', $x['out']) : '', $x['mins'] ?? '', $x['note']]));
+    }
+    fclose($o);
+    exit;
+}
+
+nl_page_head($net['name'] . ' roster');
+echo '<main class="roster">';
+echo '<p class="noprint"><a href="./">&larr; Net Logger</a> &nbsp; <button onclick="window.print()">Print</button> &nbsp; <a href="roster.php?id=' . h(urlencode($net['id'])) . '&amp;csv=1">Save as spreadsheet (CSV)</a></p>';
+echo '<h1>' . h($net['name']) . '</h1>';
+echo '<p>' . h(date('l, F j, Y', $net['start'])) . ' &nbsp;|&nbsp; ' . h(nl_time($net['start'])) . ' to ' . ($end ? h(nl_time($end)) : '<b>still running</b>');
+if ($end) echo ' (' . (int)round(($end - $net['start']) / 60) . ' min)';
+echo ' &nbsp;|&nbsp; Node ' . h($net['node']);
+if (!empty($net['netcontrol'])) echo ' &nbsp;|&nbsp; Net control: <b>' . h($net['netcontrol']) . '</b>';
+echo '</p><p><b>' . count($rows) . '</b> check-ins</p>';
+echo '<table class="list"><thead><tr><th>#</th><th>Call</th><th>Name</th><th>Location</th><th>Node / how</th><th>In</th><th>Out</th><th>Min</th><th>Note</th></tr></thead><tbody>';
+$i = 0;
+foreach ($rows as $x) {
+    $i++;
+    echo '<tr><td>' . $i . '</td><td><b>' . h($x['call'] ?: '?') . '</b></td><td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
+    echo '<td>' . h($x['via']) . '</td>';
+    echo '<td>' . h(nl_time($x['in'])) . '</td><td>' . h($x['on'] ? 'on' : nl_time($x['out'])) . '</td><td>' . h($x['mins'] ?? '') . '</td><td>' . h($x['note']) . '</td></tr>';
+}
+echo '</tbody></table>';
+foreach ($r['gaps'] as $g) echo '<p class="warn">Not logged from ' . h(nl_time($g[0])) . ' to ' . h(nl_time($g[1])) . ' (the node or the logger restarted).</p>';
+echo '<p class="foot">Logged by ASL3 Net Logger ' . h(NL_VERSION) . '. Linked stations are logged by node (a node with several people on it counts once). RF check-ins through the repeater were typed in by net control and show "RF".</p>';
+echo '</main></body></html>';
+NL_EOF_ROSTER
+}
+emit_css() { cat <<'NL_EOF_CSS'
+/* net-logger-installer-v1 */
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1d2330; background: #f4f6f9; }
+header { display: flex; align-items: baseline; gap: .6em; padding: .6em 1em; background: #1f3a5f; color: #fff; }
+header h1 { margin: 0; font-size: 1.3em; }
+header .ver { opacity: .6; font-size: .8em; }
+header .logout { margin-left: auto; }
+header .link { color: #fff; }
+main { max-width: 1100px; margin: 0 auto; padding: 1em; }
+h2 { margin: 0 0 .5em; font-size: 1.15em; }
+.box { background: #fff; border: 1px solid #d5dbe5; border-radius: 8px; padding: 1em; margin: 0 0 1em; }
+.running { border-left: 6px solid #2e8b57; }
+.grid { display: grid; gap: .6em; }
+label { display: grid; gap: .2em; font-weight: 600; font-size: .9em; }
+label.chk { display: flex; align-items: center; gap: .4em; font-weight: 400; }
+input, select { font: inherit; padding: .5em; border: 1px solid #b8c2d2; border-radius: 6px; width: 100%; }
+input[type=checkbox] { width: auto; }
+button { font: inherit; padding: .55em 1.1em; border: 0; border-radius: 6px; background: #1f3a5f; color: #fff; cursor: pointer; }
+button.start { background: #2e8b57; font-size: 1.15em; padding: .7em 1.4em; }
+button.end { background: #b03030; font-size: 1.1em; }
+button.small { padding: .25em .7em; font-size: .85em; background: #5a6b85; }
+button.link { background: none; color: #1f3a5f; text-decoration: underline; padding: 0; }
+.list { width: 100%; border-collapse: collapse; background: #fff; }
+.list th, .list td { text-align: left; padding: .45em .5em; border-bottom: 1px solid #e3e7ee; vertical-align: top; }
+.list th { font-size: .85em; color: #5a6b85; }
+.list tr.on td:first-child { border-left: 4px solid #2e8b57; }
+.list tr.left { color: #6b7587; }
+.list tr.hand td:first-child { border-left: 4px solid #c9a227; }
+.note { font-size: .8em; color: #8a6d00; }
+.dim { color: #7a8496; }
+.warn { color: #8a2b00; background: #fff3e6; padding: .5em .8em; border-radius: 6px; }
+.rf { border-left: 6px solid #c9a227; }
+.rf .row { display: flex; gap: .5em; }
+.rf .row input { font-size: 1.2em; text-transform: uppercase; }
+.via { color: #8a6d00; font-weight: 600; }
+.count { margin: .2em 0 .6em; }
+.past { padding-left: 1.2em; }
+.past li { margin: .3em 0; }
+dialog { border: 1px solid #b8c2d2; border-radius: 8px; max-width: 420px; width: 92%; }
+dialog h3 { margin: 0; }
+.foot { font-size: .8em; color: #7a8496; margin-top: 1.5em; }
+@media (max-width: 700px) {
+  .list th:nth-child(4), .list td:nth-child(4), .list th:nth-child(8), .list td:nth-child(8) { display: none; }
+  main { padding: .6em; }
+}
+@media print {
+  body { background: #fff; font-size: 11pt; }
+  header, .noprint { display: none; }
+  main { max-width: none; padding: 0; }
+  .list th, .list td { padding: 3pt 5pt; border-bottom: 1px solid #999; }
+  .list tr { page-break-inside: avoid; }
+}
+NL_EOF_CSS
+}
+
+# ----------------------------------------------------------------------
+#  Arguments
+# ----------------------------------------------------------------------
+for a in "$@"; do
+  case "$a" in
+    --check) MODE=check ;;
+    --uninstall) MODE=uninstall ;;
+    --password) PWSET=1 ;;
+    --delete-nets) DELNETS=1 ;;
+    --yes|-y) YES=1 ;;
+    --help|-h) usage; exit 0 ;;
+    *) if [[ $a =~ ^[0-9]{3,7}$ ]]; then NODES+=("$a"); else usage; die "Not understood: $a"; fi ;;
+  esac
+done
+[ "$(id -u)" = 0 ] || die "Run it with sudo, for example:  sudo bash $0 YOURNODE"
+
+# ----------------------------------------------------------------------
+#  Uninstall
+# ----------------------------------------------------------------------
+if [ "$MODE" = uninstall ]; then
+  say "ASL3 Net Logger: remove"
+  say "This removes the Net Logger page, its background service and its settings file."
+  if [ "$DELNETS" = 1 ]; then say "It ALSO deletes every saved net and roster in $DATA."; else say "Your saved nets in $DATA are kept (add --delete-nets to delete them too)."; fi
+  ask "Remove ASL3 Net Logger?" || { say "Cancelled. Nothing was changed."; exit 0; }
+  CHANGED=1
+  if [ -f "$UNIT" ]; then
+    systemctl disable --now net-logger.service >/dev/null 2>&1
+    ours "$UNIT" && rm -f "$UNIT" && note "removed the background service"
+    systemctl daemon-reload
+  fi
+  ours "$POLL" && rm -f "$POLL"
+  if [ -d "$WEB" ] && grep -q "$MARK" "$WEB/index.php" 2>/dev/null; then rm -rf "$WEB" && note "removed the web page $WEB"; fi
+  ours "$CONF" && rm -f "$CONF"
+  if [ "$DELNETS" = 1 ] && [ -d "$DATA" ]; then rm -rf "$DATA" && note "deleted the saved nets"; fi
+  say ""
+  say "ASL3 Net Logger is removed. Backups from earlier updates stay in $BK (delete that folder if you do not want them)."
+  exit 0
+fi
+
+# ----------------------------------------------------------------------
+#  Password only
+# ----------------------------------------------------------------------
+set_password() {
+  local p1 p2
+  while :; do
+    printf '\n  Choose a password for the Net Logger page (at least 6 characters): '
+    read -rs p1 </dev/tty || die "No password was typed."
+    printf '\n  Type it again: '
+    read -rs p2 </dev/tty || die "No password was typed."
+    printf '\n'
+    [ "$p1" = "$p2" ] || { say "  They did not match. Try again."; continue; }
+    [ ${#p1} -ge 6 ] || { say "  Too short. Try again."; continue; }
+    break
+  done
+  # the password goes to PHP on standard input, never on a command line
+  printf '%s' "$p1" | php -r 'echo password_hash(stream_get_contents(STDIN), PASSWORD_DEFAULT);' > "$HASH.tmp" || die "Could not save the password."
+  [ -s "$HASH.tmp" ] || die "Could not save the password."
+  chown root:www-data "$HASH.tmp"; chmod 640 "$HASH.tmp"; mv -f "$HASH.tmp" "$HASH"
+  note "password saved"
+}
+if [ "$PWSET" = 1 ] && [ "$MODE" = install ] && [ ${#NODES[@]} = 0 ]; then
+  [ -d "$DATA" ] || die "ASL3 Net Logger is not installed yet."
+  command -v php >/dev/null || die "PHP is missing."
+  set_password; exit 0
+fi
+
+# ----------------------------------------------------------------------
+#  Checks (change nothing)
+# ----------------------------------------------------------------------
+[ ${#NODES[@]} -gt 0 ] || { usage; die "Type your node number after the file name."; }
+say "ASL3 Net Logger $VERSION: checking this node"
+[ -x "$AST" ] || die "Asterisk was not found at $AST. Is this an AllStarLink 3 node?"
+"$AST" -rx "core show version" >/dev/null 2>&1 || die "Asterisk is not running, or cannot be reached. Start it and try again."
+note "Asterisk is running"
+for n in "${NODES[@]}"; do
+  if grep -qE "^\[$n\]" "$RPT" 2>/dev/null || "$AST" -rx "rpt localnodes" 2>/dev/null | grep -qx "[[:space:]]*${n}[[:space:]]*"; then note "node $n found"
+  else die "Node $n is not set up on this server ($RPT has no [$n] section)."; fi
+done
+id asterisk >/dev/null 2>&1 || die "There is no 'asterisk' user on this node."
+command -v systemctl >/dev/null || die "systemd is needed."
+NEEDPKG=()
+[ -d /etc/apache2 ] && command -v apache2ctl >/dev/null || NEEDPKG+=(apache2)
+command -v php >/dev/null || NEEDPKG+=(php)
+if command -v php >/dev/null && ! ls /etc/apache2/mods-enabled/php*.load >/dev/null 2>&1; then NEEDPKG+=(libapache2-mod-php); fi
+if [ ${#NEEDPKG[@]} -gt 0 ]; then note "missing: ${NEEDPKG[*]} (the installer can add them)"; else note "Apache and PHP are installed"; fi
+id www-data >/dev/null 2>&1 || [ ${#NEEDPKG[@]} -gt 0 ] || die "There is no 'www-data' user (the web server's user)."
+for f in "$POLL" "$UNIT" "$CONF" "$WEB/index.php"; do
+  ours "$f" || die "$f is already there and was not made by this installer. Nothing was changed."
+done
+UPDATE=0; [ -f "$UNIT" ] && UPDATE=1
+if [ "$UPDATE" = 1 ]; then note "Net Logger is already installed: this will update it to $VERSION (your password and saved nets are kept)"; fi
+
+say ""
+say "It will add only these:"
+say "  $WEB/   (the web page)"
+say "  $DATA/   (saved nets; kept when you update or remove)"
+say "  $POLL   (the background logger)"
+say "  $UNIT   (starts it at boot; it sleeps when no net is started)"
+say "  $CONF   (your node number and call sign)"
+[ ${#NEEDPKG[@]} -gt 0 ] && say "  and the packages: ${NEEDPKG[*]}"
+say "It does not change rpt.conf, StumpyWare, AllScan, Allmon or Apache's settings."
+
+if [ "$MODE" = check ]; then say ""; say "Check only: nothing was changed."; exit 0; fi
+
+ask "Install ASL3 Net Logger $VERSION for node ${NODES[*]}?" || { say "Cancelled. Nothing was changed."; exit 0; }
+
+# ----------------------------------------------------------------------
+#  Install
+# ----------------------------------------------------------------------
+if [ ${#NEEDPKG[@]} -gt 0 ]; then
+  say "Adding ${NEEDPKG[*]} ..."
+  CHANGED=1
+  DEBIAN_FRONTEND=noninteractive apt-get install -y "${NEEDPKG[@]}" >/dev/null || die "Could not install ${NEEDPKG[*]}."
+  id www-data >/dev/null 2>&1 || die "There is no 'www-data' user after installing Apache."
+fi
+
+# keep the call sign from an earlier install
+NC=""
+[ -f "$CONF" ] && NC=$(sed -n 's/^NETCONTROL="\{0,1\}\([A-Za-z0-9\/-]*\)"\{0,1\}$/\1/p' "$CONF" | head -1)
+if [ -z "$NC" ] && [ "$YES" = 0 ]; then
+  printf '\n  Your call sign, shown as net control (you can change it when you start a net).\n  Type it, or just press Enter to skip: '
+  read -r NC </dev/tty || NC=""
+  NC=$(printf '%s' "$NC" | tr -cd 'A-Za-z0-9/-' | tr a-z A-Z | cut -c1-15)
+fi
+
+if [ "$UPDATE" = 1 ]; then
+  mkdir -p "$BK" && chmod 700 "$BK"
+  tar -czf "$BK/net-logger-before-$STAMP.tgz" "$WEB" "$POLL" "$UNIT" "$CONF" 2>/dev/null \
+    && note "backup of the old version: $BK/net-logger-before-$STAMP.tgz"
+fi
+CHANGED=1
+
+# data folders: nets = the web page's, live = the background logger's (the web page can only read it)
+install -d -o root -g root -m 755 "$DATA"
+install -d -o www-data -g asterisk -m 2750 "$NETS"   # the logger (asterisk group) reads which net is running
+install -d -o asterisk -g www-data -m 2750 "$LIVE"
+
+# the web page
+install -d -o root -g root -m 755 "$WEB"
+emit_common > "$WEB/common.php"
+emit_index  > "$WEB/index.php"
+emit_roster > "$WEB/roster.php"
+emit_css    > "$WEB/style.css"
+chmod 644 "$WEB"/*
+note "web page installed in $WEB"
+
+# settings
+{ echo "# $MARK"; echo "# ASL3 Net Logger settings. Run the installer again to change the nodes."; echo "NODES=\"${NODES[*]}\""; echo "NETCONTROL=\"$NC\""; } > "$CONF.tmp"
+chmod 644 "$CONF.tmp"; mv -f "$CONF.tmp" "$CONF"
+
+# the background logger
+emit_poll > "$POLL.tmp" && chmod 755 "$POLL.tmp" && mv -f "$POLL.tmp" "$POLL"
+emit_unit > "$UNIT"
+chmod 644 "$UNIT"
+systemctl daemon-reload
+systemctl enable net-logger.service >/dev/null 2>&1
+systemctl restart net-logger.service || die "The background logger did not start. See: journalctl -u net-logger"
+note "background logger started"
+
+if [ ! -s "$HASH" ] || [ "$PWSET" = 1 ]; then
+  if [ "$YES" = 1 ] && [ ! -s "$HASH" ]; then warn "no password set yet. Run: sudo bash $0 --password"
+  elif [ "$YES" = 0 ]; then set_password; fi
+fi
+
+# a quick look that the web server really runs the page
+if command -v curl >/dev/null && curl -s -m 5 http://127.0.0.1/net-logger/ 2>/dev/null | grep -q "Net Logger"; then note "the page answers"
+else warn "could not open http://127.0.0.1/net-logger/ from this node. Check that Apache is running."; fi
+
+say ""
+say "ASL3 Net Logger $VERSION is installed."
+say "Open it in a browser at:  http://THIS-NODE/net-logger/"
+for ip in $(hostname -I 2>/dev/null); do [[ $ip == *:* ]] || say "   http://$ip/net-logger/"; done
+say "To remove it later:  sudo bash $0 --uninstall"

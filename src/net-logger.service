@@ -1,0 +1,18 @@
+# net-logger-installer-v1
+[Unit]
+Description=ASL3 Net Logger (logs who links during a net; idle when no net is started)
+After=asterisk.service
+
+[Service]
+User=asterisk
+ExecStart=/usr/local/sbin/net-logger-poll
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/net-logger/live
+
+[Install]
+WantedBy=multi-user.target
