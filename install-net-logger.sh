@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.1.0"
+VERSION="0.1.1"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -262,7 +262,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.1.0';
+const NL_VERSION = '0.1.1';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -972,8 +972,16 @@ if [ ! -s "$HASH" ] || [ "$PWSET" = 1 ]; then
 fi
 
 # a quick look that the web server really runs the page
-if command -v curl >/dev/null && curl -s -m 5 http://127.0.0.1/net-logger/ 2>/dev/null | grep -q "Net Logger"; then note "the page answers"
-else warn "could not open http://127.0.0.1/net-logger/ from this node. Check that Apache is running."; fi
+# a quick look that the web server really runs the page. Many nodes send http to https, and use their own
+# certificate, so follow the redirect and accept the node's own certificate for this local check only.
+PAGEOK=0
+if command -v curl >/dev/null; then
+  for u in http://127.0.0.1/net-logger/ https://127.0.0.1/net-logger/; do
+    if curl -skL -m 5 "$u" 2>/dev/null | grep -q "Net Logger"; then PAGEOK=1; break; fi
+  done
+fi
+if [ "$PAGEOK" = 1 ]; then note "the page answers"
+else warn "could not open the page from this node (tried http and https on 127.0.0.1). Check that Apache is running and serves PHP."; fi
 
 say ""
 say "ASL3 Net Logger $VERSION is installed."

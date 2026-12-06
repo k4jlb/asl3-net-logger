@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1 (2026-12-06)
+
+- The installer's last self-check now follows a redirect from http to https and also tries https, so nodes
+  that only serve https no longer show a false "could not open" warning. Nothing else changed:
+  the page, the logger and saved nets are the same as 0.1.0.
+
 ## 0.1.0 (2026-12-06)
 
 First version.
