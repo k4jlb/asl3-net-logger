@@ -21,8 +21,11 @@ a VPS, and logs AllStar, EchoLink and RF repeater check-ins on one roster.
 - **Regulars buttons:** the 12 call signs that checked in on **RF** most often in your earlier
   nets *of the same name* show as buttons under the RF box. Tap one to check them in. (Linked
   stations never need this; they are logged by themselves.)
-- **Newcomers** (a call sign never seen in an earlier net) show in light blue with a **New**
-  tag, on screen and on paper, so you can welcome them.
+- **Newcomers** (a call sign never seen in an earlier net and not on *My regulars*) get a
+  blue **New** tag and a blue bar, on screen and on paper, so you can welcome them.
+- **My regulars**: a page where you paste your regulars, one call sign per line with a first
+  name if you want (`KD4KOY Jerry`). They are never New and pop up as you type, from the first net.
+- **RF check-ins** have a light blue line, so they stand out from linked stations.
 - **Fill-in while typing:** start typing a call sign and calls from earlier nets pop up, and
   their name and place are filled in.
 - **One line per call sign:** a station on two nodes (or on a node and on RF) shows once.
@@ -91,10 +94,10 @@ What it does, in order:
 5. The installer asks once more, then asks for **your call sign** (shown as net control;
    press Enter to skip) and a **password for the page** (typed twice, not shown).
 
-Fingerprint (sha256) of `install-net-logger.sh` 0.4.0:
+Fingerprint (sha256) of `install-net-logger.sh` 0.5.0:
 
 ```
-39e257b7f4aa261bd3e2131b3623039990c7964db04567e501dfffc761c49278
+90e0ade3dac8ce056bb2ac80157840d7451bd93e11edbdbb89548c1786b86e0f
 ```
 
 When it is done it prints the address of the page, for example
@@ -182,7 +185,7 @@ sudo bash /tmp/install-net-logger.sh --uninstall --delete-nets
 | Path | What it is |
 | --- | --- |
 | `/var/www/html/net-logger/` | the web page |
-| `/var/lib/net-logger/` | saved nets (kept when you update or remove) |
+| `/var/lib/net-logger/` | saved nets and My regulars (kept when you update or remove) |
 | `/usr/local/sbin/net-logger-poll` | the background logger |
 | `/etc/systemd/system/net-logger.service` | starts the logger at boot |
 | `/etc/net-logger.conf` | your node number(s) and call sign |

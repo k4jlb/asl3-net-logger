@@ -66,7 +66,8 @@ $table = function (array $list) use ($how) {
                  . '<input type="hidden" name="key" value="' . h(implode(',', $x['keys'])) . '">' . ($x['ci'] ? '<button class="ci yes" title="Move back to Also linked">&#10003;</button>'
                  : '<input type="hidden" name="on" value="1"><button class="ci">Check in</button>') . '</form> ';
         }
-        echo '<tr' . (!empty($x['new']) ? ' class="isnew"' : '') . '><td>' . $i . '</td><td>' . $btn . '<b>' . h($x['call'] ?: '?') . '</b>' . (!empty($x['new']) ? ' <span class="newtag">New</span>' : '') . '</td><td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
+        $cl = trim((!empty($x['new']) ? 'isnew ' : '') . ($x['hand'] ? 'rf' : ''));
+        echo '<tr' . ($cl !== '' ? ' class="' . $cl . '"' : '') . '><td>' . $i . '</td><td>' . $btn . '<b>' . h($x['call'] ?: '?') . '</b>' . (!empty($x['new']) ? ' <span class="newtag">New</span>' : '') . '</td><td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
         echo '<td>' . h($how($x)) . '</td><td>' . h(nl_time($x['in'])) . '</td><td>' . h($x['on'] ? 'on' : nl_time($x['out'])) . '</td><td>' . h($x['mins'] ?? '') . '</td><td>' . h($x['note']) . '</td></tr>';
     }
     echo '</tbody></table>';

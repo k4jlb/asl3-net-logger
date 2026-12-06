@@ -157,6 +157,7 @@ if ($in && $net && ($_GET['part'] ?? '') === 'table') {
 // ---------------------------------------------------------------- page
 nl_page_head($net ? $net['name'] . ' - Net Logger' : 'Net Logger');
 echo '<header><h1>Net Logger</h1><span class="ver">' . h(NL_VERSION) . '</span>';
+if ($in) echo '<a class="hlink" href="regulars.php">My regulars</a>';
 if ($in) echo '<form method="post" class="logout"><input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><button name="do" value="logout" class="link">Log out</button></form>';
 echo '</header><main>';
 if ($msg !== '') echo '<p class="warn">' . h($msg) . '</p>';

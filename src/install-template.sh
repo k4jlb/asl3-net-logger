@@ -115,6 +115,10 @@ emit_roster() { cat <<'NL_EOF_ROSTER'
 @@FILE:src/web/roster.php@@
 NL_EOF_ROSTER
 }
+emit_regulars() { cat <<'NL_EOF_REGULARS'
+@@FILE:src/web/regulars.php@@
+NL_EOF_REGULARS
+}
 emit_css() { cat <<'NL_EOF_CSS'
 @@FILE:src/web/style.css@@
 NL_EOF_CSS
@@ -262,6 +266,7 @@ install -d -o root -g root -m 755 "$WEB"
 emit_common > "$WEB/common.php"
 emit_index  > "$WEB/index.php"
 emit_roster > "$WEB/roster.php"
+emit_regulars > "$WEB/regulars.php"
 emit_css    > "$WEB/style.css"
 chmod 644 "$WEB"/*
 note "web page installed in $WEB"
