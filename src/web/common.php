@@ -10,6 +10,7 @@ const NL_VERSION = '@VERSION@';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
+const NL_LOOKUP = NL_BASE . '/lookup/names.txt';   // names the background logger looked up online (CALL|name|place|time)
 const NL_HASH  = NL_BASE . '/access.hash';
 const NL_CONF  = '/etc/net-logger.conf';
 const NL_ID_RE = '/^[0-9]{8}-[0-9]{6}$/';
@@ -153,6 +154,8 @@ function nl_name_map($netId = null) {
 
 // call sign => [person's name, place] from StumpyWare's lookups, if it is installed
 function nl_people() {
+    static $o = null;
+    if ($o !== null) return $o;
     $o = [];
     foreach (['/var/log/asterisk/node-history/people.txt' => 0, '/var/log/asterisk/node-history/peopleloc.txt' => 1] as $f => $k) {
         if (!is_readable($f)) continue;
@@ -165,6 +168,32 @@ function nl_people() {
         }
     }
     return $o;
+}
+
+// call sign => [name, place] that the background logger looked up online (HamDB.org). Not-found answers are left out.
+function nl_looked_up() {
+    static $o = null;
+    if ($o !== null) return $o;
+    $o = [];
+    if (!is_readable(NL_LOOKUP)) return $o;
+    foreach (file(NL_LOOKUP, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $ln) {
+        $p = explode('|', $ln);
+        if (count($p) < 3 || trim($p[1]) === '') continue;
+        $o[strtoupper(trim($p[0]))] = [nl_clean($p[1]), nl_clean($p[2])];
+    }
+    return $o;
+}
+function nl_lookup_on() { return (nl_settings()['lookup'] ?? 'on') !== 'off'; }
+
+// [name, place from StumpyWare, place looked up online] for a call sign from what this node knows, best first:
+// My regulars (typed by net control) > StumpyWare's lookups > the online lookup. Hand edits on a line win over all of it.
+function nl_who($call) {
+    $c = nl_callsign($call);
+    if ($c === '') return ['', '', ''];
+    $mine = nl_my_regulars()[$c] ?? '';
+    $pp = nl_people()[$c] ?? ['', ''];
+    $lk = nl_looked_up()[$c] ?? ['', ''];
+    return [$mine !== '' ? $mine : ($pp[0] !== '' ? $pp[0] : $lk[0]), $pp[1], $lk[1]];
 }
 
 // the first word of a label that looks like a call sign ("KN4TRV HUB" -> KN4TRV), else ''
@@ -199,7 +228,6 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
         }
     }
     $names = nl_name_map($id);
-    $people = nl_people();
     $edits = $net['edits'] ?? [];
     $rows = [];
     foreach ($visits as $st => $vs) {
@@ -216,10 +244,10 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
         $call = nl_callsign($nm['call']) ?: nl_callsign($nm['desc']);
         if ($call === '' && !ctype_digit($st)) $call = nl_callsign($st) ?: strtoupper($st);   // web transceiver / phone portal names
         if ($call === '' && $nm['call'] !== '') $call = strtoupper($nm['call']);   // an EchoLink conference (*NAME*) or a club label
-        $pp = $people[$call] ?? ['', ''];
+        $pp = nl_who($call);
         $r = [
             'key' => $st, 'node' => ctype_digit($st) ? $st : '', 'call' => $call,
-            'name' => $pp[0], 'loc' => $pp[1] ?: $nm['loc'], 'desc' => $nm['desc'],
+            'name' => $pp[0], 'loc' => $pp[1] ?: $nm['loc'] ?: $pp[2], 'desc' => $nm['desc'],
             'in' => $first, 'out' => $on ? 0 : $last, 'mins' => (int)round($secs / 60),
             'lastin' => $vs[count($vs) - 1][0],   // when they last linked (a station can leave and come back)
             'visits' => count($vs), 'on' => $on, 'note' => '', 'hand' => false, 'ci' => !empty($edits[$st]['ci']),
@@ -234,8 +262,8 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
     foreach ($net['walkins'] ?? [] as $i => $w) {
         // typed in by net control: RF check-ins through the repeater, or anyone the logger cannot see
         $c = $w['call'] ?? '';
-        $pp = $people[nl_callsign($c)] ?? ['', ''];
-        $rows[] = ['key' => 'w' . $i, 'node' => '', 'call' => $c, 'name' => ($w['name'] ?? '') ?: $pp[0], 'loc' => ($w['loc'] ?? '') ?: $pp[1],
+        $pp = nl_who($c);
+        $rows[] = ['key' => 'w' . $i, 'node' => '', 'call' => $c, 'name' => ($w['name'] ?? '') ?: $pp[0], 'loc' => ($w['loc'] ?? '') ?: $pp[1] ?: $pp[2],
                    'desc' => '', 'in' => (int)($w['time'] ?? $start), 'lastin' => 0, 'out' => 0, 'mins' => null, 'visits' => 1, 'on' => false,
                    'note' => $w['note'] ?? '', 'hand' => true, 'ci' => true, 'via' => (($w['via'] ?? 'RF') === 'RF' ? 'RF' : 'by hand'), 'echolink' => false];
     }

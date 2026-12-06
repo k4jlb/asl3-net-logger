@@ -4,8 +4,10 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-mkdir -p "$T/base/nets" "$T/base/live" "$T/fake"
+mkdir -p "$T/base/nets" "$T/base/live" "$T/base/lookup" "$T/fake/hamdb"
 export NL_BASE=$T/base NL_ASTERISK=$here/fake-asterisk.sh FAKE_DIR=$T/fake NL_ONCE=1
+export NL_CURL=$here/fake-curl.sh NL_LOOKUP_URL=https://api.example NL_NAMEFILES=$T/fake/people.txt NL_NODELISTS=$T/fake/astdb.txt
+: > "$T/fake/astdb.txt"
 fail=0
 ok()  { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fail=1; }
@@ -51,5 +53,69 @@ grep -q " GAP " "$EV" && ok "GAP after restart" || bad "GAP after restart"
 # 7. <NONE>: everyone left
 printf '*** CONNECTED NODES ***\n\n<NONE>\n' > "$T/fake/nodes.txt"; round
 grep -q " L 3123456$" "$EV" && ok "all left on <NONE>" || bad "all left on <NONE>"
+
+# ---------------------------------------------------------------- name lookup
+CACHE=$T/base/lookup/names.txt
+calls() { grep -c "^$1$" "$T/fake/curl.log" 2>/dev/null || true; }
+ID2=20261209-190000; EV2=$T/base/live/$ID2.events
+echo "$ID2 684973" > "$T/base/nets/active"
+printf '684971|K4JLB|Car node|Ohio\n55555|K7RTP|Home|Mesa AZ\n66666|W9NOPE||\n' > "$T/fake/astdb.txt"
+printf 'K4JLB|Jerry\n' > "$T/fake/people.txt"
+printf '{"hamdb":{"version":"1","callsign":{"call":"K7RTP","fname":"ROBERT","mi":"T","name":"PARKER","addr2":"MESA","state":"AZ","country":"United States"},"messages":{"status":"OK"}}}' > "$T/fake/hamdb/K7RTP.json"
+printf '{"hamdb":{"version":"1","callsign":{"call":"NOT_FOUND","fname":"NOT_FOUND","name":"NOT_FOUND"},"messages":{"status":"NOT_FOUND"}}}' > "$T/fake/hamdb/W9NOPE.json"
+
+# 8. a new station with no name anywhere is looked up once and kept
+printf '*** CONNECTED NODES ***\n\nT55555\n' > "$T/fake/nodes.txt"; : > "$T/fake/lstats.txt"; round
+grep -q "^K7RTP|Robert Parker|Mesa, AZ|[0-9]*$" "$CACHE" && ok "looked up K7RTP and saved the name" || bad "looked up K7RTP and saved the name"
+
+# 9. a station StumpyWare already has a name for is not looked up
+printf '*** CONNECTED NODES ***\n\nT55555, T684971\n' > "$T/fake/nodes.txt"; round
+[ "$(calls K4JLB)" = 0 ] && ok "known name not looked up" || bad "known name not looked up"
+
+# 10. the same call sign is never asked twice (leaves and links again)
+printf '*** CONNECTED NODES ***\n\n<NONE>\n' > "$T/fake/nodes.txt"; round
+printf '*** CONNECTED NODES ***\n\nT55555\n' > "$T/fake/nodes.txt"; round
+[ "$(calls K7RTP)" = 1 ] && ok "asked only once" || bad "asked only once ($(calls K7RTP))"
+
+# 11. not found is kept too (never asked again), with no name
+printf '*** CONNECTED NODES ***\n\nT55555, T66666\n' > "$T/fake/nodes.txt"; round
+grep -q "^W9NOPE|||[0-9]*$" "$CACHE" && ok "not-found kept" || bad "not-found kept"
+printf '*** CONNECTED NODES ***\n\nT55555\n' > "$T/fake/nodes.txt"; round
+printf '*** CONNECTED NODES ***\n\nT55555, T66666\n' > "$T/fake/nodes.txt"; round
+[ "$(calls W9NOPE)" = 1 ] && ok "not-found not asked again" || bad "not-found not asked again"
+
+# 12. no internet: nothing is saved, so it can be asked later
+printf '*** CONNECTED NODES ***\n\nT55555, T66666, T3222222\n' > "$T/fake/nodes.txt"
+printf '222222|KB1OFF-R|1.1.1.1\n' > "$T/fake/echolink.txt"; round
+[ "$(calls KB1OFF)" = 1 ] && ok "EchoLink call sign looked up" || bad "EchoLink call sign looked up"
+grep -q "^KB1OFF|" "$CACHE" && bad "offline answer saved" || ok "offline: nothing saved"
+
+# 13. an RF check-in typed by net control is looked up too
+printf '{"id":"%s","walkins":[{"call":"N0RF","name":""}]}' "$ID2" > "$T/base/nets/$ID2.json"
+printf '{"hamdb":{"callsign":{"call":"N0RF","fname":"ANN","name":"O\x27BRIEN-SMITH","addr2":"TORONTO","state":"ON","country":"Canada"},"messages":{"status":"OK"}}}' > "$T/fake/hamdb/N0RF.json"
+round
+grep -q "^N0RF|Ann O'Brien-Smith|Toronto, ON|" "$CACHE" && ok "typed RF check-in looked up" || bad "typed RF check-in looked up"
+
+# 14. a name typed in My regulars is never looked up
+printf 'W1REG Bob\n' > "$T/base/nets/regulars.txt"
+printf '{"id":"%s","walkins":[{"call":"W1REG"}]}' "$ID2" > "$T/base/nets/$ID2.json"; touch -d '+5 sec' "$T/base/nets/$ID2.json"; round
+[ "$(calls W1REG)" = 0 ] && ok "My regulars name not looked up" || bad "My regulars name not looked up"
+
+# 15. switched off on the net page: no lookups
+echo '{"sort":"time","lookup":"off"}' > "$T/base/nets/settings.json"
+printf '{"id":"%s","walkins":[{"call":"K1OFF"}]}' "$ID2" > "$T/base/nets/$ID2.json"; touch -d '+10 sec' "$T/base/nets/$ID2.json"; round
+[ "$(calls K1OFF)" = 0 ] && ok "lookup switched off" || bad "lookup switched off"
+rm -f "$T/base/nets/settings.json"
+
+# 16. a net deleted on the web page: its old log is tidied up while idle; a kept net's log stays
+rm -f "$T/base/nets/active" "$T/base/nets/$ID2.json"
+echo '{}' > "$T/base/nets/$ID.json"
+touch -d '-2 hours' "$T/base/live/$ID.events" "$T/base/live/$ID2.events"
+round
+[ -f "$T/base/live/$ID.events" ] && ok "kept net's log stays" || bad "kept net's log stays"
+[ ! -e "$T/base/live/$ID2.events" ] && [ ! -e "$T/base/live/$ID2.now" ] && ok "deleted net's log tidied" || bad "deleted net's log tidied"
+
+# 17. the web pages have no PHP errors
+for f in "$here"/../src/web/*.php; do php -l "$f" >/dev/null 2>&1 && ok "php ok: $(basename "$f")" || bad "php error: $(basename "$f")"; done
 
 echo; [ $fail = 0 ] && echo "All poll tests passed." || { echo "Some poll tests FAILED."; exit 1; }

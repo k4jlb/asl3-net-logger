@@ -27,12 +27,13 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.5.0"
+VERSION="0.6.0"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
 NETS=$DATA/nets
 LIVE=$DATA/live
+LOOK=$DATA/lookup
 HASH=$DATA/access.hash
 CONF=/etc/net-logger.conf
 POLL=/usr/local/sbin/net-logger-poll
@@ -84,7 +85,8 @@ Options:
   --check         run the checks only, change nothing
   --password      set a new password for the Net Logger page (needs it installed)
   --yes           do not ask for confirmation
-  --uninstall     remove everything this installer added (saved nets are kept)
+  --uninstall     remove everything this installer added, and the names it looked
+                  up online (saved nets are kept)
   --delete-nets   with --uninstall: also delete the saved nets and rosters
   --help          show this text
 EOF_USAGE
@@ -111,7 +113,17 @@ emit_poll() { cat <<'NL_EOF_POLL'
 #
 #  It only READS from Asterisk ("rpt nodes", "rpt lstats", "echolink
 #  dbdump"). It never changes a setting, never connects or disconnects
-#  anything, and never writes outside /var/lib/net-logger/live.
+#  anything, and never writes outside /var/lib/net-logger/live and
+#  /var/lib/net-logger/lookup.
+#
+#  Name lookup (can be turned off on the net page): when a call sign
+#  shows up that has no name anywhere on this node, it asks HamDB.org
+#  (free, no login; US, Canada, Australia and a few more) ONCE for the
+#  name and town, and keeps the answer in /var/lib/net-logger/lookup/names.txt
+#  for good. The same call sign is never asked twice. At most one question
+#  at a time, at most LOOKUPS_PER_MIN a minute, each given up after a few
+#  seconds, and after a failure (no internet) it waits 10 minutes. The
+#  lookup runs beside the logger, so it never slows the logging.
 #
 #  Event lines (one per line, newest last):
 #    <epoch> START <node>     the first round of a new net
@@ -130,6 +142,15 @@ IDLE=${NL_IDLE:-5}            # seconds between looks when no net runs
 ONCE=${NL_ONCE:-0}            # tests only: do one round, then stop
 ACTIVE=$BASE/nets/active
 LIVE=$BASE/live
+LOOK=$BASE/lookup
+CACHE=$LOOK/names.txt
+SETTINGS=$BASE/nets/settings.json
+CURL=${NL_CURL:-curl}
+LOOKUP_URL=${NL_LOOKUP_URL:-https://api.hamdb.org}
+LOOKUPS_PER_MIN=${NL_LOOKUPS_PER_MIN:-6}
+LOOKUP_PAUSE=${NL_LOOKUP_PAUSE:-600}   # seconds to wait after a lookup failed (offline)
+NAMEFILES=${NL_NAMEFILES:-"/var/log/asterisk/node-history/people.txt"}
+NODELISTS=${NL_NODELISTS:-"/var/www/html/connect-lookup/names.txt /var/lib/asterisk/astdb.txt /var/log/asterisk/astdb.txt"}
 
 cur_id=""
 last_good=0
@@ -180,6 +201,139 @@ el_name() {
   return 0
 }
 
+# ---------------------------------------------------------------- name lookup
+declare -a queue=()
+declare -A queued=()
+declare -A tries=()
+lk_pid=""; lk_call=""; lk_last=0; lk_wait_until=0
+net_mtime=""
+
+lookup_on() {
+  [ -x "$(command -v "$CURL" 2>/dev/null)" ] || return 1
+  ! grep -q '"lookup":"off"' "$SETTINGS" 2>/dev/null
+}
+
+# the call sign in a label: first word, EchoLink -L/-R taken off, only if it looks like a call sign
+callsign() {
+  local w=${1%%[ /,]*}
+  w=${w^^}; w=${w%-[A-Z0-9]}; w=${w%-[A-Z0-9][A-Z0-9]}
+  [[ $w =~ ^([A-Z][A-Z0-9]{0,2}|[0-9][A-Z][A-Z0-9]?|[0-9]{2}[A-Z])[0-9][A-Z]{1,4}$ ]] && printf '%s' "$w"
+}
+
+# is a name for this call sign already on the node? (answered before, StumpyWare, or My regulars with a name)
+have_name() {
+  local c=$1 f
+  grep -q "^$c|" "$CACHE" 2>/dev/null && return 0
+  for f in $NAMEFILES; do grep -qi "^$c|[^|]" "$f" 2>/dev/null && return 0; done
+  grep -qiE "^$c[[:space:],;:|-]+[^[:space:]]" "$BASE/nets/regulars.txt" 2>/dev/null && return 0
+  return 1
+}
+
+want() {   # put a call sign in line for a lookup (once)
+  local c
+  c=$(callsign "$1") || return 0
+  [ -n "$c" ] && [ -z "${queued[$c]:-}" ] || return 0
+  queued[$c]=1
+  have_name "$c" || queue+=("$c")
+}
+
+# a station that linked: find its call sign (node list, EchoLink, or the label itself)
+want_station() {
+  local x=$1 c="" f
+  if [[ $x =~ ^3[0-9]{6}$ ]]; then
+    c=$(grep -m1 "^$x|" "$LIVE/$cur_id.names" 2>/dev/null | cut -d'|' -f2)
+  elif [[ $x =~ ^[0-9]+$ ]]; then
+    for f in $NODELISTS; do
+      c=$(grep -m1 "^$x|" "$f" 2>/dev/null | cut -d'|' -f2)
+      [ -n "$c" ] && break
+    done
+  else
+    c=$x
+  fi
+  [ -n "$c" ] && want "$c"
+  return 0
+}
+
+# RF check-ins net control typed: their call signs come from the net's file (read only when it changed)
+want_typed() {
+  local f=$BASE/nets/$cur_id.json m c
+  m=$(stat -c %Y "$f" 2>/dev/null) || return 0
+  [ "$m" = "$net_mtime" ] && return 0
+  net_mtime=$m
+  while read -r c; do want "$c"; done < <(grep -o '"call": *"[^"]*"' "$f" 2>/dev/null | sed 's/.*"\([^"]*\)"$/\1/')
+}
+
+# ask HamDB about one call sign; writes "CALL|name|place|time" (empty name = not found). Runs in the background.
+ask_one() {
+  local c=$1 j line
+  j=$("$CURL" -fsS --max-time 6 --connect-timeout 4 --max-filesize 20000 -A "asl3-net-logger" \
+        "$LOOKUP_URL/$c/json/asl3-net-logger" 2>/dev/null) || return 1
+  line=$(printf '%s' "$j" | php -r '
+    $d = json_decode(stream_get_contents(STDIN), true);
+    $h = $d["hamdb"] ?? null;
+    if (!is_array($h)) exit(1);
+    $st = strtoupper((string)($h["messages"]["status"] ?? ""));
+    $cs = $h["callsign"] ?? [];
+    $t = function ($s) { $s = trim(preg_replace("/[^\p{L}\p{N} .,\x27-]+/u", " ", (string)$s)); $s = preg_replace("/\s+/", " ", $s);
+                         return $s === "" ? "" : ucwords(strtolower($s), " -\x27"); };
+    if ($st === "NOT_FOUND" || !is_array($cs) || strtoupper((string)($cs["call"] ?? "")) === "NOT_FOUND") { echo "|"; exit(0); }
+    if ($st !== "OK") exit(1);
+    $name = trim($t($cs["fname"] ?? "") . " " . $t($cs["name"] ?? ""));
+    $town = $t($cs["addr2"] ?? ""); $state = strtoupper(trim((string)($cs["state"] ?? "")));
+    $ctry = trim((string)($cs["country"] ?? ""));
+    $place = $town;
+    if (preg_match("/^[A-Z]{2}$/", $state)) $place = trim($place . ", " . $state, ", ");
+    elseif ($ctry !== "" && stripos($ctry, "united states") === false) $place = trim($place . ", " . $t($ctry), ", ");
+    echo substr($name, 0, 60), "|", substr($place, 0, 60);
+  ' 2>/dev/null) || return 1
+  [[ $line == *"|"* ]] || return 1
+  ( flock -w 5 9 || exit 1; printf '%s|%s|%s\n' "$c" "$line" "$(date +%s)" >> "$CACHE" ) 9>> "$CACHE.lock"
+}
+
+# one step of the lookup line: collect the last answer, start the next question if allowed
+lookup_step() {
+  local t
+  if [ -n "$lk_pid" ]; then
+    kill -0 "$lk_pid" 2>/dev/null && return 0          # still asking
+    if ! wait "$lk_pid"; then
+      # no answer (no internet, or the site is down): wait a while, and try this call sign at most 3 times
+      lk_wait_until=$(( $(date +%s) + LOOKUP_PAUSE ))
+      tries[$lk_call]=$(( ${tries[$lk_call]:-0} + 1 ))
+      [ "${tries[$lk_call]}" -ge 3 ] || queue=("$lk_call" "${queue[@]}")
+    fi
+    lk_pid=""; lk_call=""
+  fi
+  [ ${#queue[@]} -gt 0 ] || return 0
+  lookup_on || return 0
+  [ -d "$LOOK" ] && [ -w "$LOOK" ] || return 0
+  t=$(date +%s)
+  [ "$t" -ge "$lk_wait_until" ] || return 0
+  [ $((t - lk_last)) -ge $(( 60 / (LOOKUPS_PER_MIN > 0 ? LOOKUPS_PER_MIN : 1) )) ] || return 0
+  lk_call=${queue[0]}; queue=("${queue[@]:1}")
+  have_name "$lk_call" && { lk_call=""; return 0; }   # answered meanwhile (StumpyWare, a regular, or the cache)
+  lk_last=$t
+  ask_one "$lk_call" & lk_pid=$!
+  if [ "$ONCE" = 1 ]; then wait "$lk_pid" || true; lk_pid=""; fi
+}
+
+# a net deleted on the web page leaves its log here (the page cannot delete in this folder):
+# remove the logs of nets that no longer exist. Only while no net runs, at most every 10 minutes.
+last_tidy=0
+tidy() {
+  local t f id
+  t=$(date +%s)
+  [ $((t - last_tidy)) -ge 600 ] || [ "$ONCE" = 1 ] || return 0
+  last_tidy=$t
+  for f in "$LIVE"/*.events; do
+    [ -f "$f" ] || continue
+    id=$(basename "$f" .events)
+    [[ $id =~ ^[0-9]{8}-[0-9]{6}$ ]] || continue
+    [ -e "$BASE/nets/$id.json" ] && continue
+    [ -n "$(find "$f" -mmin +60 2>/dev/null)" ] || continue   # never a net that is just starting
+    rm -f "$LIVE/$id.events" "$LIVE/$id.names" "$LIVE/$id.now"
+  done
+}
+
 nap() { [ "$ONCE" = 1 ] && exit 0; sleep "$1"; }
 
 while :; do
@@ -189,7 +343,9 @@ while :; do
   fi
   # the web page writes this file; accept only the exact shapes it writes
   if ! [[ $id =~ ^[0-9]{8}-[0-9]{6}$ && $node =~ ^[0-9]{3,7}$ ]]; then
-    cur_id=""; have=(); last_good=0
+    cur_id=""; have=(); last_good=0; net_mtime=""
+    lookup_step   # finish the ones still in line after End Net
+    tidy
     nap "$IDLE"; continue
   fi
   ev=$LIVE/$id.events
@@ -197,7 +353,7 @@ while :; do
 
   if [ "$id" != "$cur_id" ]; then
     # a net we have not followed yet in this run: a new net, or the same net after a restart
-    cur_id=$id; have=(); last_good=0
+    cur_id=$id; have=(); last_good=0; net_mtime=""
     if [ -f "$nowf" ]; then
       { read -r last_good; while read -r x; do [ -n "$x" ] && have[$x]=1; done; } < "$nowf"
     fi
@@ -218,6 +374,7 @@ while :; do
       if [ -z "${have[$x]:-}" ]; then
         printf '%s J %s\n' "$t" "$x" >> "$ev"
         [[ $x =~ ^3[0-9]{6}$ ]] && el_name "$x"
+        want_station "$x"
       fi
     done
     for x in "${!have[@]}"; do
@@ -228,6 +385,8 @@ while :; do
     last_good=$t
     { printf '%s\n' "$t"; for x in "${!have[@]}"; do printf '%s\n' "$x"; done; } > "$nowf.tmp" && mv -f "$nowf.tmp" "$nowf"
   fi
+  want_typed
+  lookup_step
   nap "$EVERY"
 done
 NL_EOF_POLL
@@ -247,7 +406,7 @@ NoNewPrivileges=yes
 ProtectSystem=full
 ProtectHome=yes
 PrivateTmp=yes
-ReadWritePaths=/var/lib/net-logger/live
+ReadWritePaths=/var/lib/net-logger/live /var/lib/net-logger/lookup
 
 [Install]
 WantedBy=multi-user.target
@@ -262,10 +421,11 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.5.0';
+const NL_VERSION = '0.6.0';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
+const NL_LOOKUP = NL_BASE . '/lookup/names.txt';   // names the background logger looked up online (CALL|name|place|time)
 const NL_HASH  = NL_BASE . '/access.hash';
 const NL_CONF  = '/etc/net-logger.conf';
 const NL_ID_RE = '/^[0-9]{8}-[0-9]{6}$/';
@@ -409,6 +569,8 @@ function nl_name_map($netId = null) {
 
 // call sign => [person's name, place] from StumpyWare's lookups, if it is installed
 function nl_people() {
+    static $o = null;
+    if ($o !== null) return $o;
     $o = [];
     foreach (['/var/log/asterisk/node-history/people.txt' => 0, '/var/log/asterisk/node-history/peopleloc.txt' => 1] as $f => $k) {
         if (!is_readable($f)) continue;
@@ -421,6 +583,32 @@ function nl_people() {
         }
     }
     return $o;
+}
+
+// call sign => [name, place] that the background logger looked up online (HamDB.org). Not-found answers are left out.
+function nl_looked_up() {
+    static $o = null;
+    if ($o !== null) return $o;
+    $o = [];
+    if (!is_readable(NL_LOOKUP)) return $o;
+    foreach (file(NL_LOOKUP, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $ln) {
+        $p = explode('|', $ln);
+        if (count($p) < 3 || trim($p[1]) === '') continue;
+        $o[strtoupper(trim($p[0]))] = [nl_clean($p[1]), nl_clean($p[2])];
+    }
+    return $o;
+}
+function nl_lookup_on() { return (nl_settings()['lookup'] ?? 'on') !== 'off'; }
+
+// [name, place from StumpyWare, place looked up online] for a call sign from what this node knows, best first:
+// My regulars (typed by net control) > StumpyWare's lookups > the online lookup. Hand edits on a line win over all of it.
+function nl_who($call) {
+    $c = nl_callsign($call);
+    if ($c === '') return ['', '', ''];
+    $mine = nl_my_regulars()[$c] ?? '';
+    $pp = nl_people()[$c] ?? ['', ''];
+    $lk = nl_looked_up()[$c] ?? ['', ''];
+    return [$mine !== '' ? $mine : ($pp[0] !== '' ? $pp[0] : $lk[0]), $pp[1], $lk[1]];
 }
 
 // the first word of a label that looks like a call sign ("KN4TRV HUB" -> KN4TRV), else ''
@@ -455,7 +643,6 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
         }
     }
     $names = nl_name_map($id);
-    $people = nl_people();
     $edits = $net['edits'] ?? [];
     $rows = [];
     foreach ($visits as $st => $vs) {
@@ -472,10 +659,10 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
         $call = nl_callsign($nm['call']) ?: nl_callsign($nm['desc']);
         if ($call === '' && !ctype_digit($st)) $call = nl_callsign($st) ?: strtoupper($st);   // web transceiver / phone portal names
         if ($call === '' && $nm['call'] !== '') $call = strtoupper($nm['call']);   // an EchoLink conference (*NAME*) or a club label
-        $pp = $people[$call] ?? ['', ''];
+        $pp = nl_who($call);
         $r = [
             'key' => $st, 'node' => ctype_digit($st) ? $st : '', 'call' => $call,
-            'name' => $pp[0], 'loc' => $pp[1] ?: $nm['loc'], 'desc' => $nm['desc'],
+            'name' => $pp[0], 'loc' => $pp[1] ?: $nm['loc'] ?: $pp[2], 'desc' => $nm['desc'],
             'in' => $first, 'out' => $on ? 0 : $last, 'mins' => (int)round($secs / 60),
             'lastin' => $vs[count($vs) - 1][0],   // when they last linked (a station can leave and come back)
             'visits' => count($vs), 'on' => $on, 'note' => '', 'hand' => false, 'ci' => !empty($edits[$st]['ci']),
@@ -490,8 +677,8 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
     foreach ($net['walkins'] ?? [] as $i => $w) {
         // typed in by net control: RF check-ins through the repeater, or anyone the logger cannot see
         $c = $w['call'] ?? '';
-        $pp = $people[nl_callsign($c)] ?? ['', ''];
-        $rows[] = ['key' => 'w' . $i, 'node' => '', 'call' => $c, 'name' => ($w['name'] ?? '') ?: $pp[0], 'loc' => ($w['loc'] ?? '') ?: $pp[1],
+        $pp = nl_who($c);
+        $rows[] = ['key' => 'w' . $i, 'node' => '', 'call' => $c, 'name' => ($w['name'] ?? '') ?: $pp[0], 'loc' => ($w['loc'] ?? '') ?: $pp[1] ?: $pp[2],
                    'desc' => '', 'in' => (int)($w['time'] ?? $start), 'lastin' => 0, 'out' => 0, 'mins' => null, 'visits' => 1, 'on' => false,
                    'note' => $w['note'] ?? '', 'hand' => true, 'ci' => true, 'via' => (($w['via'] ?? 'RF') === 'RF' ? 'RF' : 'by hand'), 'echolink' => false];
     }
@@ -710,6 +897,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         || !@rename(NL_NETS . '/active.tmp', NL_NETS . '/active')) $msg = 'Could not start the net (cannot write ' . NL_NETS . ').';
                 else { header('Location: ./'); exit; }
             }
+        } elseif ($do === 'delnet') {
+            // delete one past net (its file in nets/; the logger tidies its own log of it later)
+            $id = (string)($_POST['id'] ?? '');
+            if (!preg_match(NL_ID_RE, $id) || ($act && $act[0] === $id)) $msg = 'That net cannot be deleted while it is running.';
+            elseif (!is_file(nl_net_file($id)) || !@unlink(nl_net_file($id))) $msg = 'Could not delete that net.';
+            else { header('Location: ./'); exit; }
+        } elseif ($do === 'lookup') {
+            nl_save_setting('lookup', !empty($_POST['on']) ? 'on' : 'off');   // read by the background logger too
+            header('Location: ./'); exit;
         } elseif ($act && ($net = nl_load_net($act[0]))) {
             if ($do === 'end') {
                 $net['end'] = time();
@@ -750,13 +946,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                          'loc' => nl_clean($_POST['loc'] ?? ''), 'note' => nl_clean($_POST['note'] ?? '')];
                 // one line can stand for several (one line per call sign): change them all.
                 // Hand-added lines are removed from the end backwards, so the other numbers stay right.
+                // Delete: a typed check-in is removed; a linked station is left off this net's list and roster
+                // (its link times stay in the log, so nothing else changes).
+                $del = !empty($_POST['remove']);
                 $drop = [];
                 foreach ($keys as $k) {
                     if (preg_match('/^w([0-9]+)$/', $k, $m) && isset($net['walkins'][(int)$m[1]])) {
-                        if (!empty($_POST['remove'])) $drop[] = (int)$m[1];
+                        if ($del) $drop[] = (int)$m[1];
                         else foreach ($vals as $f => $v) $net['walkins'][(int)$m[1]][$f] = $v;
                     } elseif (preg_match('/^[0-9A-Za-z-]{1,20}$/', $k)) {
-                        $net['edits'][$k] = array_merge($net['edits'][$k] ?? [], $vals, ['hide' => !empty($_POST['remove'])]);
+                        $net['edits'][$k] = $del ? array_merge($net['edits'][$k] ?? [], ['hide' => true, 'ci' => false])
+                                                 : array_merge($net['edits'][$k] ?? [], $vals, ['hide' => false]);
                     }
                 }
                 rsort($drop);
@@ -855,6 +1055,9 @@ if (!$in) {
     $merge = !isset($net['merge']) || $net['merge'];
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="merge"><input type="hidden" name="on" value="' . ($merge ? '' : '1') . '">';
     echo 'One line per call sign: <b>' . ($merge ? 'On' : 'Off') . '</b> <button class="small">' . ($merge ? 'Show every node' : 'Turn on') . '</button></form>';
+    $lk = nl_lookup_on();
+    echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="lookup"><input type="hidden" name="on" value="' . ($lk ? '' : '1') . '">';
+    echo 'Look up missing names online: <b>' . ($lk ? 'On' : 'Off') . '</b> <button class="small">' . ($lk ? 'Turn off' : 'Turn on') . '</button></form>';
     echo '<p class="switch">Sound when someone links in: <b id="sndstate">On</b> <button type="button" class="small" id="sndbtn">Turn off</button></p>';
     $byName = nl_sort_mode() === 'name';
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="sort"><input type="hidden" name="by" value="' . ($byName ? 'time' : 'name') . '">';
@@ -872,8 +1075,9 @@ if (!$in) {
     echo '<dialog id="ed"><form method="post" class="grid">' . $tok . '<input type="hidden" name="do" value="edit"><input type="hidden" name="key">';
     echo '<h3>Fix this check-in</h3><label>Call sign <input name="call" maxlength="15"></label><label>Name <input name="name" maxlength="60"></label>';
     echo '<label>Location <input name="loc" maxlength="60"></label><label>Note <input name="note" maxlength="60"></label>';
-    echo '<label class="chk"><input type="checkbox" name="remove" value="1"> Leave off the roster</label>';
-    echo '<div><button>Save</button> <button type="button" class="link" onclick="this.closest(\'dialog\').close()">Cancel</button></div></form></dialog>';
+    echo '<div><button>Save</button> <button type="button" class="link" onclick="this.closest(\'dialog\').close()">Cancel</button></div>';
+    echo '<div class="delrow"><button name="remove" value="1" class="del" id="delbtn">Delete this check-in</button>';
+    echo '<p class="dim">Takes this line off tonight\'s list and the roster. Use it for a call sign typed in by mistake.</p></div></form></dialog>';
 } else {
     $c = nl_conf();
     echo '<form method="post" class="box grid">' . $tok . '<input type="hidden" name="do" value="start"><h2>Start a net</h2>';
@@ -912,7 +1116,10 @@ if (!$in) {
         echo '<ul class="past">';
         foreach ($shown as $n) {
             $cnt = count(array_unique(array_map(function ($l) { return $l[0]; }, nl_summary($n))));
-            echo '<li><a href="roster.php?id=' . h(urlencode($n['id'])) . '">' . h(date('D M j, Y g:i A', $n['start'])) . ' - ' . h($n['name']) . '</a> <span class="dim">(' . $cnt . ' stations)</span></li>';
+            $label = date('D M j, Y g:i A', $n['start']) . ' - ' . $n['name'];
+            echo '<li><a href="roster.php?id=' . h(urlencode($n['id'])) . '">' . h($label) . '</a> <span class="dim">(' . $cnt . ' stations)</span>';
+            echo ' <form method="post" class="inl" onsubmit="return confirm(' . h(json_encode('Delete this net for good?' . "\n\n" . $label . "\n\nIts roster will be gone. This cannot be undone.")) . ')">' . $tok
+               . '<input type="hidden" name="do" value="delnet"><input type="hidden" name="id" value="' . h($n['id']) . '"><button class="small del">Delete</button></form></li>';
         }
         echo '</ul>';
         if (count($all) > count($shown)) echo '<p class="dim">Showing the newest ' . count($shown) . ' of ' . count($all) . '. Search to find older nets.</p>';
@@ -928,8 +1135,12 @@ if ($net) { ?>
     var b = e.target.closest('[data-edit]'); if (!b) return;
     var d = JSON.parse(b.getAttribute('data-edit')), f = ed.querySelector('form');
     ['key', 'call', 'name', 'loc', 'note'].forEach(function (k) { f.elements[k].value = d[k] || ''; });
-    f.elements.remove.checked = false;
     ed.showModal();
+  });
+  // Delete asks first, and names the call sign
+  document.getElementById('delbtn').addEventListener('click', function (e) {
+    var c = ed.querySelector('form').elements.call.value || 'this check-in';
+    if (!confirm('Delete ' + c + ' from tonight\'s net?\n\nIt comes off the list and the roster.')) e.preventDefault();
   });
   // a short beep and a flash when a station links in after the net started (sound can be turned off; kept on this phone/computer)
   var seen = null, snd = localStorage.getItem('nlSound') !== 'off', ac = null;
@@ -1196,6 +1407,9 @@ dialog h3 { margin: 0; }
   .list tr.hand td, .list tr.rf td { background: #e3f0fd; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .newtag { -webkit-print-color-adjust: exact; print-color-adjust: exact; border: 1px solid #1565c0; }
 }
+button.del { background: #b3261e; }
+.delrow { border-top: 1px solid #ddd; margin-top: .6em; padding-top: .6em; }
+ul.past form.inl button.del { margin-left: .4em; padding: .3em .8em; font-size: .8em; }
 NL_EOF_CSS
 }
 
@@ -1232,6 +1446,7 @@ if [ "$MODE" = uninstall ]; then
   ours "$POLL" && rm -f "$POLL"
   if [ -d "$WEB" ] && grep -q "$MARK" "$WEB/index.php" 2>/dev/null; then rm -rf "$WEB" && note "removed the web page $WEB"; fi
   ours "$CONF" && rm -f "$CONF"
+  if [ -d "$LOOK" ]; then rm -rf "$LOOK" && note "removed the names it looked up online"; fi
   if [ "$DELNETS" = 1 ] && [ -d "$DATA" ]; then rm -rf "$DATA" && note "deleted the saved nets"; fi
   say ""
   say "ASL3 Net Logger is removed. Backups from earlier updates stay in $BK (delete that folder if you do not want them)."
@@ -1284,6 +1499,8 @@ NEEDPKG=()
 command -v php >/dev/null || NEEDPKG+=(php)
 if command -v php >/dev/null && ! ls /etc/apache2/mods-enabled/php*.load >/dev/null 2>&1; then NEEDPKG+=(libapache2-mod-php); fi
 if [ ${#NEEDPKG[@]} -gt 0 ]; then note "missing: ${NEEDPKG[*]} (the installer can add them)"; else note "Apache and PHP are installed"; fi
+if command -v curl >/dev/null; then note "curl is installed (for looking up missing names online)"
+else NEEDPKG+=(curl); note "missing: curl (for looking up missing names online; the installer can add it)"; fi
 id www-data >/dev/null 2>&1 || [ ${#NEEDPKG[@]} -gt 0 ] || die "There is no 'www-data' user (the web server's user)."
 for f in "$POLL" "$UNIT" "$CONF" "$WEB/index.php"; do
   ours "$f" || die "$f is already there and was not made by this installer. Nothing was changed."
@@ -1295,6 +1512,7 @@ say ""
 say "It will add only these:"
 say "  $WEB/   (the web page)"
 say "  $DATA/   (saved nets; kept when you update or remove)"
+say "  $LOOK/   (names looked up online, one time per call sign; removed with --uninstall)"
 say "  $POLL   (the background logger)"
 say "  $UNIT   (starts it at boot; it sleeps when no net is started)"
 say "  $CONF   (your node number and call sign)"
@@ -1335,6 +1553,7 @@ CHANGED=1
 install -d -o root -g root -m 755 "$DATA"
 install -d -o www-data -g asterisk -m 2750 "$NETS"   # the logger (asterisk group) reads which net is running
 install -d -o asterisk -g www-data -m 2750 "$LIVE"
+install -d -o asterisk -g www-data -m 2750 "$LOOK"   # names the logger looked up online; the web page reads them
 
 # the web page
 install -d -o root -g root -m 755 "$WEB"

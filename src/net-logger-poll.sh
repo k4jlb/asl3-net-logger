@@ -13,7 +13,17 @@
 #
 #  It only READS from Asterisk ("rpt nodes", "rpt lstats", "echolink
 #  dbdump"). It never changes a setting, never connects or disconnects
-#  anything, and never writes outside /var/lib/net-logger/live.
+#  anything, and never writes outside /var/lib/net-logger/live and
+#  /var/lib/net-logger/lookup.
+#
+#  Name lookup (can be turned off on the net page): when a call sign
+#  shows up that has no name anywhere on this node, it asks HamDB.org
+#  (free, no login; US, Canada, Australia and a few more) ONCE for the
+#  name and town, and keeps the answer in /var/lib/net-logger/lookup/names.txt
+#  for good. The same call sign is never asked twice. At most one question
+#  at a time, at most LOOKUPS_PER_MIN a minute, each given up after a few
+#  seconds, and after a failure (no internet) it waits 10 minutes. The
+#  lookup runs beside the logger, so it never slows the logging.
 #
 #  Event lines (one per line, newest last):
 #    <epoch> START <node>     the first round of a new net
@@ -32,6 +42,15 @@ IDLE=${NL_IDLE:-5}            # seconds between looks when no net runs
 ONCE=${NL_ONCE:-0}            # tests only: do one round, then stop
 ACTIVE=$BASE/nets/active
 LIVE=$BASE/live
+LOOK=$BASE/lookup
+CACHE=$LOOK/names.txt
+SETTINGS=$BASE/nets/settings.json
+CURL=${NL_CURL:-curl}
+LOOKUP_URL=${NL_LOOKUP_URL:-https://api.hamdb.org}
+LOOKUPS_PER_MIN=${NL_LOOKUPS_PER_MIN:-6}
+LOOKUP_PAUSE=${NL_LOOKUP_PAUSE:-600}   # seconds to wait after a lookup failed (offline)
+NAMEFILES=${NL_NAMEFILES:-"/var/log/asterisk/node-history/people.txt"}
+NODELISTS=${NL_NODELISTS:-"/var/www/html/connect-lookup/names.txt /var/lib/asterisk/astdb.txt /var/log/asterisk/astdb.txt"}
 
 cur_id=""
 last_good=0
@@ -82,6 +101,139 @@ el_name() {
   return 0
 }
 
+# ---------------------------------------------------------------- name lookup
+declare -a queue=()
+declare -A queued=()
+declare -A tries=()
+lk_pid=""; lk_call=""; lk_last=0; lk_wait_until=0
+net_mtime=""
+
+lookup_on() {
+  [ -x "$(command -v "$CURL" 2>/dev/null)" ] || return 1
+  ! grep -q '"lookup":"off"' "$SETTINGS" 2>/dev/null
+}
+
+# the call sign in a label: first word, EchoLink -L/-R taken off, only if it looks like a call sign
+callsign() {
+  local w=${1%%[ /,]*}
+  w=${w^^}; w=${w%-[A-Z0-9]}; w=${w%-[A-Z0-9][A-Z0-9]}
+  [[ $w =~ ^([A-Z][A-Z0-9]{0,2}|[0-9][A-Z][A-Z0-9]?|[0-9]{2}[A-Z])[0-9][A-Z]{1,4}$ ]] && printf '%s' "$w"
+}
+
+# is a name for this call sign already on the node? (answered before, StumpyWare, or My regulars with a name)
+have_name() {
+  local c=$1 f
+  grep -q "^$c|" "$CACHE" 2>/dev/null && return 0
+  for f in $NAMEFILES; do grep -qi "^$c|[^|]" "$f" 2>/dev/null && return 0; done
+  grep -qiE "^$c[[:space:],;:|-]+[^[:space:]]" "$BASE/nets/regulars.txt" 2>/dev/null && return 0
+  return 1
+}
+
+want() {   # put a call sign in line for a lookup (once)
+  local c
+  c=$(callsign "$1") || return 0
+  [ -n "$c" ] && [ -z "${queued[$c]:-}" ] || return 0
+  queued[$c]=1
+  have_name "$c" || queue+=("$c")
+}
+
+# a station that linked: find its call sign (node list, EchoLink, or the label itself)
+want_station() {
+  local x=$1 c="" f
+  if [[ $x =~ ^3[0-9]{6}$ ]]; then
+    c=$(grep -m1 "^$x|" "$LIVE/$cur_id.names" 2>/dev/null | cut -d'|' -f2)
+  elif [[ $x =~ ^[0-9]+$ ]]; then
+    for f in $NODELISTS; do
+      c=$(grep -m1 "^$x|" "$f" 2>/dev/null | cut -d'|' -f2)
+      [ -n "$c" ] && break
+    done
+  else
+    c=$x
+  fi
+  [ -n "$c" ] && want "$c"
+  return 0
+}
+
+# RF check-ins net control typed: their call signs come from the net's file (read only when it changed)
+want_typed() {
+  local f=$BASE/nets/$cur_id.json m c
+  m=$(stat -c %Y "$f" 2>/dev/null) || return 0
+  [ "$m" = "$net_mtime" ] && return 0
+  net_mtime=$m
+  while read -r c; do want "$c"; done < <(grep -o '"call": *"[^"]*"' "$f" 2>/dev/null | sed 's/.*"\([^"]*\)"$/\1/')
+}
+
+# ask HamDB about one call sign; writes "CALL|name|place|time" (empty name = not found). Runs in the background.
+ask_one() {
+  local c=$1 j line
+  j=$("$CURL" -fsS --max-time 6 --connect-timeout 4 --max-filesize 20000 -A "asl3-net-logger" \
+        "$LOOKUP_URL/$c/json/asl3-net-logger" 2>/dev/null) || return 1
+  line=$(printf '%s' "$j" | php -r '
+    $d = json_decode(stream_get_contents(STDIN), true);
+    $h = $d["hamdb"] ?? null;
+    if (!is_array($h)) exit(1);
+    $st = strtoupper((string)($h["messages"]["status"] ?? ""));
+    $cs = $h["callsign"] ?? [];
+    $t = function ($s) { $s = trim(preg_replace("/[^\p{L}\p{N} .,\x27-]+/u", " ", (string)$s)); $s = preg_replace("/\s+/", " ", $s);
+                         return $s === "" ? "" : ucwords(strtolower($s), " -\x27"); };
+    if ($st === "NOT_FOUND" || !is_array($cs) || strtoupper((string)($cs["call"] ?? "")) === "NOT_FOUND") { echo "|"; exit(0); }
+    if ($st !== "OK") exit(1);
+    $name = trim($t($cs["fname"] ?? "") . " " . $t($cs["name"] ?? ""));
+    $town = $t($cs["addr2"] ?? ""); $state = strtoupper(trim((string)($cs["state"] ?? "")));
+    $ctry = trim((string)($cs["country"] ?? ""));
+    $place = $town;
+    if (preg_match("/^[A-Z]{2}$/", $state)) $place = trim($place . ", " . $state, ", ");
+    elseif ($ctry !== "" && stripos($ctry, "united states") === false) $place = trim($place . ", " . $t($ctry), ", ");
+    echo substr($name, 0, 60), "|", substr($place, 0, 60);
+  ' 2>/dev/null) || return 1
+  [[ $line == *"|"* ]] || return 1
+  ( flock -w 5 9 || exit 1; printf '%s|%s|%s\n' "$c" "$line" "$(date +%s)" >> "$CACHE" ) 9>> "$CACHE.lock"
+}
+
+# one step of the lookup line: collect the last answer, start the next question if allowed
+lookup_step() {
+  local t
+  if [ -n "$lk_pid" ]; then
+    kill -0 "$lk_pid" 2>/dev/null && return 0          # still asking
+    if ! wait "$lk_pid"; then
+      # no answer (no internet, or the site is down): wait a while, and try this call sign at most 3 times
+      lk_wait_until=$(( $(date +%s) + LOOKUP_PAUSE ))
+      tries[$lk_call]=$(( ${tries[$lk_call]:-0} + 1 ))
+      [ "${tries[$lk_call]}" -ge 3 ] || queue=("$lk_call" "${queue[@]}")
+    fi
+    lk_pid=""; lk_call=""
+  fi
+  [ ${#queue[@]} -gt 0 ] || return 0
+  lookup_on || return 0
+  [ -d "$LOOK" ] && [ -w "$LOOK" ] || return 0
+  t=$(date +%s)
+  [ "$t" -ge "$lk_wait_until" ] || return 0
+  [ $((t - lk_last)) -ge $(( 60 / (LOOKUPS_PER_MIN > 0 ? LOOKUPS_PER_MIN : 1) )) ] || return 0
+  lk_call=${queue[0]}; queue=("${queue[@]:1}")
+  have_name "$lk_call" && { lk_call=""; return 0; }   # answered meanwhile (StumpyWare, a regular, or the cache)
+  lk_last=$t
+  ask_one "$lk_call" & lk_pid=$!
+  if [ "$ONCE" = 1 ]; then wait "$lk_pid" || true; lk_pid=""; fi
+}
+
+# a net deleted on the web page leaves its log here (the page cannot delete in this folder):
+# remove the logs of nets that no longer exist. Only while no net runs, at most every 10 minutes.
+last_tidy=0
+tidy() {
+  local t f id
+  t=$(date +%s)
+  [ $((t - last_tidy)) -ge 600 ] || [ "$ONCE" = 1 ] || return 0
+  last_tidy=$t
+  for f in "$LIVE"/*.events; do
+    [ -f "$f" ] || continue
+    id=$(basename "$f" .events)
+    [[ $id =~ ^[0-9]{8}-[0-9]{6}$ ]] || continue
+    [ -e "$BASE/nets/$id.json" ] && continue
+    [ -n "$(find "$f" -mmin +60 2>/dev/null)" ] || continue   # never a net that is just starting
+    rm -f "$LIVE/$id.events" "$LIVE/$id.names" "$LIVE/$id.now"
+  done
+}
+
 nap() { [ "$ONCE" = 1 ] && exit 0; sleep "$1"; }
 
 while :; do
@@ -91,7 +243,9 @@ while :; do
   fi
   # the web page writes this file; accept only the exact shapes it writes
   if ! [[ $id =~ ^[0-9]{8}-[0-9]{6}$ && $node =~ ^[0-9]{3,7}$ ]]; then
-    cur_id=""; have=(); last_good=0
+    cur_id=""; have=(); last_good=0; net_mtime=""
+    lookup_step   # finish the ones still in line after End Net
+    tidy
     nap "$IDLE"; continue
   fi
   ev=$LIVE/$id.events
@@ -99,7 +253,7 @@ while :; do
 
   if [ "$id" != "$cur_id" ]; then
     # a net we have not followed yet in this run: a new net, or the same net after a restart
-    cur_id=$id; have=(); last_good=0
+    cur_id=$id; have=(); last_good=0; net_mtime=""
     if [ -f "$nowf" ]; then
       { read -r last_good; while read -r x; do [ -n "$x" ] && have[$x]=1; done; } < "$nowf"
     fi
@@ -120,6 +274,7 @@ while :; do
       if [ -z "${have[$x]:-}" ]; then
         printf '%s J %s\n' "$t" "$x" >> "$ev"
         [[ $x =~ ^3[0-9]{6}$ ]] && el_name "$x"
+        want_station "$x"
       fi
     done
     for x in "${!have[@]}"; do
@@ -130,5 +285,7 @@ while :; do
     last_good=$t
     { printf '%s\n' "$t"; for x in "${!have[@]}"; do printf '%s\n' "$x"; done; } > "$nowf.tmp" && mv -f "$nowf.tmp" "$nowf"
   fi
+  want_typed
+  lookup_step
   nap "$EVERY"
 done
