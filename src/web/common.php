@@ -330,6 +330,31 @@ function nl_regulars(array $known, array $rows, $max = 12) {
     return array_slice($r, 0, $max, true);
 }
 
+// ---------------------------------------------------------------- page settings kept between nets
+function nl_settings() {
+    $f = NL_NETS . '/settings.json';
+    $s = is_readable($f) ? json_decode((string)@file_get_contents($f), true) : null;
+    return is_array($s) ? $s : [];
+}
+function nl_save_setting($k, $v) {
+    $s = nl_settings(); $s[$k] = $v;
+    $f = NL_NETS . '/settings.json'; $tmp = $f . '.tmp' . getmypid();
+    return @file_put_contents($tmp, json_encode($s)) !== false && @rename($tmp, $f);
+}
+// how the lists are sorted: 'time' (order they came in, the default) or 'name' (by first name)
+function nl_sort_mode() { return (nl_settings()['sort'] ?? 'time') === 'name' ? 'name' : 'time'; }
+
+// By first name, A to Z: the first word of the Name. Stations with no name go last, sorted by call sign.
+function nl_sort_by_name(array $rows) {
+    usort($rows, function ($a, $b) {
+        $fa = strtolower(trim(preg_split('/\s+/', trim($a['name']))[0] ?? ''));
+        $fb = strtolower(trim(preg_split('/\s+/', trim($b['name']))[0] ?? ''));
+        if (($fa === '') !== ($fb === '')) return $fa === '' ? 1 : -1;
+        return [$fa, strtolower($a['name']), $a['call'], $a['in']] <=> [$fb, strtolower($b['name']), $b['call'], $b['in']];
+    });
+    return $rows;
+}
+
 function nl_clean($s, $max = 60) {
     $s = preg_replace('/[\x00-\x1F\x7F]+/', ' ', (string)$s);
     $s = trim($s);

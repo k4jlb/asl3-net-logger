@@ -63,6 +63,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 foreach ($keys as $k) if (preg_match('/^[0-9A-Za-z-]{1,20}$/', $k)) $net['edits'][$k] = array_merge($net['edits'][$k] ?? [], ['ci' => $on]);
                 nl_save_net($net);
                 header('Location: ./'); exit;
+            } elseif ($do === 'sort') {
+                nl_save_setting('sort', ($_POST['by'] ?? '') === 'name' ? 'name' : 'time');   // remembered for the next nets too
+                header('Location: ./'); exit;
             } elseif ($do === 'merge') {
                 $net['merge'] = !empty($_POST['on']);
                 nl_save_net($net);
@@ -100,6 +103,7 @@ function live_table(array $net) {
     global $ROWS;
     $r = nl_roster($net);
     $rows = $ROWS = $r['rows'];
+    if (nl_sort_mode() === 'name') $rows = nl_sort_by_name($rows);
     $on = 0; $ci = 0; $nw = 0; foreach ($rows as $x) { if ($x['on']) $on++; if ($x['ci']) $ci++; if (!empty($x['new'])) $nw++; }
     ob_start();
     echo '<p class="count"><b>' . $ci . '</b> checked in, <b>' . $on . '</b> linked now, <b>' . count($rows) . '</b> stations in all' . ($nw ? ', <b class="newc">' . $nw . ' new</b>' : '') . '. Updated ' . h(date('g:i:s A')) . '.</p>';
@@ -175,6 +179,9 @@ if (!$in) {
     $merge = !isset($net['merge']) || $net['merge'];
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="merge"><input type="hidden" name="on" value="' . ($merge ? '' : '1') . '">';
     echo 'One line per call sign: <b>' . ($merge ? 'On' : 'Off') . '</b> <button class="small">' . ($merge ? 'Show every node' : 'Turn on') . '</button></form>';
+    $byName = nl_sort_mode() === 'name';
+    echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="sort"><input type="hidden" name="by" value="' . ($byName ? 'time' : 'name') . '">';
+    echo 'Sort: <b>' . ($byName ? 'by first name (A to Z)' : 'order they came in') . '</b> <button class="small">' . ($byName ? 'Sort by time in' : 'Sort by first name') . '</button></form>';
     echo '<section id="live">' . $live . '</section>';
     // fill-in list for the call sign boxes: everyone seen in earlier nets
     echo '<datalist id="calls">';

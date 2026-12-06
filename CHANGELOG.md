@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 (2026-12-06)
+
+- **Sort by first name**: a switch on the net page, under "One line per call sign":
+  *Sort: order they came in* or *by first name (A to Z)*. Stations sign in by first name, so
+  net control can look near the top for Arnold and the middle for Jerry. The first word of
+  the Name is used; stations with no name go at the bottom, by call sign. In, Out and Min
+  stay the same. The choice is remembered for the next nets, and the roster page uses it
+  too (with its own link to switch).
+
 ## 0.3.0 (2026-12-06)
 
 - **Newcomers** show in light blue with a blue **New** tag, on the net page and on the printed

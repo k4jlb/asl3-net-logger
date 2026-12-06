@@ -21,7 +21,8 @@ $all = !empty($_GET['all']);   // every node on its own line, instead of one lin
 $MINS = [0, 2, 5, 10, 15, 30];
 $min = isset($_GET['min']) && in_array((int)$_GET['min'], $MINS, true) ? (int)$_GET['min'] : 5;
 $r = nl_roster($net, $all ? false : null);
-$rows = $r['rows'];
+$sort = in_array($_GET['sort'] ?? '', ['name', 'time'], true) ? $_GET['sort'] : nl_sort_mode();
+$rows = $sort === 'name' ? nl_sort_by_name($r['rows']) : $r['rows'];
 $end = $net['end'] ?? 0;
 $ci = array_values(array_filter($rows, function ($x) { return $x['ci']; }));
 $linked = array_values(array_filter($rows, function ($x) { return !$x['ci']; }));
@@ -48,7 +49,8 @@ if (!empty($_GET['csv'])) {
 }
 
 $self = function (array $set) use ($net, $all, $min) {
-    $q = ['id' => $net['id'], 'min' => $min] + ($all ? ['all' => 1] : []);
+    global $sort;
+    $q = ['id' => $net['id'], 'min' => $min, 'sort' => $sort] + ($all ? ['all' => 1] : []);
     foreach ($set as $k => $v) { if ($v === null) unset($q[$k]); else $q[$k] = $v; }
     return 'roster.php?' . http_build_query($q);
 };
@@ -75,6 +77,7 @@ echo '<main class="roster">';
 echo '<div class="noprint box"><p><a href="./">&larr; Net Logger</a> &nbsp; <button onclick="window.print()">Print</button> &nbsp; <a href="' . h($self(['csv' => 1])) . '">Save as spreadsheet (CSV)</a></p>';
 echo '<p>Leave off stations that only linked for less than: ';
 foreach ($MINS as $m) echo $m === $min ? ' <b>' . ($m ?: 'show all') . ($m ? ' min' : '') . '</b>' : ' <a href="' . h($self(['min' => $m])) . '">' . ($m ?: 'show all') . ($m ? ' min' : '') . '</a>';
+echo '<br>Sort: <b>' . ($sort === 'name' ? 'by first name' : 'order they came in') . '</b> <a href="' . h($self(['sort' => $sort === 'name' ? 'time' : 'name'])) . '">' . ($sort === 'name' ? 'Sort by time in' : 'Sort by first name') . '</a>';
 echo '<br><a href="' . h($self(['all' => $all ? null : 1])) . '">' . ($all ? 'One line per call sign' : 'Show every node on its own line') . '</a></p></div>';
 
 echo '<h1>' . h($net['name']) . '</h1>';

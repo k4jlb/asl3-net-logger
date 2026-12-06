@@ -27,6 +27,8 @@ a VPS, and logs AllStar, EchoLink and RF repeater check-ins on one roster.
   their name and place are filled in.
 - **One line per call sign:** a station on two nodes (or on a node and on RF) shows once.
   Switch it off on the net page, or on the roster with *Show every node on its own line*.
+- **Sort by first name** (A to Z) or by the order they came in, with one tap. Stations
+  with no name go at the bottom. The choice is remembered.
 - Fix a name, add a note ("mobile", "traffic"), or leave a line off the roster with the
   **Edit** button on any line.
 - Press **End Net**, and the roster opens, ready to **print** or **save as a spreadsheet** (CSV).
@@ -86,10 +88,10 @@ What it does, in order:
 5. The installer asks once more, then asks for **your call sign** (shown as net control;
    press Enter to skip) and a **password for the page** (typed twice, not shown).
 
-Fingerprint (sha256) of `install-net-logger.sh` 0.3.0:
+Fingerprint (sha256) of `install-net-logger.sh` 0.4.0:
 
 ```
-25be8d1acdfea7acbf99ffedc4b321d7c185b7c8994279310859bace1272cbf9
+cffa2685826232fa16ee8294bd0cea8c1d29323eb9ef9e332dda07bd748d9daf
 ```
 
 When it is done it prints the address of the page, for example
