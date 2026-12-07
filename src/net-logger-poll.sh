@@ -44,7 +44,7 @@ ACTIVE=$BASE/nets/active
 LIVE=$BASE/live
 LOOK=$BASE/lookup
 CACHE=$LOOK/names.txt
-SETTINGS=$BASE/nets/settings.json
+CONF=${NL_CONF:-/etc/net-logger.conf}   # LOOKUP="off" in it turns the online name lookup off (it is always on otherwise)
 CURL=${NL_CURL:-curl}
 LOOKUP_URL=${NL_LOOKUP_URL:-https://api.hamdb.org}
 LOOKUPS_PER_MIN=${NL_LOOKUPS_PER_MIN:-6}
@@ -110,7 +110,7 @@ net_mtime=""
 
 lookup_on() {
   [ -x "$(command -v "$CURL" 2>/dev/null)" ] || return 1
-  ! grep -q '"lookup":"off"' "$SETTINGS" 2>/dev/null
+  ! grep -qiE '^[[:space:]]*LOOKUP[[:space:]]*=[[:space:]]*"?off"?[[:space:]]*$' "$CONF" 2>/dev/null
 }
 
 # the call sign in a label: first word, EchoLink -L/-R taken off, only if it looks like a call sign

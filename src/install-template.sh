@@ -278,8 +278,11 @@ emit_css    > "$WEB/style.css"
 chmod 644 "$WEB"/*
 note "web page installed in $WEB"
 
-# settings
-{ echo "# $MARK"; echo "# ASL3 Net Logger settings. Run the installer again to change the nodes."; echo "NODES=\"${NODES[*]}\""; echo "NETCONTROL=\"$NC\""; } > "$CONF.tmp"
+# settings (a LOOKUP="off" line someone added by hand is kept)
+LK=""
+[ -f "$CONF" ] && grep -qiE '^[[:space:]]*LOOKUP[[:space:]]*=[[:space:]]*"?off"?[[:space:]]*$' "$CONF" && LK=off
+{ echo "# $MARK"; echo "# ASL3 Net Logger settings. Run the installer again to change the nodes."; echo "NODES=\"${NODES[*]}\""; echo "NETCONTROL=\"$NC\""
+  if [ "$LK" = off ]; then echo 'LOOKUP="off"   # online name lookup turned off'; fi; } > "$CONF.tmp"
 chmod 644 "$CONF.tmp"; mv -f "$CONF.tmp" "$CONF"
 
 # the background logger
