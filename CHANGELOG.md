@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.1 (2026-12-07)
+
+- **Search call sign.** A box just above the list on the net page. Type part of a call sign
+  (any case, like `4JL`) and only the matching stations show, at once, with no page load and
+  nothing sent to the node. Tap **Check in** on that line. The search is kept through the
+  10-second refresh (and the Sort and switch buttons); tapping **Check in** or **Clear** empties
+  it so the whole list comes back. Press Enter to jump to the first match. Works on a phone.
+- **Name lookup is always on.** The *Look up missing names online* switch is gone from the net
+  page. If it was switched off on 0.6.0, it is on again. To turn it off for good, add
+  `LOOKUP="off"` to `/etc/net-logger.conf` (an update keeps that line).
+
 ## 0.6.0 (2026-12-06)
 
 - **Names looked up for you.** When a station links during a net (or you type an RF check-in)

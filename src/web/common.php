@@ -183,7 +183,6 @@ function nl_looked_up() {
     }
     return $o;
 }
-function nl_lookup_on() { return (nl_settings()['lookup'] ?? 'on') !== 'off'; }
 
 // [name, place from StumpyWare, place looked up online] for a call sign from what this node knows, best first:
 // My regulars (typed by net control) > StumpyWare's lookups > the online lookup. Hand edits on a line win over all of it.

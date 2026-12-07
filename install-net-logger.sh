@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.6.0"
+VERSION="0.6.1"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -144,7 +144,7 @@ ACTIVE=$BASE/nets/active
 LIVE=$BASE/live
 LOOK=$BASE/lookup
 CACHE=$LOOK/names.txt
-SETTINGS=$BASE/nets/settings.json
+CONF=${NL_CONF:-/etc/net-logger.conf}   # LOOKUP="off" in it turns the online name lookup off (it is always on otherwise)
 CURL=${NL_CURL:-curl}
 LOOKUP_URL=${NL_LOOKUP_URL:-https://api.hamdb.org}
 LOOKUPS_PER_MIN=${NL_LOOKUPS_PER_MIN:-6}
@@ -210,7 +210,7 @@ net_mtime=""
 
 lookup_on() {
   [ -x "$(command -v "$CURL" 2>/dev/null)" ] || return 1
-  ! grep -q '"lookup":"off"' "$SETTINGS" 2>/dev/null
+  ! grep -qiE '^[[:space:]]*LOOKUP[[:space:]]*=[[:space:]]*"?off"?[[:space:]]*$' "$CONF" 2>/dev/null
 }
 
 # the call sign in a label: first word, EchoLink -L/-R taken off, only if it looks like a call sign
@@ -421,7 +421,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.6.0';
+const NL_VERSION = '0.6.1';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -598,7 +598,6 @@ function nl_looked_up() {
     }
     return $o;
 }
-function nl_lookup_on() { return (nl_settings()['lookup'] ?? 'on') !== 'off'; }
 
 // [name, place from StumpyWare, place looked up online] for a call sign from what this node knows, best first:
 // My regulars (typed by net control) > StumpyWare's lookups > the online lookup. Hand edits on a line win over all of it.
@@ -903,9 +902,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!preg_match(NL_ID_RE, $id) || ($act && $act[0] === $id)) $msg = 'That net cannot be deleted while it is running.';
             elseif (!is_file(nl_net_file($id)) || !@unlink(nl_net_file($id))) $msg = 'Could not delete that net.';
             else { header('Location: ./'); exit; }
-        } elseif ($do === 'lookup') {
-            nl_save_setting('lookup', !empty($_POST['on']) ? 'on' : 'off');   // read by the background logger too
-            header('Location: ./'); exit;
         } elseif ($act && ($net = nl_load_net($act[0]))) {
             if ($do === 'end') {
                 $net['end'] = time();
@@ -995,7 +991,7 @@ function live_table(array $net) {
         else $cib = '<form method="post">' . $tok . '<input type="hidden" name="on" value="1"><button class="ci">Check in</button></form>';
         if (!empty($x['new'])) $call .= ' <span class="newtag">New</span>';
         if (!empty($x['justin'])) $call .= ' <span class="justtag">Just in</span>';
-        echo '<tr class="' . $cls . ($x['ci'] ? ' isci' : '') . (!empty($x['new']) ? ' isnew' : '') . (!empty($x['justin']) ? ' justin' : '') . '" data-k="' . h(implode(',', $x['keys'])) . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
+        echo '<tr class="' . $cls . ($x['ci'] ? ' isci' : '') . (!empty($x['new']) ? ' isnew' : '') . (!empty($x['justin']) ? ' justin' : '') . '" data-k="' . h(implode(',', $x['keys'])) . '" data-c="' . h(strtoupper($x['call'])) . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
         echo '<td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
         echo '<td>' . ($x['hand'] ? '<span class="via">' . h($x['via']) . '</span>' : h($x['via'])) . '</td>';
         echo '<td>' . h(nl_time($x['in'])) . '</td><td>' . ($x['on'] ? '<b>on now</b>' : ($x['hand'] ? '' : h(nl_time($x['out'])))) . '</td>';
@@ -1055,13 +1051,13 @@ if (!$in) {
     $merge = !isset($net['merge']) || $net['merge'];
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="merge"><input type="hidden" name="on" value="' . ($merge ? '' : '1') . '">';
     echo 'One line per call sign: <b>' . ($merge ? 'On' : 'Off') . '</b> <button class="small">' . ($merge ? 'Show every node' : 'Turn on') . '</button></form>';
-    $lk = nl_lookup_on();
-    echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="lookup"><input type="hidden" name="on" value="' . ($lk ? '' : '1') . '">';
-    echo 'Look up missing names online: <b>' . ($lk ? 'On' : 'Off') . '</b> <button class="small">' . ($lk ? 'Turn off' : 'Turn on') . '</button></form>';
     echo '<p class="switch">Sound when someone links in: <b id="sndstate">On</b> <button type="button" class="small" id="sndbtn">Turn off</button></p>';
     $byName = nl_sort_mode() === 'name';
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="sort"><input type="hidden" name="by" value="' . ($byName ? 'time' : 'name') . '">';
     echo 'Sort: <b>' . ($byName ? 'by first name (A to Z)' : 'order they came in') . '</b> <button class="small">' . ($byName ? 'Sort by time in' : 'Sort by first name') . '</button></form>';
+    // find a call sign in a long list: filters right here in the browser (no page load), kept through the 10-second refresh
+    echo '<div class="box findbox"><label for="sq">Search call sign</label><span class="row"><input type="search" id="sq" maxlength="15" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Type part of a call sign, like 4JL" enterkeyhint="search">';
+    echo '<button type="button" class="small" id="sqx">Clear</button></span><p class="dim" id="sqn">Shows only the stations that match. Clear the box to see everyone.</p></div>';
     echo '<section id="live">' . $live . '</section>';
     // fill-in list for the call sign boxes: everyone seen in earlier nets
     echo '<datalist id="calls">';
@@ -1163,6 +1159,28 @@ if ($net) { ?>
     if (fresh && snd) beep();
     seen = now;   // someone who leaves and links in again later beeps again
   }
+  // Search call sign: hides rows that do not match. The text is kept on this phone/computer for this tab,
+  // so the 10-second refresh and the Sort/switch buttons do not wipe it. Tapping Check in clears it for the next station.
+  var sq = document.getElementById('sq'), sqn = document.getElementById('sqn'), sqHelp = sqn.textContent;
+  try { sq.value = sessionStorage.getItem('nlFind') || ''; } catch (e) {}
+  function find() {
+    var q = sq.value.toUpperCase().replace(/[^A-Z0-9\/]/g, ''), n = 0, all = 0, hit = null;
+    document.querySelectorAll('#live tr[data-c]').forEach(function (tr) {
+      all++;
+      var show = !q || tr.getAttribute('data-c').replace(/[^A-Z0-9\/]/g, '').indexOf(q) >= 0;
+      tr.hidden = !show; tr.classList.toggle('found', !!q && show);
+      if (show) { n++; if (!hit) hit = tr; }
+    });
+    sqn.textContent = q ? (n ? n + ' of ' + all + ' stations match "' + q + '". Clear the box to see everyone.' : 'No station matches "' + q + '". Clear the box to see everyone.') : sqHelp;
+    sqn.className = q && !n ? 'warn' : 'dim';
+    return hit;
+  }
+  function saveFind() { try { if (sq.value) sessionStorage.setItem('nlFind', sq.value); else sessionStorage.removeItem('nlFind'); } catch (e) {} }
+  sq.addEventListener('input', function () { saveFind(); find(); });
+  sq.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); var h = find(); if (h) h.scrollIntoView({ block: 'center' }); } });
+  document.getElementById('sqx').addEventListener('click', function () { sq.value = ''; saveFind(); find(); sq.focus(); });
+  document.getElementById('live').addEventListener('submit', function () { sq.value = ''; saveFind(); });
+  find();
   showSnd(); justIn();
   setInterval(function () {
     if (ed.open) return;   // only the list is replaced, so typing in the boxes is never lost
@@ -1173,7 +1191,7 @@ if ($net) { ?>
         var d; try { d = JSON.parse(t); } catch (e) { location.reload(); return; }   // the net ended or the login ran out
         document.getElementById('live').innerHTML = d.table;
         document.getElementById('regin').innerHTML = d.regs;
-        justIn();
+        find(); justIn();
       })
       .catch(function () {});
   }, 10000);
@@ -1408,6 +1426,12 @@ dialog h3 { margin: 0; }
   .newtag { -webkit-print-color-adjust: exact; print-color-adjust: exact; border: 1px solid #1565c0; }
 }
 button.del { background: #b3261e; }
+.findbox { border-left: 6px solid #1f3a5f; padding: .6em 1em; position: sticky; top: 0; z-index: 2; }
+.findbox .row { display: flex; gap: .5em; align-items: center; }
+.findbox input { font-size: 1.2em; text-transform: uppercase; }
+.findbox p { margin: .3em 0 0; font-size: .85em; }
+.list tr.found td { background: #e8f5e9; }
+@media print { .findbox { display: none; } .list tr[hidden] { display: table-row; } }
 .delrow { border-top: 1px solid #ddd; margin-top: .6em; padding-top: .6em; }
 ul.past form.inl button.del { margin-left: .4em; padding: .3em .8em; font-size: .8em; }
 NL_EOF_CSS
@@ -1565,8 +1589,11 @@ emit_css    > "$WEB/style.css"
 chmod 644 "$WEB"/*
 note "web page installed in $WEB"
 
-# settings
-{ echo "# $MARK"; echo "# ASL3 Net Logger settings. Run the installer again to change the nodes."; echo "NODES=\"${NODES[*]}\""; echo "NETCONTROL=\"$NC\""; } > "$CONF.tmp"
+# settings (a LOOKUP="off" line someone added by hand is kept)
+LK=""
+[ -f "$CONF" ] && grep -qiE '^[[:space:]]*LOOKUP[[:space:]]*=[[:space:]]*"?off"?[[:space:]]*$' "$CONF" && LK=off
+{ echo "# $MARK"; echo "# ASL3 Net Logger settings. Run the installer again to change the nodes."; echo "NODES=\"${NODES[*]}\""; echo "NETCONTROL=\"$NC\""
+  if [ "$LK" = off ]; then echo 'LOOKUP="off"   # online name lookup turned off'; fi; } > "$CONF.tmp"
 chmod 644 "$CONF.tmp"; mv -f "$CONF.tmp" "$CONF"
 
 # the background logger

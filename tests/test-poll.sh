@@ -101,11 +101,14 @@ printf 'W1REG Bob\n' > "$T/base/nets/regulars.txt"
 printf '{"id":"%s","walkins":[{"call":"W1REG"}]}' "$ID2" > "$T/base/nets/$ID2.json"; touch -d '+5 sec' "$T/base/nets/$ID2.json"; round
 [ "$(calls W1REG)" = 0 ] && ok "My regulars name not looked up" || bad "My regulars name not looked up"
 
-# 15. switched off on the net page: no lookups
-echo '{"sort":"time","lookup":"off"}' > "$T/base/nets/settings.json"
+# 15. turned off in the settings file (LOOKUP="off"): no lookups; the old page switch is ignored now
+echo 'LOOKUP="off"' > "$T/net-logger.conf"; export NL_CONF=$T/net-logger.conf
 printf '{"id":"%s","walkins":[{"call":"K1OFF"}]}' "$ID2" > "$T/base/nets/$ID2.json"; touch -d '+10 sec' "$T/base/nets/$ID2.json"; round
-[ "$(calls K1OFF)" = 0 ] && ok "lookup switched off" || bad "lookup switched off"
-rm -f "$T/base/nets/settings.json"
+[ "$(calls K1OFF)" = 0 ] && ok "lookup turned off in the settings file" || bad "lookup turned off in the settings file"
+echo '{"sort":"time","lookup":"off"}' > "$T/base/nets/settings.json"; echo 'NODES="684973"' > "$NL_CONF"
+printf '{"id":"%s","walkins":[{"call":"K1ON"}]}' "$ID2" > "$T/base/nets/$ID2.json"; touch -d '+15 sec' "$T/base/nets/$ID2.json"; round
+[ "$(calls K1ON)" -ge 1 ] && ok "old page switch ignored: lookup stays on" || bad "old page switch ignored: lookup stays on"
+rm -f "$T/base/nets/settings.json"; unset NL_CONF
 
 # 16. a net deleted on the web page: its old log is tidied up while idle; a kept net's log stays
 rm -f "$T/base/nets/active" "$T/base/nets/$ID2.json"

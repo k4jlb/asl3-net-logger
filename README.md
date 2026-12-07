@@ -37,7 +37,11 @@ a VPS, and logs AllStar, EchoLink and RF repeater check-ins on one roster.
   with no name go at the bottom. The choice is remembered.
 - **Names looked up for you:** when a station links (or you type an RF check-in) and no name
   for that call sign is on your node, the logger looks it up online **once**, in the
-  background, and keeps it. See *Where the names come from*. You can turn this off.
+  background, and keeps it. See *Where the names come from*. It is always on (no switch on the page).
+- **Search call sign** (new in 0.6.1): a box just above the list. Type part of a call sign
+  (`4JL`, `kd4`, any case) and the list shows only the stations that match, right away, with
+  no page load. Then tap **Check in** on that line. The search stays put through the
+  10-second refresh; tapping Check in, or **Clear**, empties it and the whole list is back.
 - Fix a name or add a note ("mobile", "traffic") with the **Edit** button on any line. Typed a
   call sign wrong? **Edit**, then the red **Delete this check-in** button (it asks first).
 - **Delete a past net** (a practice net, say) with the red **Delete** button beside it in
@@ -89,8 +93,13 @@ StumpyWare, then the online lookup.
   6 seconds. With no internet it waits 10 minutes and tries again (3 tries per call sign).
 - It runs beside the logger, never when the page loads, so the page and the logging are never slowed.
 - The name shows up on the list about 10 to 20 seconds after the station links.
-- Turn it off or on with the **Look up missing names online** switch on the net page. The names
+- It is always on. There is no switch on the net page. If you ever really need it off,
+  add this line to the settings file `/etc/net-logger.conf` (an update keeps it). The names
   already looked up stay.
+
+```
+LOOKUP="off"
+```
 - Nothing about you or your node is sent, only the call sign being looked up.
 
 StumpyWare is **not** needed. Without it you still get call signs, locations and (with the
@@ -120,10 +129,10 @@ What it does, in order:
 5. The installer asks once more, then asks for **your call sign** (shown as net control;
    press Enter to skip) and a **password for the page** (typed twice, not shown).
 
-Fingerprint (sha256) of `install-net-logger.sh` 0.6.0:
+Fingerprint (sha256) of `install-net-logger.sh` 0.6.1:
 
 ```
-ebf8371d6b758723c91c71f6d09e5ea1e9bf24fdc1d8070e71ee261d86d3dfda
+1f0763b36a31a077488f4720ea34abf382ea9767280ec22cc2944a21a8e88622
 ```
 
 When it is done it prints the address of the page, for example
@@ -168,7 +177,8 @@ The Start Net screen then lets you pick the node.
 1. Open the page and log in.
 2. Type the net name and press **Start Net**. Anyone already linked counts as checked in.
 3. As stations link, they show up within a few seconds. Green bar = linked now.
-4. When a linked station checks in on the air, tap **Check in** on its line.
+4. When a linked station checks in on the air, tap **Check in** on its line. Long list? Type
+   part of the call sign in **Search call sign** (just above the list), then tap **Check in**.
 5. RF check-ins: type the call sign in the **RF check-in** box and press **Add**, or tap their
    button under *Regulars*.
 6. Press **End Net**. The roster opens. Press **Print**, or **Save as spreadsheet**.

@@ -78,5 +78,11 @@ dialog h3 { margin: 0; }
   .newtag { -webkit-print-color-adjust: exact; print-color-adjust: exact; border: 1px solid #1565c0; }
 }
 button.del { background: #b3261e; }
+.findbox { border-left: 6px solid #1f3a5f; padding: .6em 1em; position: sticky; top: 0; z-index: 2; }
+.findbox .row { display: flex; gap: .5em; align-items: center; }
+.findbox input { font-size: 1.2em; text-transform: uppercase; }
+.findbox p { margin: .3em 0 0; font-size: .85em; }
+.list tr.found td { background: #e8f5e9; }
+@media print { .findbox { display: none; } .list tr[hidden] { display: table-row; } }
 .delrow { border-top: 1px solid #ddd; margin-top: .6em; padding-top: .6em; }
 ul.past form.inl button.del { margin-left: .4em; padding: .3em .8em; font-size: .8em; }

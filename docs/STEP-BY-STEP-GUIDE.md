@@ -40,7 +40,8 @@ Type **y**, your call sign, and a password (twice).
 1. Open the address it printed, with `/net-logger/` on the end, and log in.
 2. Start a net called "Test".
 3. From another of your nodes, connect to the test node. Wait about 10 seconds: it shows up.
-4. Tap **Check in** on that node's line. It turns to a green tick.
+4. Tap **Check in** on that node's line. It turns to a green tick. (On a long list, type part
+   of the call sign in **Search call sign** first; only matching lines stay.)
 5. Type a call sign in the RF check-in box and press Add.
 6. Disconnect the other node. Its line turns grey with a time out.
 7. Press End Net. The roster shows *Checked in* and *Also linked*. Press Print.
