@@ -125,6 +125,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 foreach ($keys as $k) if (preg_match('/^[0-9A-Za-z-]{1,20}$/', $k)) $net['edits'][$k] = array_merge($net['edits'][$k] ?? [], ['ci' => $on]);
                 nl_save_net($net);
                 header('Location: ./'); exit;
+            } elseif ($do === 'trivia') {
+                // a trivia point for a correct answer (d=1), or one taken back (d=-1). The page sends it in the
+                // background (ajax=1) so there is no reload; without JavaScript it is a normal form.
+                $sc = nl_trivia_add($net, (string)($_POST['call'] ?? ''), (int)($_POST['d'] ?? 1) < 0 ? -1 : 1);
+                if ($sc !== null) nl_save_net($net);
+                if (!empty($_POST['ajax'])) { header('Content-Type: application/json'); echo json_encode(['ok' => $sc !== null, 'score' => (int)$sc]); exit; }
+                header('Location: ./'); exit;
+            } elseif ($do === 'trivia_set') {
+                nl_save_setting('trivia', !empty($_POST['on']) ? 'on' : 'off');   // only hides or shows the column; scores are kept
+                header('Location: ./'); exit;
             } elseif ($do === 'sort') {
                 nl_save_setting('sort', ($_POST['by'] ?? '') === 'name' ? 'name' : 'time');   // remembered for the next nets too
                 header('Location: ./'); exit;
@@ -157,6 +167,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                                  : array_merge($net['edits'][$k] ?? [], $vals, ['hide' => false]);
                     }
                 }
+                if (!$del && $vals['call'] !== '') nl_trivia_move($net, (string)($_POST['oldcall'] ?? ''), $vals['call']);   // points follow the fixed call sign
                 rsort($drop);
                 foreach ($drop as $i) array_splice($net['walkins'], $i, 1);
                 nl_save_net($net);
@@ -175,13 +186,14 @@ function live_table(array $net) {
     global $ROWS;
     $r = nl_roster($net);
     $rows = $ROWS = $r['rows'];
+    $tv = nl_trivia_on();
     if (nl_sort_mode() === 'name') $rows = nl_sort_by_name($rows);
     $on = 0; $ci = 0; $nw = 0; foreach ($rows as $x) { if ($x['on']) $on++; if ($x['ci']) $ci++; if (!empty($x['new'])) $nw++; }
     ob_start();
     echo '<p class="count"><b>' . $ci . '</b> checked in, <b>' . $on . '</b> linked now, <b>' . count($rows) . '</b> stations in all' . ($nw ? ', <b class="newc">' . $nw . ' new</b>' : '') . '. Updated ' . h(date('g:i:s A')) . '.</p>';
     echo '<p class="dim">Tap <b>Check in</b> when a linked station checks in on the air. Lines put on the list ahead of time are not checked in until you tap their <b>Check in</b>. Tap an RF check-in\'s <b>&#10003; RF</b> to check them out (tap <b>Out</b> to check back in).</p>';
     if (!$rows) { echo '<p class="dim">No one yet. Stations show up here a few seconds after they link to node ' . h($net['node']) . '.</p>'; return ob_get_clean(); }
-    echo '<table class="list live"><thead><tr><th>#</th><th></th><th>Call</th><th>Name</th><th>Location</th><th>Node</th><th>In</th><th>Out</th><th>Min</th><th></th></tr></thead><tbody>';
+    echo '<table class="list live"><thead><tr><th>#</th><th></th><th>Call</th><th>Name</th><th>Location</th><th>Node</th><th>In</th><th>Out</th><th>Min</th><th></th>' . ($tv ? '<th class="tvh">Trivia</th>' : '') . '</tr></thead><tbody>';
     $i = 0;
     foreach ($rows as $x) {
         $i++;
@@ -205,7 +217,19 @@ function live_table(array $net) {
         echo '<td>' . ($x['hand'] ? '<span class="via">' . h($x['via']) . '</span>' : h($x['via'])) . '</td>';
         echo '<td>' . (!empty($x['waiting']) ? '' : h(nl_time($x['in']))) . '</td><td>' . ($x['on'] ? '<b>on now</b>' : (!empty($x['waiting']) ? '<span class="dim">not in yet</span>' : h(nl_time($x['out'])))) . '</td>';
         echo '<td>' . h($x['mins'] === null ? '' : $x['mins']) . '</td>';
-        echo '<td><button type="button" class="small" data-edit="' . h(json_encode(['key' => implode(',', $x['keys']), 'call' => $x['call'], 'name' => $x['name'], 'loc' => $x['loc'], 'note' => $x['note']])) . '">Edit</button></td></tr>';
+        echo '<td><button type="button" class="small" data-edit="' . h(json_encode(['key' => implode(',', $x['keys']), 'call' => $x['call'], 'name' => $x['name'], 'loc' => $x['loc'], 'note' => $x['note']])) . '">Edit</button></td>';
+        if ($tv) {
+            // trivia: the big green button shows the correct answers so far; each tap adds one. The small minus takes one back.
+            $tc = nl_callsign($x['call']);
+            if ($tc === '' || !empty($x['waiting'])) echo '<td class="tvc"></td>';
+            else {
+                $sc = nl_trivia_score($net, $tc);
+                echo '<td class="tvc"><form method="post" class="tvf">' . '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="trivia"><input type="hidden" name="call" value="' . h($tc) . '">'
+                   . '<button class="tv' . ($sc ? ' has' : '') . '" name="d" value="1" title="Correct answer: tap to add 1 for ' . h($tc) . '">&#10003; <b>' . $sc . '</b></button>'
+                   . '<button class="tvm" name="d" value="-1" title="Take 1 back (tapped by mistake)" aria-label="Take one trivia point back from ' . h($tc) . '"' . ($sc ? '' : ' disabled') . '>&minus;</button></form></td>';
+            }
+        }
+        echo '</tr>';
     }
     echo '</tbody></table>';
     if ($r['gaps']) {
@@ -224,7 +248,7 @@ function regulars_html(array $rows) {
 if ($in && $net && ($_GET['part'] ?? '') === 'table') {
     header('Content-Type: application/json');
     $t = live_table($net);
-    echo json_encode(['table' => $t, 'regs' => regulars_html($ROWS)]);
+    echo json_encode(['table' => $t, 'regs' => regulars_html($ROWS), 'trivia' => nl_trivia_on() ? nl_trivia_box($net, $ROWS) : '']);
     exit;
 }
 
@@ -251,11 +275,16 @@ if (!$in) {
     echo '<label>RF check-in (through the repeater) <span class="row"><input name="call" maxlength="15" autocapitalize="characters" autocomplete="off" placeholder="Call sign" list="calls" required' . (!empty($_GET['rf']) ? ' autofocus' : '') . '>';
     echo '<button>Add</button></span></label><p class="dim">Type the call sign and press Add: they are checked in now (the time is filled in). Last time\'s call signs are already on the list below: just tap their <b>Check in</b>. Calls from earlier nets pop up as you type.</p></form>';
     $live = live_table($net);
+    // who is winning the trivia, right under the net's name (refreshed with the list)
+    echo '<section class="box trivia" id="trivbox">' . (nl_trivia_on() ? nl_trivia_box($net, $ROWS) : '') . '</section>';
     echo '<form method="post" class="box regbox" id="regs">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF"><div id="regin">' . regulars_html($ROWS) . '</div></form>';
     $merge = !isset($net['merge']) || $net['merge'];
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="merge"><input type="hidden" name="on" value="' . ($merge ? '' : '1') . '">';
     echo 'One line per call sign: <b>' . ($merge ? 'On' : 'Off') . '</b> <button class="small">' . ($merge ? 'Show every node' : 'Turn on') . '</button></form>';
     echo '<p class="switch">Sound when someone links in: <b id="sndstate">On</b> <button type="button" class="small" id="sndbtn">Turn off</button></p>';
+    $tvOn = nl_trivia_on();
+    echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="trivia_set"><input type="hidden" name="on" value="' . ($tvOn ? '' : '1') . '">';
+    echo 'Trivia scores: <b>' . ($tvOn ? 'On' : 'Off') . '</b> <button class="small">' . ($tvOn ? 'Turn off' : 'Turn on') . '</button>' . ($tvOn ? '' : ' <span class="dim">(scores already given are kept)</span>') . '</form>';
     $byName = nl_sort_mode() === 'name';
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="sort"><input type="hidden" name="by" value="' . ($byName ? 'time' : 'name') . '">';
     echo 'Sort: <b>' . ($byName ? 'by first name (A to Z)' : 'order they came in') . '</b> <button class="small">' . ($byName ? 'Sort by time in' : 'Sort by first name') . '</button></form>';
@@ -272,7 +301,7 @@ if (!$in) {
     echo '<label>Location <input name="loc" maxlength="60"></label><label>Note <input name="note" maxlength="60" placeholder="mobile, traffic, short time"></label>';
     echo '<label>How they checked in <select name="via"><option value="RF">RF (repeater)</option><option value="hand">Other (phone, late, by email)</option></select></label>';
     echo '<button>Add</button></form></details>';
-    echo '<dialog id="ed"><form method="post" class="grid">' . $tok . '<input type="hidden" name="do" value="edit"><input type="hidden" name="key">';
+    echo '<dialog id="ed"><form method="post" class="grid">' . $tok . '<input type="hidden" name="do" value="edit"><input type="hidden" name="key"><input type="hidden" name="oldcall">';
     echo '<h3>Fix this check-in</h3><label>Call sign <input name="call" maxlength="15"></label><label>Name <input name="name" maxlength="60"></label>';
     echo '<label>Location <input name="loc" maxlength="60"></label><label>Note <input name="note" maxlength="60"></label>';
     echo '<div><button>Save</button> <button type="button" class="link" onclick="this.closest(\'dialog\').close()">Cancel</button></div>';
@@ -335,6 +364,7 @@ if ($net) { ?>
     var b = e.target.closest('[data-edit]'); if (!b) return;
     var d = JSON.parse(b.getAttribute('data-edit')), f = ed.querySelector('form');
     ['key', 'call', 'name', 'loc', 'note'].forEach(function (k) { f.elements[k].value = d[k] || ''; });
+    f.elements.oldcall.value = d.call || '';
     ed.showModal();
   });
   // Delete asks first, and names the call sign
@@ -400,17 +430,43 @@ if ($net) { ?>
     });
   }
   function refresh() {
-    if (ed.open) return;   // only the list is replaced, so typing in the boxes is never lost
+    if (ed.open || tvBusy) return;   // only the list is replaced, so typing in the boxes is never lost
+    var g = tvGen;   // a trivia tap while this was on its way: drop this answer, a fresh one follows the tap
     fetch('./?part=table', { credentials: 'same-origin', cache: 'no-store' })
       .then(function (r) { return r.ok ? r.text() : null; })
       .then(function (t) {
-        if (t === null) return;
+        if (t === null || g !== tvGen || tvBusy) return;
         var d; try { d = JSON.parse(t); } catch (e) { location.reload(); return; }   // the net ended or the login ran out
         document.getElementById('live').innerHTML = d.table;
         document.getElementById('regin').innerHTML = d.regs;
+        document.getElementById('trivbox').innerHTML = d.trivia || '';
         find(); justIn(); lookups();
       })
       .catch(function () {});
+  }
+  // trivia taps: the number on the button changes at once, the point is saved in the background (no page
+  // reload), then the list and the leaders are refreshed from what the node saved, so nothing is ever lost.
+  var tvBusy = 0, tvGen = 0;
+  document.getElementById('live').addEventListener('submit', function (e) {
+    var f = e.target; if (!f.classList || !f.classList.contains('tvf') || !window.fetch) return;
+    e.preventDefault();
+    var btn = e.submitter, d = btn && btn.value === '-1' ? -1 : 1, b = f.querySelector('button.tv b'), m = f.querySelector('button.tvm');
+    var n = Math.max(0, (parseInt(b.textContent, 10) || 0) + d);
+    if (d < 0 && n === (parseInt(b.textContent, 10) || 0)) return;   // already 0
+    b.textContent = n; f.querySelector('button.tv').classList.toggle('has', n > 0); m.disabled = n === 0;
+    f.querySelector('button.tv').classList.remove('pop'); void f.offsetWidth; if (d > 0) f.querySelector('button.tv').classList.add('pop');
+    var p = new URLSearchParams(new FormData(f)); p.set('d', d); p.set('ajax', '1');
+    tvBusy++; tvGen++;
+    fetch('./', { method: 'POST', body: p, credentials: 'same-origin', cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (!j || !j.ok) throw 0; })
+      .catch(function () { alertTv(); })
+      .then(function () { tvBusy--; if (!tvBusy) refresh(); });
+  });
+  function alertTv() {
+    var p = document.getElementById('tvwarn');
+    if (!p) { p = document.createElement('p'); p.id = 'tvwarn'; p.className = 'warn'; document.getElementById('live').before(p); }
+    p.textContent = 'A trivia tap could not be saved (the node did not answer). Check the number on the button and tap again if needed.';
   }
   lookups();
   setInterval(refresh, 10000);

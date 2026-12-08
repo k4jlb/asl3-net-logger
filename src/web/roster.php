@@ -30,6 +30,7 @@ $linked = array_values(array_filter($rows, function ($x) { return !$x['ci']; }))
 $short = array_values(array_filter($linked, function ($x) use ($min) { return (int)$x['mins'] < $min; }));
 $linkedShown = array_values(array_filter($linked, function ($x) use ($min) { return (int)$x['mins'] >= $min; }));
 
+$tv = !empty(array_filter((array)($net['trivia'] ?? [])));   // trivia was played at this net: show the scores
 $how = function ($x) { return $x['echolink'] ? 'EchoLink' : $x['via']; };
 
 if (!empty($_GET['csv'])) {
@@ -38,12 +39,12 @@ if (!empty($_GET['csv'])) {
     header('Content-Disposition: attachment; filename="net-' . $net['id'] . '.csv"');
     $o = fopen('php://output', 'w');
     $cell = function ($v) { $v = (string)$v; return preg_match('/^[=+\-@]/', $v) ? "'" . $v : $v; };   // no spreadsheet formulas
-    fputcsv($o, ['#', 'Checked in', 'New', 'Call', 'Name', 'Location', 'Node / how', 'Time in', 'Time out', 'Minutes', 'Note']);
+    fputcsv($o, ['#', 'Checked in', 'New', 'Call', 'Name', 'Location', 'Node / how', 'Time in', 'Time out', 'Minutes', 'Note', 'Trivia']);
     $i = 0;
     foreach (array_merge($ci, $linked) as $x) {
         $i++;
         fputcsv($o, array_map($cell, [$i, $x['ci'] ? 'yes' : 'no', !empty($x['new']) ? 'yes' : '', $x['call'], $x['name'], $x['loc'], $x['echolink'] ? 'EchoLink ' . substr($x['key'], 1) : $x['via'],
-                     date('H:i', $x['in']), $x['out'] ? date('H:i', $x['out']) : '', $x['mins'] ?? '', $x['note']]));
+                     date('H:i', $x['in']), $x['out'] ? date('H:i', $x['out']) : '', $x['mins'] ?? '', $x['note'], nl_trivia_score($net, $x['call']) ?: '']));
     }
     fclose($o);
     exit;
@@ -55,9 +56,9 @@ $self = function (array $set) use ($net, $all, $min) {
     foreach ($set as $k => $v) { if ($v === null) unset($q[$k]); else $q[$k] = $v; }
     return 'roster.php?' . http_build_query($q);
 };
-$table = function (array $list) use ($how) {
+$table = function (array $list) use ($how, $tv, $net) {
     if (!$list) { echo '<p class="dim">None.</p>'; return; }
-    echo '<table class="list"><thead><tr><th>#</th><th>Call</th><th>Name</th><th>Location</th><th>Node / how</th><th>In</th><th>Out</th><th>Min</th><th>Note</th></tr></thead><tbody>';
+    echo '<table class="list"><thead><tr><th>#</th><th>Call</th><th>Name</th><th>Location</th><th>Node / how</th><th>In</th><th>Out</th><th>Min</th><th>Note</th>' . ($tv ? '<th>Trivia</th>' : '') . '</tr></thead><tbody>';
     $i = 0;
     foreach ($list as $x) {
         $i++;
@@ -69,7 +70,7 @@ $table = function (array $list) use ($how) {
         }
         $cl = trim((!empty($x['new']) ? 'isnew ' : '') . ($x['hand'] ? 'rf' : ''));
         echo '<tr' . ($cl !== '' ? ' class="' . $cl . '"' : '') . '><td>' . $i . '</td><td>' . $btn . '<b>' . h($x['call'] ?: '?') . '</b>' . (!empty($x['new']) ? ' <span class="newtag">New</span>' : '') . '</td><td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
-        echo '<td>' . h($how($x)) . '</td><td>' . h(nl_time($x['in'])) . '</td><td>' . h($x['on'] ? 'on' : nl_time($x['out'])) . '</td><td>' . h($x['mins'] ?? '') . '</td><td>' . h($x['note']) . '</td></tr>';
+        echo '<td>' . h($how($x)) . '</td><td>' . h(nl_time($x['in'])) . '</td><td>' . h($x['on'] ? 'on' : nl_time($x['out'])) . '</td><td>' . h($x['mins'] ?? '') . '</td><td>' . h($x['note']) . '</td>' . ($tv ? '<td><b>' . (nl_trivia_score($net, $x['call']) ?: '') . '</b></td>' : '') . '</tr>';
     }
     echo '</tbody></table>';
 };
@@ -89,6 +90,7 @@ echo ' &nbsp;|&nbsp; Node ' . h($net['node']);
 if (!empty($net['netcontrol'])) echo ' &nbsp;|&nbsp; Net control: <b>' . h($net['netcontrol']) . '</b>';
 echo '</p>';
 
+if ($tv) echo nl_trivia_box($net, $rows);
 $nw = count(array_filter($rows, function ($x) { return !empty($x['new']); }));
 echo '<h2 class="sec">Checked in: ' . count($ci) . '</h2>';
 if ($nw) echo '<p><span class="newtag">New</span> = first time on this net log (' . $nw . ' tonight). Welcome them!</p>';

@@ -21,6 +21,10 @@ bash tests/test-poll.sh
 bash tests/test-lookup.sh
 ```
 
+```
+bash tests/test-trivia.sh
+```
+
 `test-lookup.sh` tests the instant lookup of the web page (Add / Edit) against fake HamDB and
 QRZ sites (`tests/fake-sites.py`) on 127.0.0.1. Never put a real QRZ login in the repo.
 
