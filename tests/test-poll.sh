@@ -193,6 +193,16 @@ o=$(hdr 0.0.1); [[ $o != *upd* ]] && ok "header: older number on GitHub, plain" 
 o=$(hdr '1.0<script>'); [[ $o != *upd* && $o != *script* ]] && ok "header: odd file ignored" || bad "header: odd file ignored"
 grep -q 'prefers-reduced-motion' "$here/../src/web/style.css" && ok "pulse respects reduced motion" || bad "pulse respects reduced motion"
 
+# 16b. sort: by first name when nothing was picked; stations with no name last, by call sign
+o=$(php -r '
+  $s = file_get_contents($argv[1]); $f = sys_get_temp_dir() . "/nls" . getmypid() . ".php"; file_put_contents($f, $s); include $f; unlink($f);
+  $r = [["call"=>"W9ZZ","name"=>"","in"=>1],["call"=>"K1BB","name"=>"Zack Smith","in"=>2],["call"=>"N4AA","name"=>"","in"=>3],["call"=>"K4JLB","name"=>"jerry Boggs","in"=>4],["call"=>"W1AL","name"=>"Al Jones","in"=>5]];
+  echo (is_readable(NL_NETS . "/settings.json") ? "skip" : nl_sort_mode()), " ", implode(",", array_column(nl_sort_by_name($r), "call"));' \
+  "$here/../src/web/common.php" 2>&1)
+case "$o" in skip*) ok "sort default (skipped: real settings file here)";; name\ *) ok "sort: first name is the default";; *) bad "sort: first name is the default ($o)";; esac
+[ "${o#* }" = "W1AL,K4JLB,K1BB,N4AA,W9ZZ" ] && ok "sort: no name last, by call sign" || bad "sort: no name last, by call sign ($o)"
+grep -q "'time' ? 'time' : 'name'" "$here/../src/web/common.php" && ok "sort: a saved 'time' choice is kept" || bad "sort: a saved 'time' choice is kept"
+
 # 17. the web pages have no PHP errors
 for f in "$here"/../src/web/*.php; do php -l "$f" >/dev/null 2>&1 && ok "php ok: $(basename "$f")" || bad "php error: $(basename "$f")"; done
 

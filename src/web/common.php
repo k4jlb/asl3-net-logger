@@ -458,8 +458,9 @@ function nl_save_setting($k, $v) {
     $f = NL_NETS . '/settings.json'; $tmp = $f . '.tmp' . getmypid();
     return @file_put_contents($tmp, json_encode($s)) !== false && @rename($tmp, $f);
 }
-// how the lists are sorted: 'time' (order they came in, the default) or 'name' (by first name)
-function nl_sort_mode() { return (nl_settings()['sort'] ?? 'time') === 'name' ? 'name' : 'time'; }
+// how the lists are sorted: 'name' (by first name, the default since 0.6.6) or 'time' (order they came in).
+// Only the Sort button saves a choice, so a node where someone picked 'time' keeps it.
+function nl_sort_mode() { return (nl_settings()['sort'] ?? 'name') === 'time' ? 'time' : 'name'; }
 
 // By first name, A to Z: the first word of the Name. Stations with no name go last, sorted by call sign.
 function nl_sort_by_name(array $rows) {

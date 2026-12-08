@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.6.5"
+VERSION="0.6.6"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -514,7 +514,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.6.5';
+const NL_VERSION = '0.6.6';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -966,8 +966,9 @@ function nl_save_setting($k, $v) {
     $f = NL_NETS . '/settings.json'; $tmp = $f . '.tmp' . getmypid();
     return @file_put_contents($tmp, json_encode($s)) !== false && @rename($tmp, $f);
 }
-// how the lists are sorted: 'time' (order they came in, the default) or 'name' (by first name)
-function nl_sort_mode() { return (nl_settings()['sort'] ?? 'time') === 'name' ? 'name' : 'time'; }
+// how the lists are sorted: 'name' (by first name, the default since 0.6.6) or 'time' (order they came in).
+// Only the Sort button saves a choice, so a node where someone picked 'time' keeps it.
+function nl_sort_mode() { return (nl_settings()['sort'] ?? 'name') === 'time' ? 'time' : 'name'; }
 
 // By first name, A to Z: the first word of the Name. Stations with no name go last, sorted by call sign.
 function nl_sort_by_name(array $rows) {
