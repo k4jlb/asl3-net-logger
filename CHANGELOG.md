@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.6 (2026-12-08)
+
+- **Sorted by first name to start with.** The live list and the roster now open sorted by first
+  name (A to Z) instead of the order stations came in. The **Sort by time in** button is still
+  there to switch, and your choice is remembered on the node. If you already tapped
+  **Sort by time in** on an earlier version, that choice is kept; tap **Sort by first name** once
+  to change it.
+- Stations with no name yet stay at the bottom, sorted by call sign, and move into place as soon
+  as their name comes in.
+
 ## 0.6.5 (2026-12-08)
 
 - **Newer version notice.** When a newer Net Logger is on GitHub, the version number at the top

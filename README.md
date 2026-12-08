@@ -38,8 +38,10 @@ a VPS, and logs AllStar, EchoLink and RF repeater check-ins on one roster.
 - **Just in**: anyone who links in after the net started flashes and gets a yellow line and
   a **Just in** tag for 2 minutes (or until you tap Check in), with a short beep you can turn
   off. Blue **New** means first time ever; yellow **Just in** means they just arrived.
-- **Sort by first name** (A to Z) or by the order they came in, with one tap. Stations
-  with no name go at the bottom. The choice is remembered.
+- **Sorted by first name** (A to Z) to start with. One tap on **Sort by time in** shows them
+  in the order they came in, and one tap on **Sort by first name** goes back. Stations with no
+  name yet go at the bottom, by call sign, and move into place when their name comes in. The
+  choice is remembered.
 - **Names and towns looked up for you:** every call sign that links (or that you type in) is
   looked up online **once** for its name and town, and kept. A name your node already has
   (StumpyWare, My regulars) is kept, and the town is filled in from the lookup. See *Where the names come from*. It is always on (no switch on the page).
@@ -173,10 +175,10 @@ What it does, in order:
 5. The installer asks once more, then asks for **your call sign** (shown as net control;
    press Enter to skip) and a **password for the page** (typed twice, not shown).
 
-Fingerprint (sha256) of `install-net-logger.sh` 0.6.5:
+Fingerprint (sha256) of `install-net-logger.sh` 0.6.6:
 
 ```
-c960b2268f412b28b58b9c1f3b540a8e78ed9d05cc101baf955785f3ff9f9280
+6f51a16d0f127b54c1c9560f06c3a5678fd1fe432d77e6f909f55fc7c81a341d
 ```
 
 When it is done it prints the address of the page, for example
