@@ -33,9 +33,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         'netcontrol' => strtoupper(nl_clean($_POST['nc'] ?? '', 15)), 'start' => $t, 'walkins' => [], 'edits' => []];
                 // the call signs typed in at the last saved net go on the list, NOT checked in:
                 // net control taps Check in when each one comes on the air
-                if ($last = nl_last_net_rf($net))
-                    foreach ($last[1] as $c => $v)
-                        $net['walkins'][] = ['call' => $c, 'name' => $v['name'], 'loc' => $v['loc'], 'note' => '', 'via' => 'RF', 'time' => $t, 'wait' => true];
+                $pre = ($last = nl_last_net_rf($net)) ? $last[1] : [];
+                foreach (nl_my_regulars() as $c => $name) if (!isset($pre[$c])) $pre[$c] = ['name' => $name, 'loc' => ''];   // My regulars too
+                foreach ($pre as $c => $v)
+                    $net['walkins'][] = ['call' => $c, 'name' => $v['name'], 'loc' => $v['loc'], 'note' => '', 'via' => 'RF', 'time' => $t, 'wait' => true];
                 if (nl_load_net($net['id'])) $msg = 'Please wait a second and press Start Net again.';
                 elseif (!nl_save_net($net) || @file_put_contents(NL_NETS . '/active.tmp', $net['id'] . ' ' . $node . "\n") === false
                         || !@rename(NL_NETS . '/active.tmp', NL_NETS . '/active')) $msg = 'Could not start the net (cannot write ' . NL_NETS . ').';
@@ -69,7 +70,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                     $wl = ['call' => $c, 'name' => nl_clean($_POST['name'] ?? ''), 'loc' => nl_clean($_POST['loc'] ?? ''),
                            'note' => nl_clean($_POST['note'] ?? ''), 'via' => (($_POST['via'] ?? 'RF') === 'RF' ? 'RF' : 'hand'), 'time' => time()];
-                    if (($_POST['how'] ?? '') === 'list') $wl['wait'] = true;   // "Add to list": on the list, not checked in yet
                     // already on the list waiting: Check in that line instead of adding a second one
                     $dup = null;
                     foreach ($net['walkins'] ?? [] as $wi => $ww) if (!empty($ww['wait']) && nl_callsign($ww['call'] ?? '') === nl_callsign($c)) { $dup = $wi; break; }
@@ -186,31 +186,9 @@ function live_table(array $net) {
 
 // tap-to-check-in buttons for RF regulars from earlier nets (each button sends its call sign as an RF check-in)
 function regulars_html(array $rows) {
-    global $net;
-    // last week's RF check-ins (the net before this one) as tap buttons; the most frequent regulars
-    // only when there is no earlier net with RF check-ins. My regulars are always added.
-    $here = [];
-    foreach ($rows as $x) if (($c = nl_callsign($x['call'])) !== '') $here[$c] = 1;
-    $last = nl_last_net_rf($net);
-    $regs = [];
-    if ($last) {
-        foreach ($last[1] as $c => $v) if (empty($here[$c])) $regs[$c] = $v;
-        foreach (nl_my_regulars() as $c => $name) if (empty($here[$c]) && !isset($regs[$c])) $regs[$c] = ['name' => $name, 'loc' => ''];
-        $head = 'Last time (' . h(($last[0]['name'] ?? '') ?: 'net') . ', ' . h(date('D M j', (int)$last[0]['start'])) . '): tap a call sign to check them in again.';
-        if (!$regs) return '<p class="dim">Everyone from last time is checked in. Others: type the call sign in the RF box.</p>';
-    } else {
-        $regs = nl_regulars(nl_known_for($net), $rows);   // the top 12; everyone else is found by typing
-        $head = 'Regulars: tap a call sign to check them in.';
-    }
-    if (!$regs) return '';
-    $o = '<p class="dim">' . $head . ' Others: type the first letters in the RF box.</p><div class="regs">';
-    foreach ($regs as $c => $v) {
-        // a name missing in the earlier net (not known yet then) is taken from what the node knows now
-        if ($v['name'] === '') { $w = nl_who($c); $v['name'] = $w[0]; if (($v['loc'] ?? '') === '') $v['loc'] = $w[1] ?: $w[2]; }
-        $o .= '<button name="call" value="' . h($c) . '" title="' . h(trim($v['name'] . ' ' . $v['loc'])) . '">' . h($c)
-            . ($v['name'] !== '' ? '<small>' . h(explode(' ', $v['name'])[0]) . '</small>' : '') . '</button>';
-    }
-    return $o . '</div>';
+    // (0.6.2) the old tap-to-check-in buttons are gone: last time's call signs are put on the list,
+    // not checked in, when the net starts, and each line has its own Check in button.
+    return '';
 }
 
 if ($in && $net && ($_GET['part'] ?? '') === 'table') {
@@ -241,7 +219,7 @@ if (!$in) {
     // RF check-ins: stations on the repeater are not nodes, so Asterisk cannot see them. Net control types the call sign here.
     echo '<form method="post" class="box rf">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF">';
     echo '<label>RF check-in (through the repeater) <span class="row"><input name="call" maxlength="15" autocapitalize="characters" autocomplete="off" placeholder="Call sign" list="calls" required>';
-    echo '<button name="how" value="in">Check in</button><button name="how" value="list" class="secondary">Add to list</button></span></label><p class="dim"><b>Check in</b>: they are on the air now (the time is filled in). <b>Add to list</b>: put them on the list without checking them in; tap <b>Check in</b> on their line when they come on. Last time\'s RF call signs are put on the list for you when you press Start Net. Calls from earlier nets pop up as you type.</p></form>';
+    echo '<button>Add</button></span></label><p class="dim">Type the call sign and press Add: they are checked in now (the time is filled in). Last time\'s call signs are already on the list below: just tap their <b>Check in</b>. Calls from earlier nets pop up as you type.</p></form>';
     $live = live_table($net);
     echo '<form method="post" class="box regbox" id="regs">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF"><div id="regin">' . regulars_html($ROWS) . '</div></form>';
     $merge = !isset($net['merge']) || $net['merge'];

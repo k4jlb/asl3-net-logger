@@ -12,13 +12,13 @@ a VPS, and logs AllStar, EchoLink and RF repeater check-ins on one roster.
   taken off for the QRZ link) and an "EchoLink" tag.
 - **Web transceiver** and phone portal users are logged by the name they connect with.
 - **RF check-ins through your repeater:** type the call sign in the big **RF check-in**
-  box and press **Check in**. The time is filled in for you and the line is marked "RF".
-  Or press **Add to list** to put a call sign on the list *without* checking them in; their
-  line gets a **Check in** button to tap when they come on the air.
+  box and press **Add**: they are checked in now. The time is filled in for you and the line
+  is marked "RF".
 - **Last time's list is ready for you:** when you press Start Net, every call sign typed in at
-  your last saved net (whenever it was) is put on the list, **not checked in**, with no time.
-  Tap **Check in** on each one as they come on the air. Anyone you never tap stays off the
-  roster and is not counted.
+  your last saved net (whenever it was), plus your *My regulars*, is already on the list,
+  **not checked in**: no time, not counted, with a green **Check in** button on each line.
+  Tap it when that station comes on the air; no retyping. Anyone you never tap stays off the
+  roster (and is on the list again next time).
   When they check out, tap the green **✓ RF** on their line: the time out and minutes are
   filled in and the button shows **Out** (tap **Out** to check them back in).
   (See *What it cannot see* below.)
@@ -26,8 +26,6 @@ a VPS, and logs AllStar, EchoLink and RF repeater check-ins on one roster.
   without checking in. They are logged, but only the ones you tap **Check in** on (when they
   check in on the air) go in the roster's **Checked in** list. RF check-ins you type are
   checked in already.
-- **Regulars buttons:** call signs from earlier nets that are *not* on tonight's list (for
-  example ones you deleted) show as buttons under the RF box. Tap one to check them in.
 - **Newcomers** (a call sign never seen in an earlier net and not on *My regulars*) get a
   blue **New** tag and a blue bar, on screen and on paper, so you can welcome them.
 - **My regulars**: a page where you paste your regulars, one call sign per line with a first
@@ -175,7 +173,7 @@ What it does, in order:
 Fingerprint (sha256) of `install-net-logger.sh` 0.6.2:
 
 ```
-97d8a7f6c2719074a6fb3e8a032b7aa379fd2240caf3ca26326322b3ba871fac
+77f37ca827883be33d559ea2e3559131f889a1c4bbf3c557a84608d58c70ad08
 ```
 
 When it is done it prints the address of the page, for example
@@ -224,7 +222,7 @@ The Start Net screen then lets you pick the node.
    part of the call sign in **Search call sign** (just above the list), then tap **Check in**.
 5. RF check-ins: last time's call signs are already on the list (not checked in). Tap
    **Check in** on a line when that station comes on the air. For someone new, type the call
-   sign in the **RF check-in** box and press **Check in**.
+   sign in the **RF check-in** box and press **Add** (that checks them in).
    When an RF station checks out, tap **✓ RF** on its line (it turns to **Out**).
 6. Press **End Net**. The roster opens. Press **Print**, or **Save as spreadsheet**.
 

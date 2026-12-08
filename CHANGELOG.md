@@ -21,14 +21,12 @@
   button then shows **Out**; tap it to check them back in. RF check-ins still in when you press
   End Net get the end of the net as their time out, so every line on the roster has minutes.
 - **Last time's list, not checked in.** Start Net puts every call sign typed in at your last
-  saved net (whenever it was, whatever its name) on the list as **not checked in**: no time,
-  not counted, not on the roster. Tap **Check in** on a line when that station comes on the
-  air. Typing a call sign never counts as a check-in by itself unless you press **Check in**.
-- **Check in or Add to list.** The RF box has two buttons: **Check in** (on the air now) and
-  **Add to list** (put them on the list, check them in later). Typing a call sign that is
-  already waiting on the list and pressing Check in checks in that line (no second line).
-- **Regulars buttons** now show only call signs from earlier nets that are not on tonight's
-  list, with names filled in from what the node knows now.
+  saved net (whenever it was, whatever its name), plus *My regulars*, on the list as **not
+  checked in**: no time, not counted, not on the roster. Each line has a green **Check in**
+  button; tap it when that station comes on the air. No retyping.
+- Typing a call sign and pressing **Add** still checks them in right away. If that call sign is
+  already waiting on the list, that line is checked in (no second line).
+- The tap buttons under the RF box are gone: the list itself has the Check in buttons now.
 - **Blank names from before are filled in.** When the logger starts (an update restarts it), RF
   check-ins from the last 30 nets that still have no name are looked up too, once each, a few
   a minute. Names show on the net page and on old rosters by themselves; no need to retype.
