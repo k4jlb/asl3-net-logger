@@ -64,8 +64,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($kn && nl_clean($_POST['name'] ?? '') === '') $_POST['name'] = $kn['name'];
                     if ($kn && nl_clean($_POST['loc'] ?? '') === '') $_POST['loc'] = $kn['loc'];
                     // still no name: look it up online right now (QRZ if set up, else HamDB), so it shows at once
-                    if (nl_clean($_POST['name'] ?? '') === '' && ($lk = nl_lookup_now($c)) && $lk[0] !== '') {
-                        $_POST['name'] = $lk[0];
+                    // still no name or no town: look it up online right now (QRZ if set up, else HamDB), so it shows at once
+                    if ((nl_clean($_POST['name'] ?? '') === '' || nl_clean($_POST['loc'] ?? '') === '') && ($lk = nl_lookup_now($c))) {
+                        if (nl_clean($_POST['name'] ?? '') === '') $_POST['name'] = $lk[0];
                         if (nl_clean($_POST['loc'] ?? '') === '') $_POST['loc'] = $lk[1];
                     }
                     $wl = ['call' => $c, 'name' => nl_clean($_POST['name'] ?? ''), 'loc' => nl_clean($_POST['loc'] ?? ''),
@@ -115,8 +116,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // (its link times stay in the log, so nothing else changes).
                 $del = !empty($_POST['remove']);
                 // a call sign fixed with Edit and no name typed: look the new call sign up right away
-                if (!$del && $vals['call'] !== '' && $vals['name'] === '' && ($lk = nl_lookup_now($vals['call'])) && $lk[0] !== '') {
-                    $vals['name'] = $lk[0];
+                if (!$del && $vals['call'] !== '' && ($vals['name'] === '' || $vals['loc'] === '') && ($lk = nl_lookup_now($vals['call']))) {
+                    if ($vals['name'] === '') $vals['name'] = $lk[0];
                     if ($vals['loc'] === '') $vals['loc'] = $lk[1];
                 }
                 $drop = [];
@@ -163,7 +164,7 @@ function live_table(array $net) {
         $rfk = h(implode(',', array_filter($x['keys'], function ($k) { return $k[0] === 'w'; })));
         $rft = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="rfout"><input type="hidden" name="key" value="' . $rfk . '">';
         $rfl = strpos($x['via'], 'RF') !== false ? 'RF' : 'In';
-        if ($x['hand'] && !empty($x['waiting'])) $cib = '<form method="post">' . $rft . '<button class="ci">Check in</button></form>';
+        if ($x['hand'] && !empty($x['waiting'])) $cib = '<form method="post">' . $rft . '<button class="ci" title="Not in yet. Tap when they are on the air">Check in<small>out now</small></button></form>';
         elseif ($x['hand'] && !empty($x['rfout'])) $cib = '<form method="post">' . $rft . '<button class="ci out" title="Checked out. Tap to check back in">Out<small>tap = back in</small></button></form>';
         elseif ($x['hand']) $cib = '<form method="post">' . $rft . '<input type="hidden" name="out" value="1"><button class="ci yes" title="Checked in. Tap to check out">&#10003; ' . $rfl . '<small>tap = out</small></button></form>';
         elseif ($x['ci']) $cib = '<form method="post">' . $tok . '<button class="ci yes" title="Tap to undo">&#10003; In</button></form>';
@@ -173,7 +174,7 @@ function live_table(array $net) {
         echo '<tr class="' . $cls . ($x['ci'] ? ' isci' : '') . (!empty($x['new']) ? ' isnew' : '') . (!empty($x['justin']) ? ' justin' : '') . '" data-k="' . h(implode(',', $x['keys'])) . '" data-c="' . h(strtoupper($x['call'])) . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
         echo '<td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
         echo '<td>' . ($x['hand'] ? '<span class="via">' . h($x['via']) . '</span>' : h($x['via'])) . '</td>';
-        echo '<td>' . (!empty($x['waiting']) ? '' : h(nl_time($x['in']))) . '</td><td>' . ($x['on'] ? '<b>on now</b>' : h(nl_time($x['out']))) . '</td>';
+        echo '<td>' . (!empty($x['waiting']) ? '' : h(nl_time($x['in']))) . '</td><td>' . ($x['on'] ? '<b>on now</b>' : (!empty($x['waiting']) ? '<span class="dim">not in yet</span>' : h(nl_time($x['out'])))) . '</td>';
         echo '<td>' . h($x['mins'] === null ? '' : $x['mins']) . '</td>';
         echo '<td><button type="button" class="small" data-edit="' . h(json_encode(['key' => implode(',', $x['keys']), 'call' => $x['call'], 'name' => $x['name'], 'loc' => $x['loc'], 'note' => $x['note']])) . '">Edit</button></td></tr>';
     }

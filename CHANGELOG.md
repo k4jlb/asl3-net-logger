@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.3 (2026-12-08)
+
+- **Towns filled in, not only names.** When a name came from StumpyWare Connect Lookup or My
+  regulars (which often have no town), the online lookup was skipped, so the Location stayed
+  blank. Now every call sign, linked (EchoLink too) or typed in, is looked up once for its town;
+  a name your node already had is kept. Lines already on tonight's list fill in by themselves
+  within a few minutes after the update (stations already linked when the logger restarts are
+  looked up too).
+- Typing a call sign (or fixing one with Edit) now also looks up the town when the name is
+  already known.
+- Lines loaded from last time that are not in yet now say so plainly: a green **Check in**
+  button marked "out now", and "not in yet" in the Out column.
+- The background lookup asks at most 10 a minute (was 6), so a busy net fills in sooner.
+
 ## 0.6.2 (2026-12-08)
 
 - **Name lookup fixed: RF check-ins now get names.** HamDB.org moved its address, and the old

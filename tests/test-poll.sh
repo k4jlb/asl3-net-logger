@@ -70,7 +70,7 @@ grep -q "^K7RTP|Robert Parker|Mesa, AZ|[0-9]*$" "$CACHE" && ok "looked up K7RTP 
 
 # 9. a station StumpyWare already has a name for is not looked up
 printf '*** CONNECTED NODES ***\n\nT55555, T684971\n' > "$T/fake/nodes.txt"; round
-[ "$(calls K4JLB)" = 0 ] && ok "known name not looked up" || bad "known name not looked up"
+[ "$(calls K4JLB)" = 1 ] && ok "known name: looked up once, for the town" || bad "known name: looked up once, for the town"
 
 # 10. the same call sign is never asked twice (leaves and links again)
 printf '*** CONNECTED NODES ***\n\n<NONE>\n' > "$T/fake/nodes.txt"; round
@@ -97,13 +97,19 @@ round
 grep -q "^N0RF|Ann O'Brien-Smith|Toronto, ON|" "$CACHE" && ok "typed RF check-in looked up" || bad "typed RF check-in looked up"
 
 # 13b. a typed check-in that already has a name (the page looked it up on Add) is not asked again
-printf '{"id":"%s","walkins":[{"call":"K1HAS","name":"Already Named"}]}' "$ID2" > "$T/base/nets/$ID2.json"; touch -d '+3 sec' "$T/base/nets/$ID2.json"; round
-[ "$(calls K1HAS)" = 0 ] && ok "named typed check-in not looked up again" || bad "named typed check-in not looked up again"
+printf '{"id":"%s","walkins":[{"call":"K1HAS","name":"Already Named","loc":"Kingsport, TN"}]}' "$ID2" > "$T/base/nets/$ID2.json"; touch -d '+3 sec' "$T/base/nets/$ID2.json"; round
+[ "$(calls K1HAS)" = 0 ] && ok "typed check-in with name and town not looked up again" || bad "typed check-in with name and town not looked up again"
+
+# 13c. a typed check-in with a name (e.g. from StumpyWare) but no town IS looked up, for the town
+printf 'K1TOWN|Known Name\n' >> "$T/fake/people.txt"
+printf '{"hamdb":{"version":"1","callsign":{"call":"K1TOWN","fname":"JERRY","mi":"W","name":"TOMLINSON","addr2":"KINGSPORT","state":"TN","country":"United States"},"messages":{"status":"OK"}}}' > "$T/fake/hamdb/K1TOWN.json"
+printf '{"id":"%s","walkins":[{"call":"K1TOWN","name":"Known Name","loc":""}]}' "$ID2" > "$T/base/nets/$ID2.json"; touch -d '+4 sec' "$T/base/nets/$ID2.json"; round
+grep -q "^K1TOWN|Jerry Tomlinson|Kingsport, TN|" "$CACHE" && ok "name known, no town: town looked up" || bad "name known, no town: town looked up"
 
 # 14. a name typed in My regulars is never looked up
 printf 'W1REG Bob\n' > "$T/base/nets/regulars.txt"
 printf '{"id":"%s","walkins":[{"call":"W1REG"}]}' "$ID2" > "$T/base/nets/$ID2.json"; touch -d '+5 sec' "$T/base/nets/$ID2.json"; round
-[ "$(calls W1REG)" = 0 ] && ok "My regulars name not looked up" || bad "My regulars name not looked up"
+[ "$(calls W1REG)" = 1 ] && ok "My regulars call typed in: looked up once for the town" || bad "My regulars call typed in: looked up once for the town"
 
 # 15. turned off in the settings file (LOOKUP="off"): no lookups; the old page switch is ignored now
 echo 'LOOKUP="off"' > "$T/net-logger.conf"; export NL_CONF=$T/net-logger.conf
@@ -113,6 +119,15 @@ echo '{"sort":"time","lookup":"off"}' > "$T/base/nets/settings.json"; echo 'NODE
 printf '{"id":"%s","walkins":[{"call":"K1ON"}]}' "$ID2" > "$T/base/nets/$ID2.json"; touch -d '+15 sec' "$T/base/nets/$ID2.json"; round
 [ "$(calls K1ON)" -ge 1 ] && ok "old page switch ignored: lookup stays on" || bad "old page switch ignored: lookup stays on"
 rm -f "$T/base/nets/settings.json"; unset NL_CONF
+
+# 15a. after a restart, a station that was already linked is looked up too
+printf '{"hamdb":{"version":"1","callsign":{"call":"WA1TDH","fname":"JAMES","name":"HARRIMAN","addr2":"BOSTON","state":"MA","country":"United States"},"messages":{"status":"OK"}}}' > "$T/fake/hamdb/WA1TDH.json"
+printf '77777|WA1TDH||\n' >> "$T/fake/astdb.txt"
+printf '%s\n77777\n' "$(date +%s)" > "$T/base/live/$ID2.now"
+printf '*** CONNECTED NODES ***\n\nT77777\n' > "$T/fake/nodes.txt"
+printf '{"id":"%s","walkins":[]}' "$ID2" > "$T/base/nets/$ID2.json"   # (K1ON etc. above are not in line again)
+echo "$ID2 684973" > "$T/base/nets/active"; round
+grep -q "^WA1TDH|James Harriman|Boston, MA|" "$CACHE" && ok "already-linked station looked up after restart" || bad "already-linked station looked up after restart"
 
 # 15b. RF check-ins of an earlier net that still have no name are looked up when the logger starts
 rm -f "$T/base/nets/active"

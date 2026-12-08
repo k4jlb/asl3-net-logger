@@ -39,7 +39,16 @@ printf 'QRZ_USER="K4JLB"\nQRZ_PASS="wrong"\n' > "$T/qrz.conf"; rm -f "$T/qrz-ses
 kill $SRV; wait $SRV 2>/dev/null; s=$(date +%s)
 [ "$(look W1AW)" = "NULL" ] && ok "offline: no answer" || bad "offline: $(look W1AW)"
 [ $(( $(date +%s) - s )) -le 9 ] && ok "offline: gave up quickly" || bad "offline: too slow"
+# 6b. (offline part is above) see test 8 for a name known without a town
 # 7. the password never appears in an address
 grep -q 'password' "$T/posts.log" && ! grep -q 'p@ss' <(grep -v '"password"' "$T/posts.log") && ok "password only in POST body" || bad "password only in POST body"
+
+# 8. a name the node already knows (StumpyWare) but no town: the town is looked up, the known name kept
+python3 "$here/fake-sites.py" "$PORT" "$T/posts.log" & SRV=$!
+for i in 1 2 3 4 5 6 7 8 9 10; do (exec 3<>/dev/tcp/127.0.0.1/$PORT) 2>/dev/null && break; sleep 0.3; done
+rm -f "$T/qrz.conf"
+know() { php -r 'require $argv[1]; $r = nl_lookup_now($argv[2], [$argv[3], "", ""]); echo $r === null ? "NULL" : implode("|", $r);' "$here/../src/web/common.php" "$1" "$2" 2>&1; }
+[ "$(know K7RTP 'Robert A Poore')" = "Robert A Poore|Rogersville, TN" ] && ok "known name, no town: town looked up, name kept" || bad "known name, no town: $(know K7RTP 'Robert A Poore')"
+[ "$(know K44KOY 'Some One')" = "Some One|" ] && ok "known name, town not found: name kept" || bad "known name, town not found: $(know K44KOY 'Some One')"
 
 echo; [ $fail = 0 ] && echo "All lookup tests passed." || { echo "Some lookup tests FAILED."; exit 1; }
