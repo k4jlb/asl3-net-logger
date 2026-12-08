@@ -9,7 +9,33 @@ header('X-Frame-Options: DENY');
 $msg = '';
 
 // ---------------------------------------------------------------- actions (all POST, all need the page's token)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'lookup') {
+    // asked by the page itself, in the background, right after a call sign was added: net control
+    // never waits for it. Looks up the name and town online, then fills in the blanks of that line.
+    header('Content-Type: application/json');
+    ignore_user_abort(true);   // the page may reload (the next Add) while this runs: finish and save anyway
+    $act = nl_active();
+    $key = (string)($_POST['key'] ?? ''); $call = nl_callsign($_POST['call'] ?? '');
+    if (!nl_logged_in() || !nl_csrf_ok() || !$act || !preg_match('/^w([0-9]+)$/', $key, $km) || $call === '') { echo '{"ok":false}'; exit; }
+    session_write_close();   // other requests from this page (the next Add) do not wait for this one
+    $lk = nl_lookup_now($call);
+    $lock = nl_lock();
+    $net = nl_load_net($act[0]);
+    $i = (int)$km[1];
+    if ($net && isset($net['walkins'][$i]) && is_array($net['walkins'][$i]) && nl_callsign($net['walkins'][$i]['call'] ?? '') === $call) {
+        if ($lk) {
+            if (trim((string)($net['walkins'][$i]['name'] ?? '')) === '') $net['walkins'][$i]['name'] = $lk[0];
+            if (trim((string)($net['walkins'][$i]['loc'] ?? '')) === '') $net['walkins'][$i]['loc'] = $lk[1];
+        }
+        $net['walkins'][$i]['lk'] = 1;   // asked once; the background logger keeps trying if no site answered
+        nl_save_net($net);
+    }
+    echo json_encode(['ok' => true, 'found' => (bool)($lk && $lk[0] !== '')]);
+    exit;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $lock = nl_lock();   // one change at a time, so a background lookup and an Add never overwrite each other
     $do = $_POST['do'] ?? '';
     if ($do === 'login') {
         if (!nl_try_login($_POST['pw'] ?? '')) $msg = 'Wrong password.';
@@ -64,11 +90,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($kn && nl_clean($_POST['name'] ?? '') === '') $_POST['name'] = $kn['name'];
                     if ($kn && nl_clean($_POST['loc'] ?? '') === '') $_POST['loc'] = $kn['loc'];
                     // still no name: look it up online right now (QRZ if set up, else HamDB), so it shows at once
-                    // still no name or no town: look it up online right now (QRZ if set up, else HamDB), so it shows at once
-                    if ((nl_clean($_POST['name'] ?? '') === '' || nl_clean($_POST['loc'] ?? '') === '') && ($lk = nl_lookup_now($c))) {
-                        if (nl_clean($_POST['name'] ?? '') === '') $_POST['name'] = $lk[0];
-                        if (nl_clean($_POST['loc'] ?? '') === '') $_POST['loc'] = $lk[1];
-                    }
+                    // what this node already knows is filled in at once (no internet); anything missing is
+                    // looked up online by the page in the background right after, so net control never waits
+                    $kw = nl_who($c);
+                    if (nl_clean($_POST['name'] ?? '') === '') $_POST['name'] = $kw[0];
+                    if (nl_clean($_POST['loc'] ?? '') === '') $_POST['loc'] = $kw[1] ?: $kw[2];
                     $wl = ['call' => $c, 'name' => nl_clean($_POST['name'] ?? ''), 'loc' => nl_clean($_POST['loc'] ?? ''),
                            'note' => nl_clean($_POST['note'] ?? ''), 'via' => (($_POST['via'] ?? 'RF') === 'RF' ? 'RF' : 'hand'), 'time' => time()];
                     // already on the list waiting: Check in that line instead of adding a second one
@@ -77,7 +103,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($dup !== null) { if (empty($wl['wait'])) { unset($net['walkins'][$dup]['wait'], $net['walkins'][$dup]['out']); $net['walkins'][$dup]['time'] = time(); } }
                     else $net['walkins'][] = $wl;
                     nl_save_net($net);
-                    header('Location: ./'); exit;
+                    header('Location: ./?rf=1'); exit;   // the RF box is ready for the next call sign
                 }
             } elseif ($do === 'rfout') {
                 // an RF (typed-in) check-in checks out: the time out is stamped now. Tap again = back in.
@@ -116,15 +142,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // (its link times stay in the log, so nothing else changes).
                 $del = !empty($_POST['remove']);
                 // a call sign fixed with Edit and no name typed: look the new call sign up right away
-                if (!$del && $vals['call'] !== '' && ($vals['name'] === '' || $vals['loc'] === '') && ($lk = nl_lookup_now($vals['call']))) {
-                    if ($vals['name'] === '') $vals['name'] = $lk[0];
-                    if ($vals['loc'] === '') $vals['loc'] = $lk[1];
+                if (!$del && $vals['call'] !== '') {   // known on this node: filled in at once; otherwise looked up in the background
+                    $kw = nl_who($vals['call']);
+                    if ($vals['name'] === '') $vals['name'] = $kw[0];
+                    if ($vals['loc'] === '') $vals['loc'] = $kw[1] ?: $kw[2];
                 }
                 $drop = [];
                 foreach ($keys as $k) {
                     if (preg_match('/^w([0-9]+)$/', $k, $m) && isset($net['walkins'][(int)$m[1]])) {
                         if ($del) $drop[] = (int)$m[1];
-                        else foreach ($vals as $f => $v) $net['walkins'][(int)$m[1]][$f] = $v;
+                        else { foreach ($vals as $f => $v) $net['walkins'][(int)$m[1]][$f] = $v; unset($net['walkins'][(int)$m[1]]['lk']); }
                     } elseif (preg_match('/^[0-9A-Za-z-]{1,20}$/', $k)) {
                         $net['edits'][$k] = $del ? array_merge($net['edits'][$k] ?? [], ['hide' => true, 'ci' => false])
                                                  : array_merge($net['edits'][$k] ?? [], $vals, ['hide' => false]);
@@ -171,7 +198,9 @@ function live_table(array $net) {
         else $cib = '<form method="post">' . $tok . '<input type="hidden" name="on" value="1"><button class="ci">Check in</button></form>';
         if (!empty($x['new'])) $call .= ' <span class="newtag">New</span>';
         if (!empty($x['justin'])) $call .= ' <span class="justtag">Just in</span>';
-        echo '<tr class="' . $cls . ($x['ci'] ? ' isci' : '') . (!empty($x['new']) ? ' isnew' : '') . (!empty($x['justin']) ? ' justin' : '') . '" data-k="' . h(implode(',', $x['keys'])) . '" data-c="' . h(strtoupper($x['call'])) . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
+        // a typed-in line with no name or town that was not asked about yet: the page looks it up in the background
+        $lkk = ($x['hand'] && empty($x['lk']) && nl_callsign($x['call']) !== '' && ($x['name'] === '' || $x['loc'] === '')) ? implode(',', array_filter($x['keys'], function ($k) { return $k[0] === 'w'; })) : '';
+        echo '<tr' . ($lkk !== '' ? ' data-lk="' . h($lkk) . '"' : '') . ' class="' . $cls . ($x['ci'] ? ' isci' : '') . (!empty($x['new']) ? ' isnew' : '') . (!empty($x['justin']) ? ' justin' : '') . '" data-k="' . h(implode(',', $x['keys'])) . '" data-c="' . h(strtoupper($x['call'])) . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
         echo '<td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
         echo '<td>' . ($x['hand'] ? '<span class="via">' . h($x['via']) . '</span>' : h($x['via'])) . '</td>';
         echo '<td>' . (!empty($x['waiting']) ? '' : h(nl_time($x['in']))) . '</td><td>' . ($x['on'] ? '<b>on now</b>' : (!empty($x['waiting']) ? '<span class="dim">not in yet</span>' : h(nl_time($x['out'])))) . '</td>';
@@ -219,7 +248,7 @@ if (!$in) {
     echo '.</p><form method="post" onsubmit="return confirm(\'End the net now?\')">' . $tok . '<button name="do" value="end" class="end">End Net</button></form></section>';
     // RF check-ins: stations on the repeater are not nodes, so Asterisk cannot see them. Net control types the call sign here.
     echo '<form method="post" class="box rf">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF">';
-    echo '<label>RF check-in (through the repeater) <span class="row"><input name="call" maxlength="15" autocapitalize="characters" autocomplete="off" placeholder="Call sign" list="calls" required>';
+    echo '<label>RF check-in (through the repeater) <span class="row"><input name="call" maxlength="15" autocapitalize="characters" autocomplete="off" placeholder="Call sign" list="calls" required' . (!empty($_GET['rf']) ? ' autofocus' : '') . '>';
     echo '<button>Add</button></span></label><p class="dim">Type the call sign and press Add: they are checked in now (the time is filled in). Last time\'s call signs are already on the list below: just tap their <b>Check in</b>. Calls from earlier nets pop up as you type.</p></form>';
     $live = live_table($net);
     echo '<form method="post" class="box regbox" id="regs">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF"><div id="regin">' . regulars_html($ROWS) . '</div></form>';
@@ -357,7 +386,20 @@ if ($net) { ?>
   document.getElementById('live').addEventListener('submit', function () { sq.value = ''; saveFind(); });
   find();
   showSnd(); justIn();
-  setInterval(function () {
+  // names and towns for call signs just typed in: asked in the background (up to 3 at once), then the list is
+  // refreshed at once. Net control can keep typing the next call sign meanwhile.
+  var csrf = (document.querySelector('input[name=csrf]') || {}).value || '', asking = {}, busy = 0;
+  function lookups() {
+    document.querySelectorAll('#live tr[data-lk]').forEach(function (tr) {
+      var k = tr.getAttribute('data-lk').split(',')[0], c = tr.getAttribute('data-c');
+      if (!k || asking[k + c] || busy >= 3) return;
+      asking[k + c] = 1; busy++;
+      var b = new URLSearchParams(); b.append('do', 'lookup'); b.append('csrf', csrf); b.append('key', k); b.append('call', c);
+      fetch('./', { method: 'POST', body: b, credentials: 'same-origin', cache: 'no-store' })
+        .then(function () { busy--; refresh(); }, function () { busy--; });
+    });
+  }
+  function refresh() {
     if (ed.open) return;   // only the list is replaced, so typing in the boxes is never lost
     fetch('./?part=table', { credentials: 'same-origin', cache: 'no-store' })
       .then(function (r) { return r.ok ? r.text() : null; })
@@ -366,10 +408,12 @@ if ($net) { ?>
         var d; try { d = JSON.parse(t); } catch (e) { location.reload(); return; }   // the net ended or the login ran out
         document.getElementById('live').innerHTML = d.table;
         document.getElementById('regin').innerHTML = d.regs;
-        find(); justIn();
+        find(); justIn(); lookups();
       })
       .catch(function () {});
-  }, 10000);
+  }
+  lookups();
+  setInterval(refresh, 10000);
 })();
 </script>
 <?php }

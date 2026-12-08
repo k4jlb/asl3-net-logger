@@ -6,7 +6,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/base/nets" "$T/base/live" "$T/base/lookup" "$T/fake/hamdb"
 export NL_BASE=$T/base NL_ASTERISK=$here/fake-asterisk.sh FAKE_DIR=$T/fake NL_ONCE=1
-export NL_CURL=$here/fake-curl.sh NL_LOOKUP_URL=https://api.example NL_NAMEFILES=$T/fake/people.txt NL_NODELISTS=$T/fake/astdb.txt
+export NL_ASTDB_SYS=$T/none/astdb.txt NL_CURL=$here/fake-curl.sh NL_LOOKUP_URL=https://api.example NL_NAMEFILES=$T/fake/people.txt NL_NODELISTS=$T/fake/astdb.txt
 : > "$T/fake/astdb.txt"
 fail=0
 ok()  { echo "ok   $1"; }
@@ -142,6 +142,22 @@ echo "$ID2 684973" > "$T/base/nets/active"
 
 # 15c. the old HamDB address (no /v1/) gives no names: the logger must use the /v1/ address
 grep -q "^K7RTP|Robert" "$CACHE" && ok "uses HamDB /v1/ address" || bad "uses HamDB /v1/ address"
+
+# 15d. no StumpyWare and no AllStarLink node list on this node: the logger fetches its own node list,
+# so a linked node still gets its call sign (and then its name and town)
+rm -f "$T/base/nets/active"
+for i in $(seq 1 30); do echo "6000$i|W0N$i|desc|Town $i"; done > "$T/fake/allmondb.txt"
+echo "499999|N9SA|Standalone node|Somewhere, TN" >> "$T/fake/allmondb.txt"
+round
+grep -q "^499999|N9SA|" "$T/base/lookup/astdb.txt" && ok "own AllStarLink node list fetched" || bad "own AllStarLink node list fetched"
+n1=$(grep -c ALLMONDB "$T/fake/curl.log"); round
+[ "$(grep -c ALLMONDB "$T/fake/curl.log")" = "$n1" ] && ok "node list not fetched again while fresh" || bad "node list not fetched again while fresh"
+printf '{"hamdb":{"version":"1","callsign":{"call":"N9SA","fname":"SAM","name":"ALONE","addr2":"KNOXVILLE","state":"TN","country":"United States"},"messages":{"status":"OK"}}}' > "$T/fake/hamdb/N9SA.json"
+NL_NODELISTS="$T/base/lookup/astdb.txt" bash -c '
+  ID3=20261210-190000; echo "$ID3 684973" > "$NL_BASE/nets/active"
+  printf "*** CONNECTED NODES ***\n\nT499999\n" > "$FAKE_DIR/nodes.txt"; : > "$FAKE_DIR/lstats.txt"
+  bash "$0"; bash "$0"; rm -f "$NL_BASE/nets/active"' "$here/../src/net-logger-poll.sh"
+grep -q "^N9SA|Sam Alone|Knoxville, TN|" "$CACHE" && ok "linked node with no StumpyWare: name and town looked up" || bad "linked node with no StumpyWare: name and town looked up"
 
 # 16. a net deleted on the web page: its old log is tidied up while idle; a kept net's log stays
 rm -f "$T/base/nets/active" "$T/base/nets/$ID2.json"

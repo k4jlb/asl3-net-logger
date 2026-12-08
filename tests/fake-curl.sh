@@ -4,6 +4,13 @@
 # Like the real HamDB, the old address without /v1/ only answers with a "moved" page (no names).
 # Every call is written to $FAKE_DIR/curl.log so the tests can count them.
 url=${!#}
+# the AllStarLink node list download (-o FILE): answered from $FAKE_DIR/allmondb.txt
+if [[ $url == *allmondb* ]]; then
+  echo "ALLMONDB" >> "$FAKE_DIR/curl.log"
+  out=""; prev=""; for a in "$@"; do [ "$prev" = "-o" ] && out=$a; prev=$a; done
+  [ -f "$FAKE_DIR/allmondb.txt" ] && [ -n "$out" ] || exit 6
+  cat "$FAKE_DIR/allmondb.txt" > "$out"; exit 0
+fi
 c=${url%/json/*}; c=${c##*/}
 echo "$c" >> "$FAKE_DIR/curl.log"
 [ -f "$FAKE_DIR/hamdb/$c.json" ] || exit 6

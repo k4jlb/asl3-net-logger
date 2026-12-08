@@ -109,11 +109,11 @@ LOOKUP="off"
 
 ### Call signs you type in (RF and "more details") are looked up at once
 
-When you type a call sign and press **Add** (or fix a call sign with **Edit**) and your node
-does not know the name yet, the page looks it up **right then**, so the name and town are on
-the line as soon as the page comes back (a second or two; never more than about 8 seconds
-when the internet is slow). If no site answers, the background logger tries again a little
-later by itself. A call sign nobody knows (often a typo) stays blank: fix it with **Edit** and
+Pressing **Add** never waits: the line is saved and the page is back at once, with the cursor in
+the RF box for the next call sign. A name and town your node already knows show right away.
+Anything missing is looked up by the page in the background and appears on the line by itself,
+usually within a second or two, while you keep typing. If no site answers, the background logger
+tries again a little later. A call sign nobody knows (often a typo) stays blank: fix it with **Edit** and
 the new call sign is looked up.
 
 ### Use your QRZ.com login (optional)
@@ -143,8 +143,11 @@ sudo bash /tmp/install-net-logger.sh --qrz
 sudo bash /tmp/install-net-logger.sh --qrz-off
 ```
 
-StumpyWare is **not** needed. Without it you still get call signs, locations and (with the
-online lookup) names; names can also be typed with Edit.
+**Net Logger works on its own.** StumpyWare Connect Lookup and Allmon3 are **not** needed: RF
+check-ins, names and towns come from its own online lookup, and if the node has no AllStarLink
+node list it keeps its own copy (downloaded at most once a day), so linked nodes still get call
+signs. If Connect Lookup *is* installed, its names and towns are used first (a bonus, never
+waited on).
 
 ## Before you install
 
@@ -170,10 +173,10 @@ What it does, in order:
 5. The installer asks once more, then asks for **your call sign** (shown as net control;
    press Enter to skip) and a **password for the page** (typed twice, not shown).
 
-Fingerprint (sha256) of `install-net-logger.sh` 0.6.3:
+Fingerprint (sha256) of `install-net-logger.sh` 0.6.4:
 
 ```
-52c06bd097bd9e99e7c33a1c014fd3655f30ea8f01194ddc28cbcf6c5853b598
+f2daeb8c3143f920e809e8de25f5d643bdbace1eab6609f4a62b14241141cb45
 ```
 
 When it is done it prints the address of the page, for example
