@@ -533,6 +533,47 @@ function nl_trivia_box(array $net, array $rows) {
     return $o . '</ol></div>';
 }
 
+// ---------------------------------------------------------------- helper sync (0.8.0)
+// A helper in another town can log in with the same password and use the same page. Each change
+// to a line (added, checked in, checked out, taken back, deleted) is noted in the net's own file
+// with a change number and WHO made it: a random id each browser keeps (sent as "src" with the form).
+// Each screen's 10-second refresh then flashes the lines someone ELSE changed. The person who did it
+// sees nothing special. The "Sync notices" switch (on unless turned off) is kept in nets/settings.json;
+// turning it off only stops the flash and the banner, the changes themselves are the same.
+const NL_SYNC_KEEP = 40;   // the last 40 changes are kept in the net's file (a refresh needs only the newest)
+function nl_sync_on() { return (nl_settings()['sync'] ?? 'on') !== 'off'; }
+// who sent this change: the browser's own id, or (no JavaScript) an id made from the login
+function nl_src() {
+    $s = (string)($_POST['src'] ?? '');
+    if (preg_match('/^[a-z0-9]{8,32}$/', $s)) return $s;
+    nl_session();
+    return 's' . substr(hash('sha256', (string)session_id()), 0, 15);
+}
+// note one change: what = add | in | out | undo | del. Call it before nl_save_net().
+function nl_note_change(array &$net, $call, $what) {
+    $c = nl_callsign($call) ?: strtoupper(nl_clean($call, 15));
+    if ($c === '') return;
+    $net['rev'] = (int)($net['rev'] ?? 0) + 1;
+    $chg = is_array($net['chg'] ?? null) ? $net['chg'] : [];
+    $chg[] = [$net['rev'], nl_src(), $c, (string)$what];
+    $net['chg'] = array_slice($chg, -NL_SYNC_KEEP);
+}
+// what a screen needs to flash other people's changes: on/off, the newest change number, the recent changes
+function nl_sync_info(array $net) {
+    return ['on' => nl_sync_on(), 'rev' => (int)($net['rev'] ?? 0), 'chg' => array_values(is_array($net['chg'] ?? null) ? $net['chg'] : [])];
+}
+// One line per call sign for typed check-ins: the line already on the list for this call sign
+// (waiting, checked in, or checked out), or null. Call signs are compared the way the rest of the
+// page compares them (nl_callsign: any case, "/M" and EchoLink "-L" left off); names never count.
+function nl_find_walkin(array $net, $call) {
+    $c = nl_callsign($call);
+    if ($c === '') { $c = strtoupper(trim((string)$call)); if ($c === '') return null;
+        foreach ($net['walkins'] ?? [] as $i => $w) if (strtoupper(trim((string)($w['call'] ?? ''))) === $c) return $i;
+        return null; }
+    foreach ($net['walkins'] ?? [] as $i => $w) if (nl_callsign($w['call'] ?? '') === $c) return $i;
+    return null;
+}
+
 function nl_clean($s, $max = 60) {
     $s = preg_replace('/[\x00-\x1F\x7F]+/', ' ', (string)$s);
     $s = trim($s);

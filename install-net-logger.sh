@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.7.0"
+VERSION="0.8.0"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -514,7 +514,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.7.0';
+const NL_VERSION = '0.8.0';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -1041,6 +1041,47 @@ function nl_trivia_box(array $net, array $rows) {
     return $o . '</ol></div>';
 }
 
+// ---------------------------------------------------------------- helper sync (0.8.0)
+// A helper in another town can log in with the same password and use the same page. Each change
+// to a line (added, checked in, checked out, taken back, deleted) is noted in the net's own file
+// with a change number and WHO made it: a random id each browser keeps (sent as "src" with the form).
+// Each screen's 10-second refresh then flashes the lines someone ELSE changed. The person who did it
+// sees nothing special. The "Sync notices" switch (on unless turned off) is kept in nets/settings.json;
+// turning it off only stops the flash and the banner, the changes themselves are the same.
+const NL_SYNC_KEEP = 40;   // the last 40 changes are kept in the net's file (a refresh needs only the newest)
+function nl_sync_on() { return (nl_settings()['sync'] ?? 'on') !== 'off'; }
+// who sent this change: the browser's own id, or (no JavaScript) an id made from the login
+function nl_src() {
+    $s = (string)($_POST['src'] ?? '');
+    if (preg_match('/^[a-z0-9]{8,32}$/', $s)) return $s;
+    nl_session();
+    return 's' . substr(hash('sha256', (string)session_id()), 0, 15);
+}
+// note one change: what = add | in | out | undo | del. Call it before nl_save_net().
+function nl_note_change(array &$net, $call, $what) {
+    $c = nl_callsign($call) ?: strtoupper(nl_clean($call, 15));
+    if ($c === '') return;
+    $net['rev'] = (int)($net['rev'] ?? 0) + 1;
+    $chg = is_array($net['chg'] ?? null) ? $net['chg'] : [];
+    $chg[] = [$net['rev'], nl_src(), $c, (string)$what];
+    $net['chg'] = array_slice($chg, -NL_SYNC_KEEP);
+}
+// what a screen needs to flash other people's changes: on/off, the newest change number, the recent changes
+function nl_sync_info(array $net) {
+    return ['on' => nl_sync_on(), 'rev' => (int)($net['rev'] ?? 0), 'chg' => array_values(is_array($net['chg'] ?? null) ? $net['chg'] : [])];
+}
+// One line per call sign for typed check-ins: the line already on the list for this call sign
+// (waiting, checked in, or checked out), or null. Call signs are compared the way the rest of the
+// page compares them (nl_callsign: any case, "/M" and EchoLink "-L" left off); names never count.
+function nl_find_walkin(array $net, $call) {
+    $c = nl_callsign($call);
+    if ($c === '') { $c = strtoupper(trim((string)$call)); if ($c === '') return null;
+        foreach ($net['walkins'] ?? [] as $i => $w) if (strtoupper(trim((string)($w['call'] ?? ''))) === $c) return $i;
+        return null; }
+    foreach ($net['walkins'] ?? [] as $i => $w) if (nl_callsign($w['call'] ?? '') === $c) return $i;
+    return null;
+}
+
 function nl_clean($s, $max = 60) {
     $s = preg_replace('/[\x00-\x1F\x7F]+/', ' ', (string)$s);
     $s = trim($s);
@@ -1276,13 +1317,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if (nl_clean($_POST['loc'] ?? '') === '') $_POST['loc'] = $kw[1] ?: $kw[2];
                     $wl = ['call' => $c, 'name' => nl_clean($_POST['name'] ?? ''), 'loc' => nl_clean($_POST['loc'] ?? ''),
                            'note' => nl_clean($_POST['note'] ?? ''), 'via' => (($_POST['via'] ?? 'RF') === 'RF' ? 'RF' : 'hand'), 'time' => time()];
-                    // already on the list waiting: Check in that line instead of adding a second one
-                    $dup = null;
-                    foreach ($net['walkins'] ?? [] as $wi => $ww) if (!empty($ww['wait']) && nl_callsign($ww['call'] ?? '') === nl_callsign($c)) { $dup = $wi; break; }
-                    if ($dup !== null) { if (empty($wl['wait'])) { unset($net['walkins'][$dup]['wait'], $net['walkins'][$dup]['out']); $net['walkins'][$dup]['time'] = time(); } }
-                    else $net['walkins'][] = $wl;
+                    // One line per call sign: a call sign already on the list (waiting, checked in or checked out)
+                    // never gets a second line. Waiting or checked out: that line is checked in now. Already
+                    // checked in: nothing changes (blank name or town filled in). Two people pressing Add at the
+                    // same moment are safe: every change waits its turn (nets/.lock), so the second one finds the first.
+                    $dup = nl_find_walkin($net, $c);
+                    $already = '';
+                    if ($dup !== null) {
+                        $d = &$net['walkins'][$dup];
+                        if (trim((string)($d['name'] ?? '')) === '' && $wl['name'] !== '') $d['name'] = $wl['name'];
+                        if (trim((string)($d['loc'] ?? '')) === '' && $wl['loc'] !== '') $d['loc'] = $wl['loc'];
+                        if (!empty($d['wait']) || !empty($d['out'])) {
+                            if (!empty($d['wait'])) $d['time'] = time();
+                            unset($d['wait'], $d['out']);
+                            nl_note_change($net, $d['call'] ?? $c, 'in');
+                        } else $already = nl_callsign($d['call'] ?? '') ?: strtoupper((string)($d['call'] ?? ''));
+                        unset($d);
+                    } else {
+                        $net['walkins'][] = $wl;
+                        nl_note_change($net, $c, 'add');
+                    }
                     nl_save_net($net);
-                    header('Location: ./?rf=1'); exit;   // the RF box is ready for the next call sign
+                    header('Location: ./?rf=1' . ($already !== '' ? '&already=' . rawurlencode($already) : '')); exit;   // the RF box is ready for the next call sign
                 }
             } elseif ($do === 'rfout') {
                 // an RF (typed-in) check-in checks out: the time out is stamped now. Tap again = back in.
@@ -1290,9 +1346,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $out = !empty($_POST['out']);
                 foreach ($keys as $k) if (preg_match('/^w([0-9]+)$/', $k, $m) && isset($net['walkins'][(int)$m[1]])) {
                     $w = &$net['walkins'][(int)$m[1]];
-                    if (!empty($w['wait'])) { if (!$out) { unset($w['wait'], $w['out']); $w['time'] = time(); } }   // on the list: Check in now
-                    elseif ($out) $w['out'] = time();
-                    else unset($w['out']);
+                    $wc = (string)($w['call'] ?? '');
+                    if (!empty($w['wait'])) { if (!$out) { unset($w['wait'], $w['out']); $w['time'] = time(); nl_note_change($net, $wc, 'in'); } }   // on the list: Check in now
+                    elseif ($out) { if (empty($w['out'])) nl_note_change($net, $wc, 'out'); $w['out'] = time(); }
+                    elseif (!empty($w['out'])) { unset($w['out']); nl_note_change($net, $wc, 'in'); }
                     unset($w);
                 }
                 nl_save_net($net);
@@ -1301,7 +1358,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // tap to mark a linked station as an official check-in (tap again to take it back)
                 $keys = array_slice(array_filter(explode(',', (string)($_POST['key'] ?? ''))), 0, 20);
                 $on = !empty($_POST['on']);
-                foreach ($keys as $k) if (preg_match('/^[0-9A-Za-z-]{1,20}$/', $k)) $net['edits'][$k] = array_merge($net['edits'][$k] ?? [], ['ci' => $on]);
+                $was = false;
+                foreach ($keys as $k) if (preg_match('/^[0-9A-Za-z-]{1,20}$/', $k)) { $was = $was || !empty($net['edits'][$k]['ci']); $net['edits'][$k] = array_merge($net['edits'][$k] ?? [], ['ci' => $on]); }
+                if ($keys && $was !== $on) nl_note_change($net, (string)($_POST['call'] ?? ''), $on ? 'in' : 'undo');
                 nl_save_net($net);
                 header('Location: ./'); exit;
             } elseif ($do === 'trivia') {
@@ -1313,6 +1372,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 header('Location: ./'); exit;
             } elseif ($do === 'trivia_set') {
                 nl_save_setting('trivia', !empty($_POST['on']) ? 'on' : 'off');   // only hides or shows the column; scores are kept
+                header('Location: ./'); exit;
+            } elseif ($do === 'sync_set') {
+                nl_save_setting('sync', !empty($_POST['on']) ? 'on' : 'off');   // only the flash and banner; changes are noted either way
                 header('Location: ./'); exit;
             } elseif ($do === 'sort') {
                 nl_save_setting('sort', ($_POST['by'] ?? '') === 'name' ? 'name' : 'time');   // remembered for the next nets too
@@ -1347,6 +1409,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 }
                 if (!$del && $vals['call'] !== '') nl_trivia_move($net, (string)($_POST['oldcall'] ?? ''), $vals['call']);   // points follow the fixed call sign
+                if ($del && $keys) nl_note_change($net, (string)($_POST['oldcall'] ?? '') ?: (string)($_POST['call'] ?? ''), 'del');
                 rsort($drop);
                 foreach ($drop as $i) array_splice($net['walkins'], $i, 1);
                 nl_save_net($net);
@@ -1378,7 +1441,7 @@ function live_table(array $net) {
         $i++;
         $cls = $x['on'] ? 'on' : ($x['hand'] ? 'hand' . (!empty($x['rfout']) ? ' rfout' : '') . (!empty($x['waiting']) ? ' waiting' : '') : 'left');
         $call = $x['call'] !== '' ? '<a href="https://www.qrz.com/db/' . rawurlencode($x['call']) . '" target="_blank" rel="noopener">' . h($x['call']) . '</a>' : '<span class="dim">?</span>';
-        $tok = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="ci"><input type="hidden" name="key" value="' . h(implode(',', $x['keys'])) . '">';
+        $tok = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="ci"><input type="hidden" name="key" value="' . h(implode(',', $x['keys'])) . '"><input type="hidden" name="call" value="' . h($x['call']) . '">';
         $rfk = h(implode(',', array_filter($x['keys'], function ($k) { return $k[0] === 'w'; })));
         $rft = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="rfout"><input type="hidden" name="key" value="' . $rfk . '">';
         $rfl = strpos($x['via'], 'RF') !== false ? 'RF' : 'In';
@@ -1427,7 +1490,7 @@ function regulars_html(array $rows) {
 if ($in && $net && ($_GET['part'] ?? '') === 'table') {
     header('Content-Type: application/json');
     $t = live_table($net);
-    echo json_encode(['table' => $t, 'regs' => regulars_html($ROWS), 'trivia' => nl_trivia_on() ? nl_trivia_box($net, $ROWS) : '']);
+    echo json_encode(['table' => $t, 'regs' => regulars_html($ROWS), 'trivia' => nl_trivia_on() ? nl_trivia_box($net, $ROWS) : '', 'sync' => nl_sync_info($net)]);
     exit;
 }
 
@@ -1438,6 +1501,7 @@ if ($in) echo '<a class="hlink" href="regulars.php">My regulars</a>';
 if ($in) echo '<form method="post" class="logout"><input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><button name="do" value="logout" class="link">Log out</button></form>';
 echo '</header><main>';
 if ($msg !== '') echo '<p class="warn">' . h($msg) . '</p>';
+if ($in && $msg === '' && ($al = nl_callsign($_GET['already'] ?? '')) !== '') echo '<p class="warn">' . h($al) . ' was already checked in. Nothing was added (one line per call sign).</p>';
 $tok = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf'] ?? '') . '">';
 
 if (!$in) {
@@ -1464,13 +1528,17 @@ if (!$in) {
     $tvOn = nl_trivia_on();
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="trivia_set"><input type="hidden" name="on" value="' . ($tvOn ? '' : '1') . '">';
     echo 'Trivia scores: <b>' . ($tvOn ? 'On' : 'Off') . '</b> <button class="small">' . ($tvOn ? 'Turn off' : 'Turn on') . '</button>' . ($tvOn ? '' : ' <span class="dim">(scores already given are kept)</span>') . '</form>';
+    $syOn = nl_sync_on();
+    echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="sync_set"><input type="hidden" name="on" value="' . ($syOn ? '' : '1') . '">';
+    echo 'Sync notices: <b>' . ($syOn ? 'On' : 'Off') . '</b> <button class="small">' . ($syOn ? 'Turn off' : 'Turn on') . '</button> <span class="dim">(a line flashes when a helper on another screen adds or checks in a call sign)</span></form>';
     $byName = nl_sort_mode() === 'name';
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="sort"><input type="hidden" name="by" value="' . ($byName ? 'time' : 'name') . '">';
     echo 'Sort: <b>' . ($byName ? 'by first name (A to Z)' : 'order they came in') . '</b> <button class="small">' . ($byName ? 'Sort by time in' : 'Sort by first name') . '</button></form>';
     // find a call sign in a long list: filters right here in the browser (no page load), kept through the 10-second refresh
     echo '<div class="box findbox"><label for="sq">Search call sign</label><span class="row"><input type="search" id="sq" maxlength="15" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Type part of a call sign, like 4JL" enterkeyhint="search">';
     echo '<button type="button" class="small" id="sqx">Clear</button></span><p class="dim" id="sqn">Shows only the stations that match. Clear the box to see everyone.</p></div>';
-    echo '<section id="live">' . $live . '</section>';
+    echo '<section id="live" data-net="' . h($net['id']) . '" data-sync="' . h(json_encode(nl_sync_info($net))) . '">' . $live . '</section>';
+    echo '<div id="syncnote" class="syncnote" role="status" aria-live="polite" hidden></div>';
     // fill-in list for the call sign boxes: everyone seen in earlier nets
     echo '<datalist id="calls">';
     foreach (nl_known() as $c => $v) echo '<option value="' . h($c) . '">' . h(trim($v['name'] . ', ' . $v['loc'], ', ')) . '</option>';
@@ -1619,7 +1687,7 @@ if ($net) { ?>
         document.getElementById('live').innerHTML = d.table;
         document.getElementById('regin').innerHTML = d.regs;
         document.getElementById('trivbox').innerHTML = d.trivia || '';
-        find(); justIn(); lookups();
+        find(); justIn(); lookups(); sync(d.sync);
       })
       .catch(function () {});
   }
@@ -1647,6 +1715,57 @@ if ($net) { ?>
     if (!p) { p = document.createElement('p'); p.id = 'tvwarn'; p.className = 'warn'; document.getElementById('live').before(p); }
     p.textContent = 'A trivia tap could not be saved (the node did not answer). Check the number on the button and tap again if needed.';
   }
+  // Helper sync: this browser's own id (kept on this phone/computer) goes with every change it sends.
+  // Each refresh compares the net's change numbers: lines someone ELSE added or checked in flash about
+  // 2 seconds, with a short note at the top. Changes made here never flash here.
+  var me = null, live = document.getElementById('live'), revKey = 'nlRev' + live.getAttribute('data-net'), lastRev = null, flashUntil = {}, noteT = null;
+  try { me = localStorage.getItem('nlMe'); } catch (e) {}
+  if (!me || !/^[a-z0-9]{8,32}$/.test(me)) {
+    try { me = sessionStorage.getItem('nlMe'); } catch (e) {}
+    if (!me || !/^[a-z0-9]{8,32}$/.test(me)) {
+      var a = new Uint8Array(8);
+      try { crypto.getRandomValues(a); } catch (e) { for (var i = 0; i < 8; i++) a[i] = Math.floor(Math.random() * 256); }
+      me = 'b' + Array.prototype.map.call(a, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+    }
+    try { localStorage.setItem('nlMe', me); } catch (e) { try { sessionStorage.setItem('nlMe', me); } catch (e2) {} }
+  }
+  document.addEventListener('submit', function (e) {   // every form on the page says which browser sent it
+    var f = e.target; if (!f || (f.method || '').toLowerCase() !== 'post') return;
+    var s = f.querySelector('input[name=src]');
+    if (!s) { s = document.createElement('input'); s.type = 'hidden'; s.name = 'src'; f.appendChild(s); }
+    s.value = me;
+  }, true);
+  try { var st = sessionStorage.getItem(revKey); if (st !== null && /^[0-9]+$/.test(st)) lastRev = parseInt(st, 10); } catch (e) {}
+  var WHAT = { add: 'Added', 'in': 'Checked in', out: 'Checked out', undo: 'Check-in taken back', del: 'Deleted' };
+  function plain(c) { return String(c || '').toUpperCase().split(/[\s\/,]/)[0].replace(/-[A-Z0-9]{1,2}$/, ''); }
+  function applyFlash() {
+    var now = Date.now();
+    live.querySelectorAll('tr[data-c]').forEach(function (tr) {
+      var u = flashUntil[plain(tr.getAttribute('data-c'))];
+      tr.classList.toggle('synced', !!u && u > now);
+    });
+  }
+  function sync(s) {
+    if (!s || typeof s.rev !== 'number') return;
+    var mine = lastRev, said = [];
+    if (lastRev === null || s.rev < lastRev) mine = s.rev;   // first look at this net (or a new net): nothing to flash
+    if (s.on) (s.chg || []).forEach(function (c) {
+      if (!c || c[0] <= mine || c[1] === me) return;
+      if (c[3] !== 'del') flashUntil[c[2]] = Date.now() + 2200;
+      said.push((WHAT[c[3]] || 'Changed') + ' by another controller: ' + c[2]);
+    });
+    lastRev = s.rev;
+    try { sessionStorage.setItem(revKey, String(lastRev)); } catch (e) {}
+    applyFlash();
+    if (said.length) {
+      var n = document.getElementById('syncnote');
+      n.textContent = said.slice(-3).join(' \u00b7 ') + (said.length > 3 ? ' (and ' + (said.length - 3) + ' more)' : '');
+      n.hidden = false; clearTimeout(noteT);
+      noteT = setTimeout(function () { n.hidden = true; }, 4000);
+      setTimeout(applyFlash, 2300);   // take the outline off again
+    }
+  }
+  try { sync(JSON.parse(live.getAttribute('data-sync'))); } catch (e) {}
   lookups();
   setInterval(refresh, 10000);
 })();
@@ -1918,6 +2037,12 @@ button.tvm:disabled { opacity: .35; cursor: default; }
 .trivia-top .sc { color: #1e6b3f; font-weight: 700; }
 .roster .trivia-box { border: 1px solid #2e8b57; border-left-width: 6px; border-radius: 8px; padding: .6em 1em; margin: .6em 0; }
 @media print { .roster .trivia-box { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+/* helper sync (0.8.0): a line someone else just added or checked in, and the short note at the top */
+.list tr.synced td { animation: nlsync 2s ease-in-out 1; }
+.list tr.synced { outline: 3px solid #1565c0; outline-offset: -3px; }
+@keyframes nlsync { 0%, 60% { background: #bbdefb; } }
+.syncnote { position: fixed; top: .5em; left: 50%; transform: translateX(-50%); z-index: 50; max-width: 94vw; background: #1565c0; color: #fff; font-weight: 700; padding: .5em 1em; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.3); text-align: center; }
+.syncnote[hidden] { display: none; }
 NL_EOF_CSS
 }
 

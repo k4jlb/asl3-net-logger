@@ -25,6 +25,17 @@ bash tests/test-lookup.sh
 bash tests/test-trivia.sh
 ```
 
+```
+bash tests/test-sync.sh
+```
+
+The helper flash runs in the browser. This one opens two real browsers (needs php and
+Playwright, about a minute):
+
+```
+node tests/test-sync-browser.js
+```
+
 `test-lookup.sh` tests the instant lookup of the web page (Add / Edit) against fake HamDB and
 QRZ sites (`tests/fake-sites.py`) on 127.0.0.1. Never put a real QRZ login in the repo.
 
