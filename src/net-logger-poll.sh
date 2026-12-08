@@ -51,7 +51,13 @@ LOOKUPS_PER_MIN=${NL_LOOKUPS_PER_MIN:-10}
 PAST_NETS=${NL_PAST_NETS:-30}          # at start, look up typed check-ins of this many recent nets
 LOOKUP_PAUSE=${NL_LOOKUP_PAUSE:-600}   # seconds to wait after a lookup failed (offline)
 NAMEFILES=${NL_NAMEFILES:-"/var/log/asterisk/node-history/people.txt"}
-NODELISTS=${NL_NODELISTS:-"/var/www/html/connect-lookup/names.txt /var/lib/asterisk/astdb.txt /var/log/asterisk/astdb.txt"}
+NODELISTS=${NL_NODELISTS:-"/var/www/html/connect-lookup/names.txt /var/lib/asterisk/astdb.txt /var/log/asterisk/astdb.txt /var/lib/net-logger/lookup/astdb.txt"}
+# Our own copy of the AllStarLink node list (node|call|description|location), so linked nodes get a call
+# sign on any ASL3 node, with or without StumpyWare or Allmon3. Fetched only when the node's own copy
+# (/var/lib/asterisk/astdb.txt, kept by asl3-update-astdb) is missing or more than 2 days old.
+ASTDB_URL=${NL_ASTDB_URL:-https://allmondb.allstarlink.org/allmondb.php}
+ASTDB_OWN=$LOOK/astdb.txt
+ASTDB_SYS=${NL_ASTDB_SYS:-/var/lib/asterisk/astdb.txt}
 
 cur_id=""
 last_good=0
@@ -176,6 +182,32 @@ want_past() {
   return 0
 }
 
+# keep our own node list fresh (at most one try every 6 hours, in the background, never slows the logging)
+nl_pid=""; nl_last=0
+nodelist_step() {
+  local t
+  if [ -n "$nl_pid" ]; then kill -0 "$nl_pid" 2>/dev/null && return 0; wait "$nl_pid" 2>/dev/null; nl_pid=""; fi
+  t=$(date +%s)
+  [ $((t - nl_last)) -ge 21600 ] || return 0
+  nl_last=$t
+  lookup_on || return 0
+  [ -d "$LOOK" ] && [ -w "$LOOK" ] || return 0
+  # the node's own list is fresh: nothing to do
+  [ -s "$ASTDB_SYS" ] && [ -n "$(find "$ASTDB_SYS" -mmin -2880 2>/dev/null)" ] && return 0
+  # ours is less than a day old: nothing to do
+  [ -s "$ASTDB_OWN" ] && [ -n "$(find "$ASTDB_OWN" -mmin -1440 2>/dev/null)" ] && return 0
+  (
+    tmp=$ASTDB_OWN.tmp.$$
+    "$CURL" -fsS --compressed -L --max-redirs 3 --max-time 60 --connect-timeout 10 --max-filesize 20000000 \
+      -A "asl3-net-logger" -o "$tmp" "$ASTDB_URL" 2>/dev/null || { rm -f "$tmp"; exit 1; }
+    # only plain node|call|... lines; a short or odd answer is thrown away
+    LC_ALL=C tr -d '\000-\011\013\014\016-\037\177-\377' < "$tmp" | grep -E '^[0-9]{3,7}\|' > "$tmp.ok"
+    rm -f "$tmp"
+    if [ "$(wc -l < "$tmp.ok")" -ge 25 ]; then mv -f "$tmp.ok" "$ASTDB_OWN"; else rm -f "$tmp.ok"; exit 1; fi
+  ) & nl_pid=$!
+  if [ "$ONCE" = 1 ]; then wait "$nl_pid" || true; nl_pid=""; fi
+}
+
 # ask HamDB about one call sign; writes "CALL|name|place|time" (empty name = not found). Runs in the background.
 ask_one() {
   local c=$1 j line
@@ -262,6 +294,7 @@ while :; do
   if ! [[ $id =~ ^[0-9]{8}-[0-9]{6}$ && $node =~ ^[0-9]{3,7}$ ]]; then
     cur_id=""; have=(); last_good=0; net_mtime=""
     lookup_step   # finish the ones still in line after End Net
+    nodelist_step
     tidy
     nap "$IDLE"; continue
   fi
@@ -306,5 +339,6 @@ while :; do
   fi
   want_typed
   lookup_step
+  nodelist_step
   nap "$EVERY"
 done

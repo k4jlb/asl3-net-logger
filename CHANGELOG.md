@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.4 (2026-12-08)
+
+- **Add is instant.** Pressing **Add** for an RF check-in no longer waits for the internet. The
+  line is saved and the page is back at once, with the cursor already in the RF box for the next
+  call sign. A name and town your node already knows show right away; anything missing is looked
+  up by the page in the background (usually a second or two) and appears on the line by itself.
+  You can keep typing the next check-ins meanwhile. A fixed call sign (Edit) works the same way.
+- **Works on its own.** Net Logger does not need StumpyWare Connect Lookup or Allmon3. If the node
+  has no AllStarLink node list (`/var/lib/asterisk/astdb.txt`) or it is more than 2 days old, the
+  logger keeps its own copy (from AllStarLink, at most once a day, in the background), so linked
+  nodes still get a call sign, name and town. With Connect Lookup installed, its names and
+  towns are still used first, and linked AllStar and EchoLink stations show up the same as before.
+
 ## 0.6.3 (2026-12-08)
 
 - **Towns filled in, not only names.** When a name came from StumpyWare Connect Lookup or My

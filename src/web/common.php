@@ -101,6 +101,13 @@ function nl_load_net($id) {
     return is_array($n) ? $n : null;
 }
 
+// one change to the nets at a time (released when the request ends)
+function nl_lock() {
+    $h = @fopen(NL_NETS . '/.lock', 'c');
+    if ($h) @flock($h, LOCK_EX);
+    return $h;
+}
+
 function nl_save_net(array $n) {
     if (!preg_match(NL_ID_RE, $n['id'] ?? '')) return false;
     $f = nl_net_file($n['id']);
@@ -153,7 +160,7 @@ function nl_name_map($netId = null) {
     foreach ($lines('/var/www/html/connect-lookup/names.txt') as $ln) { $p = explode('|', $ln); if (count($p) >= 2) $put($p[0], $p[1], '', $p[3] ?? ''); }
     foreach ($lines('/var/log/asterisk/node-history/elnames.txt') as $ln) { $p = explode('|', $ln); if (count($p) >= 2) $put('3' . trim($p[0]), $p[1], '', ''); }
     // the AllStarLink node list (node|call|description|location), wherever this node keeps it
-    foreach (['/var/lib/asterisk/astdb.txt', '/var/log/asterisk/astdb.txt'] as $f)
+    foreach (['/var/lib/asterisk/astdb.txt', '/var/log/asterisk/astdb.txt', NL_BASE . '/lookup/astdb.txt'] as $f)
         foreach ($lines($f) as $ln) { $p = explode('|', $ln); if (count($p) >= 2) $put($p[0], $p[1], $p[2] ?? '', $p[3] ?? ''); }
     return $m;
 }
@@ -276,7 +283,7 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
         $wout = $waiting ? 0 : ($wo > 0 ? max($wo, $wi) : ($end ? max($end, $wi) : 0));
         $rows[] = ['key' => 'w' . $i, 'node' => '', 'call' => $c, 'name' => ($w['name'] ?? '') ?: $pp[0], 'loc' => ($w['loc'] ?? '') ?: $pp[1] ?: $pp[2],
                    'desc' => '', 'in' => $wi, 'lastin' => 0, 'out' => $wout, 'mins' => $waiting ? null : (int)round((($wout ?: time()) - $wi) / 60),
-                   'rfout' => !$waiting && $wo > 0, 'waiting' => $waiting, 'visits' => 1, 'on' => false,
+                   'rfout' => !$waiting && $wo > 0, 'waiting' => $waiting, 'lk' => !empty($w['lk']), 'visits' => 1, 'on' => false,
                    'note' => $w['note'] ?? '', 'hand' => true, 'ci' => !$waiting, 'via' => (($w['via'] ?? 'RF') === 'RF' ? 'RF' : 'by hand'), 'echolink' => false];
     }
     usort($rows, function ($a, $b) { return $a['in'] <=> $b['in'] ?: strcmp((string)$a['key'], (string)$b['key']); });
