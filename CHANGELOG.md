@@ -10,6 +10,8 @@
   looked up too).
 - Typing a call sign (or fixing one with Edit) now also looks up the town when the name is
   already known.
+- Lines loaded from last time that are not in yet now say so plainly: a green **Check in**
+  button marked "out now", and "not in yet" in the Out column.
 - The background lookup asks at most 10 a minute (was 6), so a busy net fills in sooner.
 
 ## 0.6.2 (2026-12-08)

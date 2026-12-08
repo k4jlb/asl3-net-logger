@@ -173,7 +173,7 @@ What it does, in order:
 Fingerprint (sha256) of `install-net-logger.sh` 0.6.3:
 
 ```
-e97697ae09ad27adeb6c0cc6e6ad4918d156c12d99634962bf161994886f8b49
+52c06bd097bd9e99e7c33a1c014fd3655f30ea8f01194ddc28cbcf6c5853b598
 ```
 
 When it is done it prints the address of the page, for example
