@@ -406,6 +406,25 @@ function nl_known_for(array $net) {
     return nl_known();
 }
 
+// The last saved net before this one (whenever it was, whatever its name, ended or not).
+// Returns [net, call sign => [name, loc]] of the ones typed in on RF or by hand there
+// (linked stations show up by themselves when they link), or null.
+function nl_last_net_rf(array $net) {
+    $pick = null;
+    foreach (nl_all_nets() as $n) {   // newest first
+        if ($n['id'] === $net['id'] || (int)$n['start'] >= (int)$net['start']) continue;
+        $pick = $n; break;
+    }
+    if (!$pick) return null;
+    $out = [];
+    foreach (nl_summary($pick) as $l) {
+        [$c, $name, $loc, $via] = $l + ['', '', '', ''];
+        if ($via === 'link' || isset($out[$c])) continue;
+        $out[$c] = ['name' => $name, 'loc' => $loc];
+    }
+    return $out ? [$pick, $out] : null;
+}
+
 // the RF regulars to show as tap buttons: called in on RF before, not checked in tonight, most often first
 function nl_regulars(array $known, array $rows, $max = 12) {
     $here = [];

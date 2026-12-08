@@ -172,9 +172,23 @@ function live_table(array $net) {
 // tap-to-check-in buttons for RF regulars from earlier nets (each button sends its call sign as an RF check-in)
 function regulars_html(array $rows) {
     global $net;
-    $regs = nl_regulars(nl_known_for($net), $rows);   // the top 12; everyone else is found by typing
+    // last week's RF check-ins (the net before this one) as tap buttons; the most frequent regulars
+    // only when there is no earlier net with RF check-ins. My regulars are always added.
+    $here = [];
+    foreach ($rows as $x) if (($c = nl_callsign($x['call'])) !== '') $here[$c] = 1;
+    $last = nl_last_net_rf($net);
+    $regs = [];
+    if ($last) {
+        foreach ($last[1] as $c => $v) if (empty($here[$c])) $regs[$c] = $v;
+        foreach (nl_my_regulars() as $c => $name) if (empty($here[$c]) && !isset($regs[$c])) $regs[$c] = ['name' => $name, 'loc' => ''];
+        $head = 'Last time (' . h(($last[0]['name'] ?? '') ?: 'net') . ', ' . h(date('D M j', (int)$last[0]['start'])) . '): tap a call sign to check them in again.';
+        if (!$regs) return '<p class="dim">Everyone from last time is checked in. Others: type the call sign in the RF box.</p>';
+    } else {
+        $regs = nl_regulars(nl_known_for($net), $rows);   // the top 12; everyone else is found by typing
+        $head = 'Regulars: tap a call sign to check them in.';
+    }
     if (!$regs) return '';
-    $o = '<p class="dim">Regulars: tap a call sign to check them in. Others: type the first letters in the RF box.</p><div class="regs">';
+    $o = '<p class="dim">' . $head . ' Others: type the first letters in the RF box.</p><div class="regs">';
     foreach ($regs as $c => $v) {
         // a name missing in the earlier net (not known yet then) is taken from what the node knows now
         if ($v['name'] === '') { $w = nl_who($c); $v['name'] = $w[0]; if (($v['loc'] ?? '') === '') $v['loc'] = $w[1] ?: $w[2]; }

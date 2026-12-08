@@ -20,9 +20,11 @@ a VPS, and logs AllStar, EchoLink and RF repeater check-ins on one roster.
   without checking in. They are logged, but only the ones you tap **Check in** on (when they
   check in on the air) go in the roster's **Checked in** list. RF check-ins you type are
   checked in already.
-- **Regulars buttons:** the 12 call signs that checked in on **RF** most often in your earlier
-  nets *of the same name* show as buttons under the RF box. Tap one to check them in. (Linked
-  stations never need this; they are logged by themselves.)
+- **Last time's RF check-ins as buttons:** everyone who checked in on **RF** (or by hand) in
+  your last saved net, whenever it was, shows as a button under the RF box, with their first
+  name. Tap one to check them in again; no retyping. Your *My regulars* list is added too. If
+  there is no earlier net with RF check-ins yet, the RF call signs seen most often show instead.
+  (Linked stations never need this; they are logged by themselves when they link.)
 - **Newcomers** (a call sign never seen in an earlier net and not on *My regulars*) get a
   blue **New** tag and a blue bar, on screen and on paper, so you can welcome them.
 - **My regulars**: a page where you paste your regulars, one call sign per line with a first
@@ -170,7 +172,7 @@ What it does, in order:
 Fingerprint (sha256) of `install-net-logger.sh` 0.6.2:
 
 ```
-0a13ae58d0b6fd8a48268648fdf36ee1fc189c53acae0d3672036134de79b574
+5774554dfa231caceb4c1a37a661f55c77be61356da538d252e8a3c700d66690
 ```
 
 When it is done it prints the address of the page, for example
@@ -218,7 +220,7 @@ The Start Net screen then lets you pick the node.
 4. When a linked station checks in on the air, tap **Check in** on its line. Long list? Type
    part of the call sign in **Search call sign** (just above the list), then tap **Check in**.
 5. RF check-ins: type the call sign in the **RF check-in** box and press **Add**, or tap their
-   button under *Regulars*.
+   button (last time's RF check-ins show as buttons).
    When an RF station checks out, tap **✓ RF** on its line (it turns to **Out**).
 6. Press **End Net**. The roster opens. Press **Print**, or **Save as spreadsheet**.
 
