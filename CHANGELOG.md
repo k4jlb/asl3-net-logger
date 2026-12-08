@@ -20,6 +20,8 @@
   out: the time out is stamped and the minutes are worked out, like a linked station. The
   button then shows **Out**; tap it to check them back in. RF check-ins still in when you press
   End Net get the end of the net as their time out, so every line on the roster has minutes.
+- **Regulars buttons show names now known.** A regular whose name was blank in the earlier net
+  (because the lookup did not work then) gets the name the node knows now under the call sign.
 - **Blank names from before are filled in.** When the logger starts (an update restarts it), RF
   check-ins from the last 30 nets that still have no name are looked up too, once each, a few
   a minute. Names show on the net page and on old rosters by themselves; no need to retype.

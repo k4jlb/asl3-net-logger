@@ -1175,9 +1175,12 @@ function regulars_html(array $rows) {
     $regs = nl_regulars(nl_known_for($net), $rows);   // the top 12; everyone else is found by typing
     if (!$regs) return '';
     $o = '<p class="dim">Regulars: tap a call sign to check them in. Others: type the first letters in the RF box.</p><div class="regs">';
-    foreach ($regs as $c => $v)
+    foreach ($regs as $c => $v) {
+        // a name missing in the earlier net (not known yet then) is taken from what the node knows now
+        if ($v['name'] === '') { $w = nl_who($c); $v['name'] = $w[0]; if (($v['loc'] ?? '') === '') $v['loc'] = $w[1] ?: $w[2]; }
         $o .= '<button name="call" value="' . h($c) . '" title="' . h(trim($v['name'] . ' ' . $v['loc'])) . '">' . h($c)
             . ($v['name'] !== '' ? '<small>' . h(explode(' ', $v['name'])[0]) . '</small>' : '') . '</button>';
+    }
     return $o . '</div>';
 }
 
