@@ -16,8 +16,8 @@
 #  anything, and never writes outside /var/lib/net-logger/live and
 #  /var/lib/net-logger/lookup.
 #
-#  Name lookup (can be turned off on the net page): when a call sign
-#  shows up that has no name anywhere on this node, it asks HamDB.org
+#  Name lookup (turned off only by LOOKUP="off" in /etc/net-logger.conf): when
+#  a call sign shows up that it has not asked about before, it asks HamDB.org
 #  (free, no login; US, Canada, Australia and a few more) ONCE for the
 #  name and town, and keeps the answer in /var/lib/net-logger/lookup/names.txt
 #  for good. The same call sign is never asked twice. At most one question
@@ -47,7 +47,7 @@ CACHE=$LOOK/names.txt
 CONF=${NL_CONF:-/etc/net-logger.conf}   # LOOKUP="off" in it turns the online name lookup off (it is always on otherwise)
 CURL=${NL_CURL:-curl}
 LOOKUP_URL=${NL_LOOKUP_URL:-https://api.hamdb.org}
-LOOKUPS_PER_MIN=${NL_LOOKUPS_PER_MIN:-6}
+LOOKUPS_PER_MIN=${NL_LOOKUPS_PER_MIN:-10}
 PAST_NETS=${NL_PAST_NETS:-30}          # at start, look up typed check-ins of this many recent nets
 LOOKUP_PAUSE=${NL_LOOKUP_PAUSE:-600}   # seconds to wait after a lookup failed (offline)
 NAMEFILES=${NL_NAMEFILES:-"/var/log/asterisk/node-history/people.txt"}
@@ -121,21 +121,14 @@ callsign() {
   [[ $w =~ ^([A-Z][A-Z0-9]{0,2}|[0-9][A-Z][A-Z0-9]?|[0-9]{2}[A-Z])[0-9][A-Z]{1,4}$ ]] && printf '%s' "$w"
 }
 
-# is a name for this call sign already on the node? (answered before, StumpyWare, or My regulars with a name)
-have_name() {
-  local c=$1 f
-  grep -q "^$c|" "$CACHE" 2>/dev/null && return 0
-  for f in $NAMEFILES; do grep -qi "^$c|[^|]" "$f" 2>/dev/null && return 0; done
-  grep -qiE "^$c[[:space:],;:|-]+[^[:space:]]" "$BASE/nets/regulars.txt" 2>/dev/null && return 0
-  return 1
-}
-
-want() {   # put a call sign in line for a lookup (once)
+want() {   # put a call sign in line for a lookup: once ever per call sign (the answer, name AND town, is kept)
   local c
   c=$(callsign "$1") || return 0
   [ -n "$c" ] && [ -z "${queued[$c]:-}" ] || return 0
   queued[$c]=1
-  have_name "$c" || queue+=("$c")
+  # every call sign is asked once, even when StumpyWare or My regulars already has a name,
+  # because those often have no town. The name you already have still wins on the page.
+  grep -q "^$c|" "$CACHE" 2>/dev/null || queue+=("$c")
 }
 
 # a station that linked: find its call sign (node list, EchoLink, or the label itself)
@@ -160,8 +153,8 @@ want_station() {
 typed_calls() {
   php -r '$n = json_decode((string)@file_get_contents($argv[1]), true);
     if (!is_array($n)) exit;
-    foreach (($n["walkins"] ?? []) as $w) if (is_array($w) && trim((string)($w["name"] ?? "")) === "") echo preg_replace("/[^A-Za-z0-9\/-]/", "", (string)($w["call"] ?? "")), "\n";
-    foreach (($n["edits"] ?? []) as $e) if (is_array($e) && ($e["call"] ?? "") !== "" && trim((string)($e["name"] ?? "")) === "") echo preg_replace("/[^A-Za-z0-9\/-]/", "", (string)$e["call"]), "\n";' "$1" 2>/dev/null
+    foreach (($n["walkins"] ?? []) as $w) if (is_array($w) && (trim((string)($w["name"] ?? "")) === "" || trim((string)($w["loc"] ?? "")) === "")) echo preg_replace("/[^A-Za-z0-9\/-]/", "", (string)($w["call"] ?? "")), "\n";
+    foreach (($n["edits"] ?? []) as $e) if (is_array($e) && ($e["call"] ?? "") !== "" && (trim((string)($e["name"] ?? "")) === "" || trim((string)($e["loc"] ?? "")) === "")) echo preg_replace("/[^A-Za-z0-9\/-]/", "", (string)$e["call"]), "\n";' "$1" 2>/dev/null
 }
 
 # RF check-ins net control typed: their call signs come from the net's file (read only when it changed)
@@ -232,7 +225,7 @@ lookup_step() {
   [ "$t" -ge "$lk_wait_until" ] || return 0
   [ $((t - lk_last)) -ge $(( 60 / (LOOKUPS_PER_MIN > 0 ? LOOKUPS_PER_MIN : 1) )) ] || return 0
   lk_call=${queue[0]}; queue=("${queue[@]:1}")
-  have_name "$lk_call" && { lk_call=""; return 0; }   # answered meanwhile (StumpyWare, a regular, or the cache)
+  grep -q "^$lk_call|" "$CACHE" 2>/dev/null && { lk_call=""; return 0; }   # answered meanwhile
   lk_last=$t
   ask_one "$lk_call" & lk_pid=$!
   if [ "$ONCE" = 1 ]; then wait "$lk_pid" || true; lk_pid=""; fi
@@ -282,6 +275,8 @@ while :; do
       { read -r last_good; while read -r x; do [ -n "$x" ] && have[$x]=1; done; } < "$nowf"
     fi
     [[ $last_good =~ ^[0-9]+$ ]] || last_good=0
+    # after a restart (an update), stations already linked are looked up too (once ever, as always)
+    for x in "${!have[@]}"; do want_station "$x"; done
     t=$(date +%s)
     if [ ! -s "$ev" ]; then
       printf '%s START %s\n' "$t" "$node" >> "$ev"

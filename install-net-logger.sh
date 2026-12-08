@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.6.2"
+VERSION="0.6.3"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -122,8 +122,8 @@ emit_poll() { cat <<'NL_EOF_POLL'
 #  anything, and never writes outside /var/lib/net-logger/live and
 #  /var/lib/net-logger/lookup.
 #
-#  Name lookup (can be turned off on the net page): when a call sign
-#  shows up that has no name anywhere on this node, it asks HamDB.org
+#  Name lookup (turned off only by LOOKUP="off" in /etc/net-logger.conf): when
+#  a call sign shows up that it has not asked about before, it asks HamDB.org
 #  (free, no login; US, Canada, Australia and a few more) ONCE for the
 #  name and town, and keeps the answer in /var/lib/net-logger/lookup/names.txt
 #  for good. The same call sign is never asked twice. At most one question
@@ -153,7 +153,7 @@ CACHE=$LOOK/names.txt
 CONF=${NL_CONF:-/etc/net-logger.conf}   # LOOKUP="off" in it turns the online name lookup off (it is always on otherwise)
 CURL=${NL_CURL:-curl}
 LOOKUP_URL=${NL_LOOKUP_URL:-https://api.hamdb.org}
-LOOKUPS_PER_MIN=${NL_LOOKUPS_PER_MIN:-6}
+LOOKUPS_PER_MIN=${NL_LOOKUPS_PER_MIN:-10}
 PAST_NETS=${NL_PAST_NETS:-30}          # at start, look up typed check-ins of this many recent nets
 LOOKUP_PAUSE=${NL_LOOKUP_PAUSE:-600}   # seconds to wait after a lookup failed (offline)
 NAMEFILES=${NL_NAMEFILES:-"/var/log/asterisk/node-history/people.txt"}
@@ -227,21 +227,14 @@ callsign() {
   [[ $w =~ ^([A-Z][A-Z0-9]{0,2}|[0-9][A-Z][A-Z0-9]?|[0-9]{2}[A-Z])[0-9][A-Z]{1,4}$ ]] && printf '%s' "$w"
 }
 
-# is a name for this call sign already on the node? (answered before, StumpyWare, or My regulars with a name)
-have_name() {
-  local c=$1 f
-  grep -q "^$c|" "$CACHE" 2>/dev/null && return 0
-  for f in $NAMEFILES; do grep -qi "^$c|[^|]" "$f" 2>/dev/null && return 0; done
-  grep -qiE "^$c[[:space:],;:|-]+[^[:space:]]" "$BASE/nets/regulars.txt" 2>/dev/null && return 0
-  return 1
-}
-
-want() {   # put a call sign in line for a lookup (once)
+want() {   # put a call sign in line for a lookup: once ever per call sign (the answer, name AND town, is kept)
   local c
   c=$(callsign "$1") || return 0
   [ -n "$c" ] && [ -z "${queued[$c]:-}" ] || return 0
   queued[$c]=1
-  have_name "$c" || queue+=("$c")
+  # every call sign is asked once, even when StumpyWare or My regulars already has a name,
+  # because those often have no town. The name you already have still wins on the page.
+  grep -q "^$c|" "$CACHE" 2>/dev/null || queue+=("$c")
 }
 
 # a station that linked: find its call sign (node list, EchoLink, or the label itself)
@@ -266,8 +259,8 @@ want_station() {
 typed_calls() {
   php -r '$n = json_decode((string)@file_get_contents($argv[1]), true);
     if (!is_array($n)) exit;
-    foreach (($n["walkins"] ?? []) as $w) if (is_array($w) && trim((string)($w["name"] ?? "")) === "") echo preg_replace("/[^A-Za-z0-9\/-]/", "", (string)($w["call"] ?? "")), "\n";
-    foreach (($n["edits"] ?? []) as $e) if (is_array($e) && ($e["call"] ?? "") !== "" && trim((string)($e["name"] ?? "")) === "") echo preg_replace("/[^A-Za-z0-9\/-]/", "", (string)$e["call"]), "\n";' "$1" 2>/dev/null
+    foreach (($n["walkins"] ?? []) as $w) if (is_array($w) && (trim((string)($w["name"] ?? "")) === "" || trim((string)($w["loc"] ?? "")) === "")) echo preg_replace("/[^A-Za-z0-9\/-]/", "", (string)($w["call"] ?? "")), "\n";
+    foreach (($n["edits"] ?? []) as $e) if (is_array($e) && ($e["call"] ?? "") !== "" && (trim((string)($e["name"] ?? "")) === "" || trim((string)($e["loc"] ?? "")) === "")) echo preg_replace("/[^A-Za-z0-9\/-]/", "", (string)$e["call"]), "\n";' "$1" 2>/dev/null
 }
 
 # RF check-ins net control typed: their call signs come from the net's file (read only when it changed)
@@ -338,7 +331,7 @@ lookup_step() {
   [ "$t" -ge "$lk_wait_until" ] || return 0
   [ $((t - lk_last)) -ge $(( 60 / (LOOKUPS_PER_MIN > 0 ? LOOKUPS_PER_MIN : 1) )) ] || return 0
   lk_call=${queue[0]}; queue=("${queue[@]:1}")
-  have_name "$lk_call" && { lk_call=""; return 0; }   # answered meanwhile (StumpyWare, a regular, or the cache)
+  grep -q "^$lk_call|" "$CACHE" 2>/dev/null && { lk_call=""; return 0; }   # answered meanwhile
   lk_last=$t
   ask_one "$lk_call" & lk_pid=$!
   if [ "$ONCE" = 1 ]; then wait "$lk_pid" || true; lk_pid=""; fi
@@ -388,6 +381,8 @@ while :; do
       { read -r last_good; while read -r x; do [ -n "$x" ] && have[$x]=1; done; } < "$nowf"
     fi
     [[ $last_good =~ ^[0-9]+$ ]] || last_good=0
+    # after a restart (an update), stations already linked are looked up too (once ever, as always)
+    for x in "${!have[@]}"; do want_station "$x"; done
     t=$(date +%s)
     if [ ! -s "$ev" ]; then
       printf '%s START %s\n' "$t" "$node" >> "$ev"
@@ -451,7 +446,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.6.2';
+const NL_VERSION = '0.6.3';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -1006,16 +1001,23 @@ function nl_ask_qrz($c) {
     return null;
 }
 
-function nl_lookup_now($call) {
+function nl_lookup_now($call, $who = null) {   // $who: [name, place, place] the node knows (tests pass it in)
     $c = nl_callsign($call);
     if ($c === '') return null;
-    $w = nl_who($c);
-    if ($w[0] !== '') return [$w[0], $w[1] ?: $w[2]];   // the node already knows this one: no need to ask
+    $w = $who ?? nl_who($c);
+    $place = $w[1] ?: $w[2];
+    if ($w[0] !== '' && $place !== '') return [$w[0], $place];   // the node already knows name and place: no need to ask
+    // (a name known without a place, e.g. from StumpyWare, still asks online for the town)
     if (is_readable(NL_CONF) && preg_match('/^\s*LOOKUP\s*=\s*"?off"?\s*$/mi', (string)@file_get_contents(NL_CONF))) return null;   // turned off
     $q = nl_qrz_login() ? nl_ask_qrz($c) : null;
-    if ($q !== null && $q[0] !== '') return $q;
-    $h = nl_ask_hamdb($c);
-    return $h ?? $q;
+    $r = ($q !== null && $q[0] !== '' && $q[1] !== '') ? $q : null;
+    if ($r === null) {
+        $h = nl_ask_hamdb($c);
+        if ($h !== null && $q !== null) $h = [$q[0] ?: $h[0], $q[1] ?: $h[1]];   // QRZ's name with HamDB's town if QRZ had none
+        $r = $h ?? $q;
+    }
+    if ($r === null) return $w[0] !== '' ? [$w[0], ''] : null;
+    return [$w[0] !== '' ? $w[0] : $r[0], $r[1]];   // a name the node already knows wins; the town comes from online
 }
 NL_EOF_COMMON
 }
@@ -1086,8 +1088,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($kn && nl_clean($_POST['name'] ?? '') === '') $_POST['name'] = $kn['name'];
                     if ($kn && nl_clean($_POST['loc'] ?? '') === '') $_POST['loc'] = $kn['loc'];
                     // still no name: look it up online right now (QRZ if set up, else HamDB), so it shows at once
-                    if (nl_clean($_POST['name'] ?? '') === '' && ($lk = nl_lookup_now($c)) && $lk[0] !== '') {
-                        $_POST['name'] = $lk[0];
+                    // still no name or no town: look it up online right now (QRZ if set up, else HamDB), so it shows at once
+                    if ((nl_clean($_POST['name'] ?? '') === '' || nl_clean($_POST['loc'] ?? '') === '') && ($lk = nl_lookup_now($c))) {
+                        if (nl_clean($_POST['name'] ?? '') === '') $_POST['name'] = $lk[0];
                         if (nl_clean($_POST['loc'] ?? '') === '') $_POST['loc'] = $lk[1];
                     }
                     $wl = ['call' => $c, 'name' => nl_clean($_POST['name'] ?? ''), 'loc' => nl_clean($_POST['loc'] ?? ''),
@@ -1137,8 +1140,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // (its link times stay in the log, so nothing else changes).
                 $del = !empty($_POST['remove']);
                 // a call sign fixed with Edit and no name typed: look the new call sign up right away
-                if (!$del && $vals['call'] !== '' && $vals['name'] === '' && ($lk = nl_lookup_now($vals['call'])) && $lk[0] !== '') {
-                    $vals['name'] = $lk[0];
+                if (!$del && $vals['call'] !== '' && ($vals['name'] === '' || $vals['loc'] === '') && ($lk = nl_lookup_now($vals['call']))) {
+                    if ($vals['name'] === '') $vals['name'] = $lk[0];
                     if ($vals['loc'] === '') $vals['loc'] = $lk[1];
                 }
                 $drop = [];

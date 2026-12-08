@@ -40,9 +40,9 @@ a VPS, and logs AllStar, EchoLink and RF repeater check-ins on one roster.
   off. Blue **New** means first time ever; yellow **Just in** means they just arrived.
 - **Sort by first name** (A to Z) or by the order they came in, with one tap. Stations
   with no name go at the bottom. The choice is remembered.
-- **Names looked up for you:** when a station links (or you type an RF check-in) and no name
-  for that call sign is on your node, the logger looks it up online **once**, in the
-  background, and keeps it. See *Where the names come from*. It is always on (no switch on the page).
+- **Names and towns looked up for you:** every call sign that links (or that you type in) is
+  looked up online **once** for its name and town, and kept. A name your node already has
+  (StumpyWare, My regulars) is kept, and the town is filled in from the lookup. See *Where the names come from*. It is always on (no switch on the page).
 - **Search call sign** (new in 0.6.1): a box just above the list. Type part of a call sign
   (`4JL`, `kd4`, any case) and the list shows only the stations that match, right away, with
   no page load. Then tap **Check in** on that line. The search stays put through the
@@ -88,13 +88,13 @@ StumpyWare, then the online lookup.
 
 ### The online lookup
 
-- When a call sign with no name shows up during a net, the background logger asks
+- When a call sign it has not asked about before shows up during a net, the background logger asks
   [HamDB.org](https://hamdb.org/) (free, no account, no key) for the name and town. It covers
   the US, Canada and Australia, plus a few more countries.
 - It asks **one time per call sign, ever**. The answer (or "not found") is kept on your node in
   `/var/lib/net-logger/lookup/names.txt`, so the next net shows the name right away with no
   internet at all.
-- It is small: one short question (about 1 KB) at a time, at most 6 a minute, each given up after
+- It is small: one short question (about 1 KB) at a time, at most 10 a minute, each given up after
   6 seconds. With no internet it waits 10 minutes and tries again (3 tries per call sign).
 - It runs beside the logger, never when the page loads, so the page and the logging are never slowed.
 - The name shows up on the list about 10 to 20 seconds after the station links.
@@ -170,10 +170,10 @@ What it does, in order:
 5. The installer asks once more, then asks for **your call sign** (shown as net control;
    press Enter to skip) and a **password for the page** (typed twice, not shown).
 
-Fingerprint (sha256) of `install-net-logger.sh` 0.6.2:
+Fingerprint (sha256) of `install-net-logger.sh` 0.6.3:
 
 ```
-77f37ca827883be33d559ea2e3559131f889a1c4bbf3c557a84608d58c70ad08
+e97697ae09ad27adeb6c0cc6e6ad4918d156c12d99634962bf161994886f8b49
 ```
 
 When it is done it prints the address of the page, for example

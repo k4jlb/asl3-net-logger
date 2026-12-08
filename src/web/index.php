@@ -64,8 +64,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($kn && nl_clean($_POST['name'] ?? '') === '') $_POST['name'] = $kn['name'];
                     if ($kn && nl_clean($_POST['loc'] ?? '') === '') $_POST['loc'] = $kn['loc'];
                     // still no name: look it up online right now (QRZ if set up, else HamDB), so it shows at once
-                    if (nl_clean($_POST['name'] ?? '') === '' && ($lk = nl_lookup_now($c)) && $lk[0] !== '') {
-                        $_POST['name'] = $lk[0];
+                    // still no name or no town: look it up online right now (QRZ if set up, else HamDB), so it shows at once
+                    if ((nl_clean($_POST['name'] ?? '') === '' || nl_clean($_POST['loc'] ?? '') === '') && ($lk = nl_lookup_now($c))) {
+                        if (nl_clean($_POST['name'] ?? '') === '') $_POST['name'] = $lk[0];
                         if (nl_clean($_POST['loc'] ?? '') === '') $_POST['loc'] = $lk[1];
                     }
                     $wl = ['call' => $c, 'name' => nl_clean($_POST['name'] ?? ''), 'loc' => nl_clean($_POST['loc'] ?? ''),
@@ -115,8 +116,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // (its link times stay in the log, so nothing else changes).
                 $del = !empty($_POST['remove']);
                 // a call sign fixed with Edit and no name typed: look the new call sign up right away
-                if (!$del && $vals['call'] !== '' && $vals['name'] === '' && ($lk = nl_lookup_now($vals['call'])) && $lk[0] !== '') {
-                    $vals['name'] = $lk[0];
+                if (!$del && $vals['call'] !== '' && ($vals['name'] === '' || $vals['loc'] === '') && ($lk = nl_lookup_now($vals['call']))) {
+                    if ($vals['name'] === '') $vals['name'] = $lk[0];
                     if ($vals['loc'] === '') $vals['loc'] = $lk[1];
                 }
                 $drop = [];

@@ -561,15 +561,22 @@ function nl_ask_qrz($c) {
     return null;
 }
 
-function nl_lookup_now($call) {
+function nl_lookup_now($call, $who = null) {   // $who: [name, place, place] the node knows (tests pass it in)
     $c = nl_callsign($call);
     if ($c === '') return null;
-    $w = nl_who($c);
-    if ($w[0] !== '') return [$w[0], $w[1] ?: $w[2]];   // the node already knows this one: no need to ask
+    $w = $who ?? nl_who($c);
+    $place = $w[1] ?: $w[2];
+    if ($w[0] !== '' && $place !== '') return [$w[0], $place];   // the node already knows name and place: no need to ask
+    // (a name known without a place, e.g. from StumpyWare, still asks online for the town)
     if (is_readable(NL_CONF) && preg_match('/^\s*LOOKUP\s*=\s*"?off"?\s*$/mi', (string)@file_get_contents(NL_CONF))) return null;   // turned off
     $q = nl_qrz_login() ? nl_ask_qrz($c) : null;
-    if ($q !== null && $q[0] !== '') return $q;
-    $h = nl_ask_hamdb($c);
-    return $h ?? $q;
+    $r = ($q !== null && $q[0] !== '' && $q[1] !== '') ? $q : null;
+    if ($r === null) {
+        $h = nl_ask_hamdb($c);
+        if ($h !== null && $q !== null) $h = [$q[0] ?: $h[0], $q[1] ?: $h[1]];   // QRZ's name with HamDB's town if QRZ had none
+        $r = $h ?? $q;
+    }
+    if ($r === null) return $w[0] !== '' ? [$w[0], ''] : null;
+    return [$w[0] !== '' ? $w[0] : $r[0], $r[1]];   // a name the node already knows wins; the town comes from online
 }
 
