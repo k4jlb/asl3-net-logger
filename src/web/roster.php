@@ -90,7 +90,7 @@ echo ' &nbsp;|&nbsp; Node ' . h($net['node']);
 if (!empty($net['netcontrol'])) echo ' &nbsp;|&nbsp; Net control: <b>' . h($net['netcontrol']) . '</b>';
 echo '</p>';
 
-if ($tv) echo nl_trivia_box($net, $rows);
+if ($tv) echo nl_trivia_box($net, $r['rows']);   // also a station that answered but was never tapped in
 $nw = count(array_filter($rows, function ($x) { return !empty($x['new']); }));
 echo '<h2 class="sec">Checked in: ' . count($ci) . '</h2>';
 if ($nw) echo '<p><span class="newtag">New</span> = first time on this net log (' . $nw . ' tonight). Welcome them!</p>';

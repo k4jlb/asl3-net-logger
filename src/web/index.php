@@ -221,7 +221,7 @@ function live_table(array $net) {
         if ($tv) {
             // trivia: the big green button shows the correct answers so far; each tap adds one. The small minus takes one back.
             $tc = nl_callsign($x['call']);
-            if ($tc === '' || !empty($x['waiting'])) echo '<td class="tvc"></td>';
+            if ($tc === '') echo '<td class="tvc"></td>';   // RF lines too, also ones not checked in yet (they may answer first)
             else {
                 $sc = nl_trivia_score($net, $tc);
                 echo '<td class="tvc"><form method="post" class="tvf">' . '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="trivia"><input type="hidden" name="call" value="' . h($tc) . '">'

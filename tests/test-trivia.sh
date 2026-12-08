@@ -58,7 +58,13 @@ v=$(php -r '$d = json_decode($argv[1], true); echo $d["trivia"] ?? "";' "$o")
 [[ $t == *'<th class="tvh">Trivia</th>'* ]] && ok "Trivia column on the live list" || bad "Trivia column on the live list"
 [[ $t == *'value="K4JLB"><button class="tv has"'*'<b>2</b>'* ]] && ok "score shown on the button" || bad "score shown on the button"
 [[ $t == *'class="tvm"'* ]] && ok "take-back button there" || bad "take-back button there"
-[[ $t != *'value="KB1WAIT"'* ]] && ok "no trivia button on a line not checked in yet" || bad "no trivia button on a waiting line"
+[[ $t == *'value="KB1WAIT"><button class="tv"'* ]] && ok "RF line not checked in yet has a trivia button" || bad "RF line not checked in yet has a trivia button"
+o=$(tap KB1WAIT); [ "$o" = '{"ok":true,"score":1}' ] && ok "waiting RF line can score" || bad "waiting RF line can score ($o)"
+tap KB1WAIT -1 >/dev/null
+page index.php '' do=rfout key=w3 out=1 >/dev/null
+t2=$(php -r '$d = json_decode($argv[1], true); echo $d["table"] ?? "";' "$(page index.php 'part=table')")
+[[ $t2 == *'button class="ci out"'* && $t2 == *'value="KO4OBY"><button class="tv has"'* ]] && ok "checked-out RF line keeps its trivia button" || bad "checked-out RF line keeps its trivia button"
+page index.php '' do=rfout key=w3 >/dev/null
 [[ $v == *'Trivia leaders'*'Tied for the lead: '*'K4JLB'*'W1AW'*'with 2 correct'* ]] && ok "leaders: tie for the lead shown" || bad "leaders: tie for the lead ($v)"
 [[ $v == *'1st</span> <b>K4JLB</b> Jerry Boggs'*'1st</span> <b>W1AW</b>'*'3rd</span> <b>KO4OBY</b>'*'3rd</span> <b>N4AA</b>'* ]] && ok "leaders: places with ties (1st, 1st, 3rd, 3rd)" || bad "leaders: places ($v)"
 tap W1AW >/dev/null

@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.7.0"
+VERSION="0.7.1"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -514,7 +514,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.7.0';
+const NL_VERSION = '0.7.1';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -1400,7 +1400,7 @@ function live_table(array $net) {
         if ($tv) {
             // trivia: the big green button shows the correct answers so far; each tap adds one. The small minus takes one back.
             $tc = nl_callsign($x['call']);
-            if ($tc === '' || !empty($x['waiting'])) echo '<td class="tvc"></td>';
+            if ($tc === '') echo '<td class="tvc"></td>';   // RF lines too, also ones not checked in yet (they may answer first)
             else {
                 $sc = nl_trivia_score($net, $tc);
                 echo '<td class="tvc"><form method="post" class="tvf">' . '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="trivia"><input type="hidden" name="call" value="' . h($tc) . '">'
@@ -1748,7 +1748,7 @@ echo ' &nbsp;|&nbsp; Node ' . h($net['node']);
 if (!empty($net['netcontrol'])) echo ' &nbsp;|&nbsp; Net control: <b>' . h($net['netcontrol']) . '</b>';
 echo '</p>';
 
-if ($tv) echo nl_trivia_box($net, $rows);
+if ($tv) echo nl_trivia_box($net, $r['rows']);   // also a station that answered but was never tapped in
 $nw = count(array_filter($rows, function ($x) { return !empty($x['new']); }));
 echo '<h2 class="sec">Checked in: ' . count($ci) . '</h2>';
 if ($nw) echo '<p><span class="newtag">New</span> = first time on this net log (' . $nw . ' tonight). Welcome them!</p>';

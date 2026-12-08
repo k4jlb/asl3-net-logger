@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.1 (2026-12-08)
+
+- **Trivia button on RF lines too.** The RF call signs put on the list from last time (not
+  checked in yet) now have their trivia button as well, so a station can score before you tap
+  **Check in**. Checked-in and checked-out RF lines and linked stations all have it.
+- A station that scored but was never tapped in still shows in the Trivia results on the roster.
+
 ## 0.7.0 (2026-12-08)
 
 - **Trivia scores.** A new **Trivia** column at the far right of the live list. Each checked-in
