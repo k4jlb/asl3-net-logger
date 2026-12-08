@@ -16,6 +16,10 @@
   and the web page can read it). Then typed call signs are looked up on QRZ first, with HamDB
   as the backup. `--qrz-off` forgets the login; `--uninstall` removes it. Full QRZ details
   need a QRZ XML Logbook Data subscription.
+- **RF check-ins can check out.** Tap the green **✓ RF** on a typed-in check-in to check them
+  out: the time out is stamped and the minutes are worked out, like a linked station. The
+  button then shows **Out**; tap it to check them back in. RF check-ins still in when you press
+  End Net get the end of the net as their time out, so every line on the roster has minutes.
 - **Blank names from before are filled in.** When the logger starts (an update restarts it), RF
   check-ins from the last 30 nets that still have no name are looked up too, once each, a few
   a minute. Names show on the net page and on old rosters by themselves; no need to retype.

@@ -13,6 +13,8 @@ a VPS, and logs AllStar, EchoLink and RF repeater check-ins on one roster.
 - **Web transceiver** and phone portal users are logged by the name they connect with.
 - **RF check-ins through your repeater:** type the call sign in the big **RF check-in**
   box and press Add. The time is filled in for you and the line is marked "RF".
+  When they check out, tap the green **✓ RF** on their line: the time out and minutes are
+  filled in and the button shows **Out** (tap **Out** to check them back in).
   (See *What it cannot see* below.)
 - **Check in button:** lots of stations link during a net and drop off a few minutes later
   without checking in. They are logged, but only the ones you tap **Check in** on (when they
@@ -168,7 +170,7 @@ What it does, in order:
 Fingerprint (sha256) of `install-net-logger.sh` 0.6.2:
 
 ```
-cee596ddb5e7ee1f4758674a84c594702c6399e0d4e299687e54d99e65218b1d
+c904ff7118dc11018f832e29f1ee5e5380584c3d38a02a282db891355ca78d26
 ```
 
 When it is done it prints the address of the page, for example
@@ -217,6 +219,7 @@ The Start Net screen then lets you pick the node.
    part of the call sign in **Search call sign** (just above the list), then tap **Check in**.
 5. RF check-ins: type the call sign in the **RF check-in** box and press **Add**, or tap their
    button under *Regulars*.
+   When an RF station checks out, tap **✓ RF** on its line (it turns to **Out**).
 6. Press **End Net**. The roster opens. Press **Print**, or **Save as spreadsheet**.
 
 If the node reboots during a net, the net keeps going when it comes back, and the roster

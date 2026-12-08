@@ -268,8 +268,13 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
         // typed in by net control: RF check-ins through the repeater, or anyone the logger cannot see
         $c = $w['call'] ?? '';
         $pp = nl_who($c);
+        // checked out with the RF button, or still in at End Net (then out = the end of the net)
+        $wi = (int)($w['time'] ?? $start);
+        $wo = (int)($w['out'] ?? 0);
+        $wout = $wo > 0 ? max($wo, $wi) : ($end ? max($end, $wi) : 0);
         $rows[] = ['key' => 'w' . $i, 'node' => '', 'call' => $c, 'name' => ($w['name'] ?? '') ?: $pp[0], 'loc' => ($w['loc'] ?? '') ?: $pp[1] ?: $pp[2],
-                   'desc' => '', 'in' => (int)($w['time'] ?? $start), 'lastin' => 0, 'out' => 0, 'mins' => null, 'visits' => 1, 'on' => false,
+                   'desc' => '', 'in' => $wi, 'lastin' => 0, 'out' => $wout, 'mins' => (int)round((($wout ?: time()) - $wi) / 60),
+                   'rfout' => $wo > 0, 'visits' => 1, 'on' => false,
                    'note' => $w['note'] ?? '', 'hand' => true, 'ci' => true, 'via' => (($w['via'] ?? 'RF') === 'RF' ? 'RF' : 'by hand'), 'echolink' => false];
     }
     usort($rows, function ($a, $b) { return $a['in'] <=> $b['in'] ?: strcmp((string)$a['key'], (string)$b['key']); });
@@ -304,6 +309,7 @@ function nl_merge_rows(array $rows) {
         $m['on'] = $m['on'] || $x['on'];
         $m['out'] = $m['on'] ? 0 : max($m['out'], $x['out']);
         if ($x['mins'] !== null) $m['mins'] = max((int)$m['mins'], $x['mins']);
+        $m['rfout'] = !empty($m['rfout']) || !empty($x['rfout']);
         $m['hand'] = $m['hand'] && $x['hand'];
         $m['ci'] = $m['ci'] || $x['ci'];
         $m['lastin'] = max($m['lastin'], $x['lastin']);
