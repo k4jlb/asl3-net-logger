@@ -113,3 +113,9 @@ button.tvm:disabled { opacity: .35; cursor: default; }
 .trivia-top .sc { color: #1e6b3f; font-weight: 700; }
 .roster .trivia-box { border: 1px solid #2e8b57; border-left-width: 6px; border-radius: 8px; padding: .6em 1em; margin: .6em 0; }
 @media print { .roster .trivia-box { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+/* helper sync (0.8.0): a line someone else just added or checked in, and the short note at the top */
+.list tr.synced td { animation: nlsync 2s ease-in-out 1; }
+.list tr.synced { outline: 3px solid #1565c0; outline-offset: -3px; }
+@keyframes nlsync { 0%, 60% { background: #bbdefb; } }
+.syncnote { position: fixed; top: .5em; left: 50%; transform: translateX(-50%); z-index: 50; max-width: 94vw; background: #1565c0; color: #fff; font-weight: 700; padding: .5em 1em; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.3); text-align: center; }
+.syncnote[hidden] { display: none; }

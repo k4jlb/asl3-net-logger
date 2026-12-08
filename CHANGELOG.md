@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.8.0 (2026-12-08)
+
+- **A helper in another town.** A helper can log in to the same page with the same password
+  (for example over your Tailscale) and add or check in call signs during the net. When the
+  OTHER person adds, checks in, checks out or deletes a call sign, that line flashes with a blue
+  outline for about 2 seconds, and a short note at the top says, for example,
+  **Added by another controller: K7XYZ**. It works both ways; the person who typed it sees
+  nothing special. It rides on the list's own 10-second refresh, so it adds no extra load.
+- How it knows who did it: each browser keeps its own random id, sent with every change, and
+  the net's file keeps the last 40 changes with a change number. (A browser without JavaScript
+  is known by its login.)
+- **Sync notices: On / Turn off** switch under the list, on unless turned off, kept on the node
+  with the other page settings. Off only stops the flash and the note.
+- **One line per call sign, always.** Typing a call sign that is already on the list (waiting,
+  checked in or checked out) never makes a second line: waiting or checked out is checked in
+  on that line; already checked in stays as it is, and the page says
+  "K7XYZ was already checked in". Before, a call sign already checked in could get a second
+  line. Matched by call sign only (any case, `/M` and EchoLink `-L` left off), never by name.
+  Two screens pressing Add at the same moment still get one line (each change waits its turn).
+- Trivia, waiting lines, RF check-out, lookups and sorting work as before.
+- To go back to 0.7.0, see *Update* in the README. New tests: `bash tests/test-sync.sh` and
+  `node tests/test-sync-browser.js`.
+
 ## 0.7.0 (2026-12-08)
 
 - **Trivia scores.** A new **Trivia** column at the far right of the live list. Each checked-in

@@ -175,10 +175,10 @@ What it does, in order:
 5. The installer asks once more, then asks for **your call sign** (shown as net control;
    press Enter to skip) and a **password for the page** (typed twice, not shown).
 
-Fingerprint (sha256) of `install-net-logger.sh` 0.7.0:
+Fingerprint (sha256) of `install-net-logger.sh` 0.8.0:
 
 ```
-5a066534e344dc69b24e4d9886b455aaea63e06a7ea3020bec4224857a53b9be
+48beaa75689c0e188f040e944fed96511236d82d04e0ab88e49419e6f1e81feb
 ```
 
 When it is done it prints the address of the page, for example
@@ -231,6 +231,24 @@ The Start Net screen then lets you pick the node.
    When an RF station checks out, tap **✓ RF** on its line (it turns to **Out**).
 6. Press **End Net**. The roster opens. Press **Print**, or **Save as spreadsheet**.
 
+### A helper in another town (two screens on one net)
+
+A helper can open the same page from another town (for example over your Tailscale), log in
+with the same password, and add or check in call signs while you run the net.
+
+- When the **other** person adds or checks in a call sign, that line **flashes** with a blue
+  outline for about 2 seconds on your screen, and a short note at the top says, for example,
+  **Added by another controller: K7XYZ**. It works both ways. The person who typed it sees
+  nothing special. It shows up with the list's own refresh (within 10 seconds).
+- **One line per call sign.** If a call sign is already on the list (waiting, checked in or
+  checked out), typing it again never makes a second line: a waiting or checked-out line is
+  checked in, and an already checked-in one stays as it is (the page says so). Call signs are
+  matched in any case, and `/M`, `/P` and EchoLink `-L`/`-R` are left off. Names never count:
+  two people with the same name stay two lines. Two people pressing **Add** at the same moment
+  still get one line.
+- **Sync notices: On / Turn off** (under the list) stops the flash and the note on every
+  screen. The list itself still updates. It is on unless turned off.
+
 If the node reboots during a net, the net keeps going when it comes back, and the roster
 says which minutes were not logged.
 
@@ -254,6 +272,18 @@ nothing is downloaded or installed by itself). To turn that daily check off, add
 Run the quick install line again. Your password, call sign and saved nets are kept, and
 the old version is saved to `/var/backups/net-logger/` first. See [ROLLBACK.md](ROLLBACK.md)
 to go back.
+
+**Go back to 0.7.0** (before the helper flash), if you tried 0.8.0 and do not want it. Your
+saved nets, password and settings are kept. Paste this on the node:
+
+**DO NOT RUN NOW** (only to undo 0.8.0):
+
+```
+read -rp "Node number: " N; cd /tmp && curl -fL -o install-net-logger.sh https://raw.githubusercontent.com/k4jlb/asl3-net-logger/6c6a5a8/install-net-logger.sh && sha256sum install-net-logger.sh && sudo bash install-net-logger.sh $N
+```
+
+It should print `5a066534e344dc69b24e4d9886b455aaea63e06a7ea3020bec4224857a53b9be`
+(the 0.7.0 fingerprint). Or just turn the flash off with the **Sync notices** switch.
 
 ## Remove
 
