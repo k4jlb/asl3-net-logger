@@ -12,15 +12,20 @@ a VPS, and logs AllStar, EchoLink and RF repeater check-ins on one roster.
   taken off for the QRZ link) and an "EchoLink" tag.
 - **Web transceiver** and phone portal users are logged by the name they connect with.
 - **RF check-ins through your repeater:** type the call sign in the big **RF check-in**
-  box and press Add. The time is filled in for you and the line is marked "RF".
+  box and press **Add**: they are checked in now. The time is filled in for you and the line
+  is marked "RF".
+- **Last time's list is ready for you:** when you press Start Net, every call sign typed in at
+  your last saved net (whenever it was), plus your *My regulars*, is already on the list,
+  **not checked in**: no time, not counted, with a green **Check in** button on each line.
+  Tap it when that station comes on the air; no retyping. Anyone you never tap stays off the
+  roster (and is on the list again next time).
+  When they check out, tap the green **✓ RF** on their line: the time out and minutes are
+  filled in and the button shows **Out** (tap **Out** to check them back in).
   (See *What it cannot see* below.)
 - **Check in button:** lots of stations link during a net and drop off a few minutes later
   without checking in. They are logged, but only the ones you tap **Check in** on (when they
   check in on the air) go in the roster's **Checked in** list. RF check-ins you type are
   checked in already.
-- **Regulars buttons:** the 12 call signs that checked in on **RF** most often in your earlier
-  nets *of the same name* show as buttons under the RF box. Tap one to check them in. (Linked
-  stations never need this; they are logged by themselves.)
 - **Newcomers** (a call sign never seen in an earlier net and not on *My regulars*) get a
   blue **New** tag and a blue bar, on screen and on paper, so you can welcome them.
 - **My regulars**: a page where you paste your regulars, one call sign per line with a first
@@ -102,6 +107,42 @@ LOOKUP="off"
 ```
 - Nothing about you or your node is sent, only the call sign being looked up.
 
+### Call signs you type in (RF and "more details") are looked up at once
+
+When you type a call sign and press **Add** (or fix a call sign with **Edit**) and your node
+does not know the name yet, the page looks it up **right then**, so the name and town are on
+the line as soon as the page comes back (a second or two; never more than about 8 seconds
+when the internet is slow). If no site answers, the background logger tries again a little
+later by itself. A call sign nobody knows (often a typo) stays blank: fix it with **Edit** and
+the new call sign is looked up.
+
+### Use your QRZ.com login (optional)
+
+Without anything set up, names come from HamDB.org (free). If you have a QRZ.com account you can
+have the page ask QRZ first. HamDB still fills in when QRZ has no name or cannot be reached.
+QRZ gives full names and towns only with a QRZ **XML Logbook Data** subscription; with a free
+QRZ account it sends only part of the details.
+
+Run these on the node. First get the installer:
+
+```
+cd /tmp && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-net-logger/main/install-net-logger.sh
+```
+
+Then set up the QRZ login. It asks for your QRZ user name and password (the password is not
+shown while you type), checks them with QRZ, and saves them in `/etc/net-logger-qrz.conf`,
+which only root and the web page can read:
+
+```
+sudo bash /tmp/install-net-logger.sh --qrz
+```
+
+**DO NOT RUN NOW** (only if you want to stop using QRZ and forget the login):
+
+```
+sudo bash /tmp/install-net-logger.sh --qrz-off
+```
+
 StumpyWare is **not** needed. Without it you still get call signs, locations and (with the
 online lookup) names; names can also be typed with Edit.
 
@@ -129,10 +170,10 @@ What it does, in order:
 5. The installer asks once more, then asks for **your call sign** (shown as net control;
    press Enter to skip) and a **password for the page** (typed twice, not shown).
 
-Fingerprint (sha256) of `install-net-logger.sh` 0.6.1:
+Fingerprint (sha256) of `install-net-logger.sh` 0.6.2:
 
 ```
-1f0763b36a31a077488f4720ea34abf382ea9767280ec22cc2944a21a8e88622
+77f37ca827883be33d559ea2e3559131f889a1c4bbf3c557a84608d58c70ad08
 ```
 
 When it is done it prints the address of the page, for example
@@ -179,8 +220,10 @@ The Start Net screen then lets you pick the node.
 3. As stations link, they show up within a few seconds. Green bar = linked now.
 4. When a linked station checks in on the air, tap **Check in** on its line. Long list? Type
    part of the call sign in **Search call sign** (just above the list), then tap **Check in**.
-5. RF check-ins: type the call sign in the **RF check-in** box and press **Add**, or tap their
-   button under *Regulars*.
+5. RF check-ins: last time's call signs are already on the list (not checked in). Tap
+   **Check in** on a line when that station comes on the air. For someone new, type the call
+   sign in the **RF check-in** box and press **Add** (that checks them in).
+   When an RF station checks out, tap **✓ RF** on its line (it turns to **Out**).
 6. Press **End Net**. The roster opens. Press **Print**, or **Save as spreadsheet**.
 
 If the node reboots during a net, the net keeps going when it comes back, and the roster

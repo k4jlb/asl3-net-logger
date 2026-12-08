@@ -36,6 +36,7 @@ LIVE=$DATA/live
 LOOK=$DATA/lookup
 HASH=$DATA/access.hash
 CONF=/etc/net-logger.conf
+QRZCONF=/etc/net-logger-qrz.conf
 POLL=/usr/local/sbin/net-logger-poll
 UNIT=/etc/systemd/system/net-logger.service
 BK=/var/backups/net-logger
@@ -46,6 +47,7 @@ STAMP=$(date +%Y%m%d-%H%M%S)
 NODES=()
 YES=0
 PWSET=0
+QRZSET=""
 DELNETS=0
 MODE=install
 CHANGED=0
@@ -84,6 +86,10 @@ ASL3 Net Logger installer
 Options:
   --check         run the checks only, change nothing
   --password      set a new password for the Net Logger page (needs it installed)
+  --qrz           look up names on QRZ.com: asks for your QRZ user name and
+                  password (needs it installed). Without it, names come from
+                  HamDB.org (free, no account)
+  --qrz-off       stop using QRZ.com and forget the QRZ login
   --yes           do not ask for confirmation
   --uninstall     remove everything this installer added, and the names it looked
                   up online (saved nets are kept)
@@ -134,6 +140,8 @@ for a in "$@"; do
     --check) MODE=check ;;
     --uninstall) MODE=uninstall ;;
     --password) PWSET=1 ;;
+    --qrz) QRZSET=on ;;
+    --qrz-off) QRZSET=off ;;
     --delete-nets) DELNETS=1 ;;
     --yes|-y) YES=1 ;;
     --help|-h) usage; exit 0 ;;
@@ -159,6 +167,8 @@ if [ "$MODE" = uninstall ]; then
   ours "$POLL" && rm -f "$POLL"
   if [ -d "$WEB" ] && grep -q "$MARK" "$WEB/index.php" 2>/dev/null; then rm -rf "$WEB" && note "removed the web page $WEB"; fi
   ours "$CONF" && rm -f "$CONF"
+  if [ -f "$QRZCONF" ] && ours "$QRZCONF"; then rm -f "$QRZCONF" && note "removed the QRZ login"; fi
+  rm -f "$NETS/qrz-session"
   if [ -d "$LOOK" ]; then rm -rf "$LOOK" && note "removed the names it looked up online"; fi
   if [ "$DELNETS" = 1 ] && [ -d "$DATA" ]; then rm -rf "$DATA" && note "deleted the saved nets"; fi
   say ""
@@ -194,6 +204,56 @@ if [ "$PWSET" = 1 ] && [ "$MODE" = install ] && [ ${#NODES[@]} = 0 ]; then
 fi
 
 # ----------------------------------------------------------------------
+#  QRZ.com login only (for looking up names when a call sign is typed in)
+# ----------------------------------------------------------------------
+if [ -n "$QRZSET" ]; then
+  [ -d "$WEB" ] && [ -d "$NETS" ] || die "ASL3 Net Logger is not installed yet."
+  ours "$QRZCONF" || die "$QRZCONF is already there and was not made by this installer. Nothing was changed."
+  if [ "$QRZSET" = off ]; then
+    rm -f "$QRZCONF" "$NETS/qrz-session"
+    say "QRZ.com is no longer used. Names are looked up on HamDB.org (free, no account)."
+    exit 0
+  fi
+  command -v php >/dev/null || die "PHP is missing."
+  say "Look up names on QRZ.com"
+  say "  Full names and towns need a QRZ 'XML Logbook Data' subscription. With a free QRZ"
+  say "  account QRZ sends only part of the details; HamDB.org fills in when QRZ has no name."
+  printf '\n  Your QRZ.com user name (usually your call sign): '
+  read -r QU </dev/tty || die "No user name was typed."
+  QU=$(printf '%s' "$QU" | tr -cd 'A-Za-z0-9._@/-' | cut -c1-60)
+  [ -n "$QU" ] || die "No user name was typed."
+  printf '  Your QRZ.com password (not shown): '
+  IFS= read -rs QP </dev/tty || die "No password was typed."
+  printf '\n'
+  [ -n "$QP" ] || die "No password was typed."
+  case $QP in *'"'*|*'\'*) die "Passwords with a \" or \\ in them cannot be used here." ;; esac
+  # check the login with QRZ now (the password goes to PHP on standard input, never on a command line)
+  R=$(printf '%s\n%s' "$QU" "$QP" | php -r '
+    $in = explode("\n", stream_get_contents(STDIN), 2);
+    $o = ["http" => ["method" => "POST", "timeout" => 10, "header" => "Content-Type: application/x-www-form-urlencoded\r\n",
+          "content" => http_build_query(["username" => $in[0], "password" => $in[1] ?? "", "agent" => "asl3-net-logger"])]];
+    $x = @file_get_contents("https://xmldata.qrz.com/xml/current/", false, stream_context_create($o));
+    if ($x === false) { echo "NONET"; exit; }
+    if (preg_match("/<Key>/", $x)) { preg_match("/<SubExp>(.*?)<\/SubExp>/", $x, $m); echo "OK|", trim($m[1] ?? ""); exit; }
+    preg_match("/<Error>(.*?)<\/Error>/", $x, $m); echo "BAD|", trim($m[1] ?? "no answer");' 2>/dev/null)
+  case $R in
+    OK*) S=${R#OK|}
+         if [ "$(printf '%s' "$S" | tr A-Z a-z)" = non-subscriber ]; then note "QRZ login works (free account: QRZ sends only part of the details)"
+         else note "QRZ login works (subscription until $S)"; fi ;;
+    NONET) warn "QRZ.com could not be reached just now. The login is saved anyway; check the internet on this node." ;;
+    *) die "QRZ did not accept that login (${R#BAD|}). Nothing was saved." ;;
+  esac
+  { echo "# $MARK"; echo "# QRZ.com login for ASL3 Net Logger name lookups. Only root and the web page can read it."
+    echo "# Remove it with:  sudo bash install-net-logger.sh --qrz-off"
+    printf 'QRZ_USER="%s"\nQRZ_PASS="%s"\n' "$QU" "$QP"; } > "$QRZCONF.tmp"
+  chown root:www-data "$QRZCONF.tmp"; chmod 640 "$QRZCONF.tmp"; mv -f "$QRZCONF.tmp" "$QRZCONF"
+  rm -f "$NETS/qrz-session"
+  note "QRZ login saved in $QRZCONF (readable only by root and the web page)"
+  say "Done. Call signs you type in on the net page are now looked up on QRZ.com first."
+  exit 0
+fi
+
+# ----------------------------------------------------------------------
 #  Checks (change nothing)
 # ----------------------------------------------------------------------
 [ ${#NODES[@]} -gt 0 ] || { usage; die "Type your node number after the file name."; }
@@ -219,6 +279,8 @@ for f in "$POLL" "$UNIT" "$CONF" "$WEB/index.php"; do
   ours "$f" || die "$f is already there and was not made by this installer. Nothing was changed."
 done
 UPDATE=0; [ -f "$UNIT" ] && UPDATE=1
+if [ -s "$QRZCONF" ]; then note "name lookup: QRZ.com (login set up), HamDB.org when QRZ has no name"
+else note "name lookup: HamDB.org (free). To use QRZ.com too: sudo bash $0 --qrz"; fi
 if [ "$UPDATE" = 1 ]; then note "Net Logger is already installed: this will update it to $VERSION (your password and saved nets are kept)"; fi
 
 say ""

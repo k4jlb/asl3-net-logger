@@ -17,6 +17,13 @@ bash tools/build-installer.sh
 bash tests/test-poll.sh
 ```
 
+```
+bash tests/test-lookup.sh
+```
+
+`test-lookup.sh` tests the instant lookup of the web page (Add / Edit) against fake HamDB and
+QRZ sites (`tests/fake-sites.py`) on 127.0.0.1. Never put a real QRZ login in the repo.
+
 It runs the background logger against a fake Asterisk (`tests/fake-asterisk.sh`) and a fake
 curl for the name lookup (`tests/fake-curl.sh`) in a temp folder, checks the PHP pages for
 errors, and changes nothing on the machine. It never goes online.

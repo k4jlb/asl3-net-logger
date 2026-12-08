@@ -48,6 +48,7 @@ CONF=${NL_CONF:-/etc/net-logger.conf}   # LOOKUP="off" in it turns the online na
 CURL=${NL_CURL:-curl}
 LOOKUP_URL=${NL_LOOKUP_URL:-https://api.hamdb.org}
 LOOKUPS_PER_MIN=${NL_LOOKUPS_PER_MIN:-6}
+PAST_NETS=${NL_PAST_NETS:-30}          # at start, look up typed check-ins of this many recent nets
 LOOKUP_PAUSE=${NL_LOOKUP_PAUSE:-600}   # seconds to wait after a lookup failed (offline)
 NAMEFILES=${NL_NAMEFILES:-"/var/log/asterisk/node-history/people.txt"}
 NODELISTS=${NL_NODELISTS:-"/var/www/html/connect-lookup/names.txt /var/lib/asterisk/astdb.txt /var/log/asterisk/astdb.txt"}
@@ -154,20 +155,41 @@ want_station() {
   return 0
 }
 
+# the typed-in call signs of a net's file that still have no name (the web page looks most of them up
+# itself when Add is pressed; this catches the ones it could not reach, and older nets)
+typed_calls() {
+  php -r '$n = json_decode((string)@file_get_contents($argv[1]), true);
+    if (!is_array($n)) exit;
+    foreach (($n["walkins"] ?? []) as $w) if (is_array($w) && trim((string)($w["name"] ?? "")) === "") echo preg_replace("/[^A-Za-z0-9\/-]/", "", (string)($w["call"] ?? "")), "\n";
+    foreach (($n["edits"] ?? []) as $e) if (is_array($e) && ($e["call"] ?? "") !== "" && trim((string)($e["name"] ?? "")) === "") echo preg_replace("/[^A-Za-z0-9\/-]/", "", (string)$e["call"]), "\n";' "$1" 2>/dev/null
+}
+
 # RF check-ins net control typed: their call signs come from the net's file (read only when it changed)
 want_typed() {
   local f=$BASE/nets/$cur_id.json m c
   m=$(stat -c %Y "$f" 2>/dev/null) || return 0
   [ "$m" = "$net_mtime" ] && return 0
   net_mtime=$m
-  while read -r c; do want "$c"; done < <(grep -o '"call": *"[^"]*"' "$f" 2>/dev/null | sed 's/.*"\([^"]*\)"$/\1/')
+  while read -r c; do want "$c"; done < <(typed_calls "$f")
+}
+
+# once when the logger starts: RF check-ins typed in the last nets that still have no name
+# (for example from before this lookup worked) are put in line too. Same once-per-call-sign rule.
+want_past() {
+  local f c
+  for f in $(ls -1 "$BASE"/nets/[0-9]*-[0-9]*.json 2>/dev/null | sort | tail -n "$PAST_NETS"); do
+    while read -r c; do want "$c"; done < <(typed_calls "$f")
+  done
+  return 0
 }
 
 # ask HamDB about one call sign; writes "CALL|name|place|time" (empty name = not found). Runs in the background.
 ask_one() {
   local c=$1 j line
-  j=$("$CURL" -fsS --max-time 6 --connect-timeout 4 --max-filesize 20000 -A "asl3-net-logger" \
-        "$LOOKUP_URL/$c/json/asl3-net-logger" 2>/dev/null) || return 1
+  # HamDB answers on /v1/...; the old short address only sends a "moved" note (no names), so follow
+  # at most a few moves (-L), in case the site moves again.
+  j=$("$CURL" -fsS -L --max-redirs 3 --proto-redir http,https --max-time 6 --connect-timeout 4 --max-filesize 20000 \
+        -A "asl3-net-logger" "$LOOKUP_URL/v1/$c/json/asl3-net-logger" 2>/dev/null) || return 1
   line=$(printf '%s' "$j" | php -r '
     $d = json_decode(stream_get_contents(STDIN), true);
     $h = $d["hamdb"] ?? null;
@@ -235,6 +257,8 @@ tidy() {
 }
 
 nap() { [ "$ONCE" = 1 ] && exit 0; sleep "$1"; }
+
+want_past
 
 while :; do
   id=""; node=""

@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.6.1"
+VERSION="0.6.2"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -36,6 +36,7 @@ LIVE=$DATA/live
 LOOK=$DATA/lookup
 HASH=$DATA/access.hash
 CONF=/etc/net-logger.conf
+QRZCONF=/etc/net-logger-qrz.conf
 POLL=/usr/local/sbin/net-logger-poll
 UNIT=/etc/systemd/system/net-logger.service
 BK=/var/backups/net-logger
@@ -46,6 +47,7 @@ STAMP=$(date +%Y%m%d-%H%M%S)
 NODES=()
 YES=0
 PWSET=0
+QRZSET=""
 DELNETS=0
 MODE=install
 CHANGED=0
@@ -84,6 +86,10 @@ ASL3 Net Logger installer
 Options:
   --check         run the checks only, change nothing
   --password      set a new password for the Net Logger page (needs it installed)
+  --qrz           look up names on QRZ.com: asks for your QRZ user name and
+                  password (needs it installed). Without it, names come from
+                  HamDB.org (free, no account)
+  --qrz-off       stop using QRZ.com and forget the QRZ login
   --yes           do not ask for confirmation
   --uninstall     remove everything this installer added, and the names it looked
                   up online (saved nets are kept)
@@ -148,6 +154,7 @@ CONF=${NL_CONF:-/etc/net-logger.conf}   # LOOKUP="off" in it turns the online na
 CURL=${NL_CURL:-curl}
 LOOKUP_URL=${NL_LOOKUP_URL:-https://api.hamdb.org}
 LOOKUPS_PER_MIN=${NL_LOOKUPS_PER_MIN:-6}
+PAST_NETS=${NL_PAST_NETS:-30}          # at start, look up typed check-ins of this many recent nets
 LOOKUP_PAUSE=${NL_LOOKUP_PAUSE:-600}   # seconds to wait after a lookup failed (offline)
 NAMEFILES=${NL_NAMEFILES:-"/var/log/asterisk/node-history/people.txt"}
 NODELISTS=${NL_NODELISTS:-"/var/www/html/connect-lookup/names.txt /var/lib/asterisk/astdb.txt /var/log/asterisk/astdb.txt"}
@@ -254,20 +261,41 @@ want_station() {
   return 0
 }
 
+# the typed-in call signs of a net's file that still have no name (the web page looks most of them up
+# itself when Add is pressed; this catches the ones it could not reach, and older nets)
+typed_calls() {
+  php -r '$n = json_decode((string)@file_get_contents($argv[1]), true);
+    if (!is_array($n)) exit;
+    foreach (($n["walkins"] ?? []) as $w) if (is_array($w) && trim((string)($w["name"] ?? "")) === "") echo preg_replace("/[^A-Za-z0-9\/-]/", "", (string)($w["call"] ?? "")), "\n";
+    foreach (($n["edits"] ?? []) as $e) if (is_array($e) && ($e["call"] ?? "") !== "" && trim((string)($e["name"] ?? "")) === "") echo preg_replace("/[^A-Za-z0-9\/-]/", "", (string)$e["call"]), "\n";' "$1" 2>/dev/null
+}
+
 # RF check-ins net control typed: their call signs come from the net's file (read only when it changed)
 want_typed() {
   local f=$BASE/nets/$cur_id.json m c
   m=$(stat -c %Y "$f" 2>/dev/null) || return 0
   [ "$m" = "$net_mtime" ] && return 0
   net_mtime=$m
-  while read -r c; do want "$c"; done < <(grep -o '"call": *"[^"]*"' "$f" 2>/dev/null | sed 's/.*"\([^"]*\)"$/\1/')
+  while read -r c; do want "$c"; done < <(typed_calls "$f")
+}
+
+# once when the logger starts: RF check-ins typed in the last nets that still have no name
+# (for example from before this lookup worked) are put in line too. Same once-per-call-sign rule.
+want_past() {
+  local f c
+  for f in $(ls -1 "$BASE"/nets/[0-9]*-[0-9]*.json 2>/dev/null | sort | tail -n "$PAST_NETS"); do
+    while read -r c; do want "$c"; done < <(typed_calls "$f")
+  done
+  return 0
 }
 
 # ask HamDB about one call sign; writes "CALL|name|place|time" (empty name = not found). Runs in the background.
 ask_one() {
   local c=$1 j line
-  j=$("$CURL" -fsS --max-time 6 --connect-timeout 4 --max-filesize 20000 -A "asl3-net-logger" \
-        "$LOOKUP_URL/$c/json/asl3-net-logger" 2>/dev/null) || return 1
+  # HamDB answers on /v1/...; the old short address only sends a "moved" note (no names), so follow
+  # at most a few moves (-L), in case the site moves again.
+  j=$("$CURL" -fsS -L --max-redirs 3 --proto-redir http,https --max-time 6 --connect-timeout 4 --max-filesize 20000 \
+        -A "asl3-net-logger" "$LOOKUP_URL/v1/$c/json/asl3-net-logger" 2>/dev/null) || return 1
   line=$(printf '%s' "$j" | php -r '
     $d = json_decode(stream_get_contents(STDIN), true);
     $h = $d["hamdb"] ?? null;
@@ -335,6 +363,8 @@ tidy() {
 }
 
 nap() { [ "$ONCE" = 1 ] && exit 0; sleep "$1"; }
+
+want_past
 
 while :; do
   id=""; node=""
@@ -421,13 +451,19 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.6.1';
+const NL_VERSION = '0.6.2';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
 const NL_LOOKUP = NL_BASE . '/lookup/names.txt';   // names the background logger looked up online (CALL|name|place|time)
 const NL_HASH  = NL_BASE . '/access.hash';
 const NL_CONF  = '/etc/net-logger.conf';
+// optional QRZ.com login (root:www-data, 640), made by: install-net-logger.sh --qrz. (The getenv() values are for the tests only.)
+define('NL_QRZ_CONF', getenv('NL_TEST_QRZ_CONF') ?: '/etc/net-logger-qrz.conf');
+define('NL_QRZ_KEY', getenv('NL_TEST_QRZ_KEY') ?: NL_NETS . '/qrz-session');   // QRZ's session key, kept so we log in only once in a while
+define('NL_QRZ_URL', getenv('NL_TEST_QRZ_URL') ?: 'https://xmldata.qrz.com/xml/current/');
+define('NL_HAMDB_URL', getenv('NL_TEST_HAMDB_URL') ?: 'https://api.hamdb.org');
+const NL_LOOKUP_SECS = 4;                          // each online question is given up after this many seconds
 const NL_ID_RE = '/^[0-9]{8}-[0-9]{6}$/';
 const NL_JUSTIN_SECS = 120;   // how long a station that just linked stays highlighted
 const NL_EVERY_GRACE = 15;    // stations seen in the first 15 seconds were already there at Start Net
@@ -677,9 +713,16 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
         // typed in by net control: RF check-ins through the repeater, or anyone the logger cannot see
         $c = $w['call'] ?? '';
         $pp = nl_who($c);
+        // checked out with the RF button, or still in at End Net (then out = the end of the net)
+        // a line put on the list ahead of time ("wait") is not checked in until net control taps Check in
+        $waiting = !empty($w['wait']);
+        $wi = (int)($w['time'] ?? $start);
+        $wo = (int)($w['out'] ?? 0);
+        $wout = $waiting ? 0 : ($wo > 0 ? max($wo, $wi) : ($end ? max($end, $wi) : 0));
         $rows[] = ['key' => 'w' . $i, 'node' => '', 'call' => $c, 'name' => ($w['name'] ?? '') ?: $pp[0], 'loc' => ($w['loc'] ?? '') ?: $pp[1] ?: $pp[2],
-                   'desc' => '', 'in' => (int)($w['time'] ?? $start), 'lastin' => 0, 'out' => 0, 'mins' => null, 'visits' => 1, 'on' => false,
-                   'note' => $w['note'] ?? '', 'hand' => true, 'ci' => true, 'via' => (($w['via'] ?? 'RF') === 'RF' ? 'RF' : 'by hand'), 'echolink' => false];
+                   'desc' => '', 'in' => $wi, 'lastin' => 0, 'out' => $wout, 'mins' => $waiting ? null : (int)round((($wout ?: time()) - $wi) / 60),
+                   'rfout' => !$waiting && $wo > 0, 'waiting' => $waiting, 'visits' => 1, 'on' => false,
+                   'note' => $w['note'] ?? '', 'hand' => true, 'ci' => !$waiting, 'via' => (($w['via'] ?? 'RF') === 'RF' ? 'RF' : 'by hand'), 'echolink' => false];
     }
     usort($rows, function ($a, $b) { return $a['in'] <=> $b['in'] ?: strcmp((string)$a['key'], (string)$b['key']); });
     foreach ($rows as &$x) { $x['key'] = (string)$x['key']; $x['keys'] = [$x['key']]; } unset($x);
@@ -713,6 +756,8 @@ function nl_merge_rows(array $rows) {
         $m['on'] = $m['on'] || $x['on'];
         $m['out'] = $m['on'] ? 0 : max($m['out'], $x['out']);
         if ($x['mins'] !== null) $m['mins'] = max((int)$m['mins'], $x['mins']);
+        $m['rfout'] = !empty($m['rfout']) || !empty($x['rfout']);
+        $m['waiting'] = !empty($m['waiting']) && !empty($x['waiting']);
         $m['hand'] = $m['hand'] && $x['hand'];
         $m['ci'] = $m['ci'] || $x['ci'];
         $m['lastin'] = max($m['lastin'], $x['lastin']);
@@ -730,7 +775,7 @@ function nl_summary(array &$net) {
     if (isset($net['summary']) && is_array($net['summary'])) return $net['summary'];
     $sum = [];
     foreach (nl_roster($net, false, false)['rows'] as $x)
-        if (($c = nl_callsign($x['call'])) !== '') $sum[] = [$c, $x['name'], $x['loc'], $x['hand'] ? $x['via'] : 'link'];
+        if (empty($x['waiting']) && ($c = nl_callsign($x['call'])) !== '') $sum[] = [$c, $x['name'], $x['loc'], $x['hand'] ? $x['via'] : 'link'];
     $net['summary'] = $sum;
     if (!empty($net['end'])) nl_save_net($net);   // nets from 0.1 get their summary the first time
     return $sum;
@@ -809,6 +854,25 @@ function nl_known_for(array $net) {
     return nl_known();
 }
 
+// The last saved net before this one (whenever it was, whatever its name, ended or not).
+// Returns [net, call sign => [name, loc]] of the ones typed in there (checked in or only put on the
+// list; linked stations show up by themselves when they link), or null.
+function nl_last_net_rf(array $net) {
+    $pick = null;
+    foreach (nl_all_nets() as $n) {   // newest first
+        if ($n['id'] === $net['id'] || (int)$n['start'] >= (int)$net['start']) continue;
+        $pick = $n; break;
+    }
+    if (!$pick) return null;
+    $out = [];
+    foreach ($pick['walkins'] ?? [] as $w) {
+        $c = nl_callsign($w['call'] ?? '');
+        if ($c === '' || isset($out[$c])) continue;
+        $out[$c] = ['name' => (string)($w['name'] ?? ''), 'loc' => (string)($w['loc'] ?? '')];
+    }
+    return $out ? [$pick, $out] : null;
+}
+
 // the RF regulars to show as tap buttons: called in on RF before, not checked in tonight, most often first
 function nl_regulars(array $known, array $rows, $max = 12) {
     $here = [];
@@ -855,6 +919,104 @@ function nl_page_head($title) {
     echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">';
     echo '<title>' . h($title) . '</title><link rel="stylesheet" href="style.css?v=' . h(NL_VERSION) . '"></head><body>';
 }
+
+// ---------------------------------------------------------------- instant name lookup (when a call sign is typed in)
+// Asked right when net control presses Add (or fixes a call sign with Edit), so the name shows at once.
+// QRZ.com first if a QRZ login was set up with --qrz, else (or if QRZ fails) HamDB.org (free, no account).
+// Returns [name, place], ['', ''] when nobody knows the call sign, or null when no site answered.
+
+function nl_http($url, $post = null) {
+    static $t0 = null;
+    if ($t0 === null) $t0 = microtime(true);
+    if (microtime(true) - $t0 > 2 * NL_LOOKUP_SECS) return null;   // never keep net control waiting more than ~8 seconds in all
+    $o = ['http' => ['method' => $post === null ? 'GET' : 'POST', 'timeout' => NL_LOOKUP_SECS, 'ignore_errors' => false,
+                     'follow_location' => 1, 'max_redirects' => 3, 'user_agent' => 'asl3-net-logger/' . NL_VERSION,
+                     'header' => $post === null ? '' : "Content-Type: application/x-www-form-urlencoded\r\n",
+                     'content' => $post === null ? '' : http_build_query($post)]];
+    $r = @file_get_contents($url, false, stream_context_create($o), 0, 60000);
+    return $r === false ? null : $r;
+}
+
+// a name or town as people write it: "ROBERT  POORE" -> "Robert Poore"
+function nl_tidy_name($s) {
+    $s = trim(preg_replace('/\s+/', ' ', preg_replace('/[^\p{L}\p{N} .,\'-]+/u', ' ', (string)$s)));
+    return $s === '' ? '' : ucwords(strtolower($s), " -'");
+}
+
+function nl_place($town, $state, $country) {
+    $p = nl_tidy_name($town); $state = strtoupper(trim((string)$state)); $country = trim((string)$country);
+    if (preg_match('/^[A-Z]{2}$/', $state)) $p = trim($p . ', ' . $state, ', ');
+    elseif ($country !== '' && stripos($country, 'united states') === false) $p = trim($p . ', ' . nl_tidy_name($country), ', ');
+    return substr($p, 0, 60);
+}
+
+function nl_ask_hamdb($c) {
+    $j = nl_http(NL_HAMDB_URL . '/v1/' . rawurlencode($c) . '/json/asl3-net-logger');
+    if ($j === null) return null;
+    $h = json_decode($j, true)['hamdb'] ?? null;
+    if (!is_array($h)) return null;
+    $st = strtoupper((string)($h['messages']['status'] ?? ''));
+    $cs = $h['callsign'] ?? [];
+    if ($st === 'NOT_FOUND' || !is_array($cs) || strtoupper((string)($cs['call'] ?? '')) === 'NOT_FOUND') return ['', ''];
+    if ($st !== 'OK') return null;
+    $name = trim(nl_tidy_name($cs['fname'] ?? '') . ' ' . nl_tidy_name($cs['name'] ?? ''));
+    return [substr($name, 0, 60), nl_place($cs['addr2'] ?? '', $cs['state'] ?? '', $cs['country'] ?? '')];
+}
+
+// the QRZ login from /etc/net-logger-qrz.conf (QRZ_USER="..." and QRZ_PASS="..."), or null
+function nl_qrz_login() {
+    if (!is_readable(NL_QRZ_CONF)) return null;
+    $u = $p = '';
+    foreach (file(NL_QRZ_CONF, FILE_IGNORE_NEW_LINES) ?: [] as $ln) {
+        if (preg_match('/^\s*QRZ_USER\s*=\s*"?([^"]*)"?\s*$/', $ln, $m)) $u = trim($m[1]);
+        if (preg_match('/^\s*QRZ_PASS\s*=\s*"(.*)"\s*$/', $ln, $m) || preg_match('/^\s*QRZ_PASS\s*=\s*(\S+)\s*$/', $ln, $m)) $p = $m[1];
+    }
+    return ($u !== '' && $p !== '') ? [$u, $p] : null;
+}
+
+function nl_xml_tag($x, $t) { return preg_match('/<' . $t . '>(.*?)<\/' . $t . '>/s', $x, $m) ? html_entity_decode(trim($m[1]), ENT_QUOTES | ENT_XML1, 'UTF-8') : ''; }
+
+// log in to QRZ (the password is sent in the body of an HTTPS POST, never in the address); returns the session key or ''
+function nl_qrz_key($fresh = false) {
+    if (!$fresh && is_readable(NL_QRZ_KEY)) { $k = trim((string)@file_get_contents(NL_QRZ_KEY)); if ($k !== '') return $k; }
+    $l = nl_qrz_login();
+    if (!$l) return '';
+    $x = nl_http(NL_QRZ_URL, ['username' => $l[0], 'password' => $l[1], 'agent' => 'asl3-net-logger']);
+    $k = $x === null ? '' : nl_xml_tag($x, 'Key');
+    if ($k !== '' && preg_match('/^[0-9A-Za-z]{8,80}$/', $k)) { $old = umask(077); @file_put_contents(NL_QRZ_KEY, $k); umask($old); return $k; }
+    @unlink(NL_QRZ_KEY);
+    return '';
+}
+
+function nl_ask_qrz($c) {
+    for ($try = 0; $try < 2; $try++) {
+        $k = nl_qrz_key($try > 0);
+        if ($k === '') return null;
+        $x = nl_http(NL_QRZ_URL, ['s' => $k, 'callsign' => $c, 'agent' => 'asl3-net-logger']);
+        if ($x === null) return null;
+        if (strpos($x, '<Callsign>') !== false) {
+            $name = trim(nl_tidy_name(nl_xml_tag($x, 'fname')) . ' ' . nl_tidy_name(nl_xml_tag($x, 'name')));
+            return [substr($name, 0, 60), nl_place(nl_xml_tag($x, 'addr2'), nl_xml_tag($x, 'state'), nl_xml_tag($x, 'country'))];
+        }
+        $err = nl_xml_tag($x, 'Error');
+        if (stripos($err, 'not found') !== false) return ['', ''];
+        if (nl_xml_tag($x, 'Key') !== '') return null;   // some other answer while still logged in: let HamDB try
+        // no key in the answer = the session ended: log in again once
+    }
+    return null;
+}
+
+function nl_lookup_now($call) {
+    $c = nl_callsign($call);
+    if ($c === '') return null;
+    $w = nl_who($c);
+    if ($w[0] !== '') return [$w[0], $w[1] ?: $w[2]];   // the node already knows this one: no need to ask
+    if (is_readable(NL_CONF) && preg_match('/^\s*LOOKUP\s*=\s*"?off"?\s*$/mi', (string)@file_get_contents(NL_CONF))) return null;   // turned off
+    $q = nl_qrz_login() ? nl_ask_qrz($c) : null;
+    if ($q !== null && $q[0] !== '') return $q;
+    $h = nl_ask_hamdb($c);
+    return $h ?? $q;
+}
 NL_EOF_COMMON
 }
 emit_index() { cat <<'NL_EOF_INDEX'
@@ -891,6 +1053,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $t = time();
                 $net = ['id' => date('Ymd-His', $t), 'name' => nl_clean($_POST['name'] ?? '') ?: 'Net', 'node' => $node,
                         'netcontrol' => strtoupper(nl_clean($_POST['nc'] ?? '', 15)), 'start' => $t, 'walkins' => [], 'edits' => []];
+                // the call signs typed in at the last saved net go on the list, NOT checked in:
+                // net control taps Check in when each one comes on the air
+                $pre = ($last = nl_last_net_rf($net)) ? $last[1] : [];
+                foreach (nl_my_regulars() as $c => $name) if (!isset($pre[$c])) $pre[$c] = ['name' => $name, 'loc' => ''];   // My regulars too
+                foreach ($pre as $c => $v)
+                    $net['walkins'][] = ['call' => $c, 'name' => $v['name'], 'loc' => $v['loc'], 'note' => '', 'via' => 'RF', 'time' => $t, 'wait' => true];
                 if (nl_load_net($net['id'])) $msg = 'Please wait a second and press Start Net again.';
                 elseif (!nl_save_net($net) || @file_put_contents(NL_NETS . '/active.tmp', $net['id'] . ' ' . $node . "\n") === false
                         || !@rename(NL_NETS . '/active.tmp', NL_NETS . '/active')) $msg = 'Could not start the net (cannot write ' . NL_NETS . ').';
@@ -917,11 +1085,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $kn = nl_known()[nl_callsign($c)] ?? null;
                     if ($kn && nl_clean($_POST['name'] ?? '') === '') $_POST['name'] = $kn['name'];
                     if ($kn && nl_clean($_POST['loc'] ?? '') === '') $_POST['loc'] = $kn['loc'];
-                    $net['walkins'][] = ['call' => $c, 'name' => nl_clean($_POST['name'] ?? ''), 'loc' => nl_clean($_POST['loc'] ?? ''),
-                                         'note' => nl_clean($_POST['note'] ?? ''), 'via' => (($_POST['via'] ?? 'RF') === 'RF' ? 'RF' : 'hand'), 'time' => time()];
+                    // still no name: look it up online right now (QRZ if set up, else HamDB), so it shows at once
+                    if (nl_clean($_POST['name'] ?? '') === '' && ($lk = nl_lookup_now($c)) && $lk[0] !== '') {
+                        $_POST['name'] = $lk[0];
+                        if (nl_clean($_POST['loc'] ?? '') === '') $_POST['loc'] = $lk[1];
+                    }
+                    $wl = ['call' => $c, 'name' => nl_clean($_POST['name'] ?? ''), 'loc' => nl_clean($_POST['loc'] ?? ''),
+                           'note' => nl_clean($_POST['note'] ?? ''), 'via' => (($_POST['via'] ?? 'RF') === 'RF' ? 'RF' : 'hand'), 'time' => time()];
+                    // already on the list waiting: Check in that line instead of adding a second one
+                    $dup = null;
+                    foreach ($net['walkins'] ?? [] as $wi => $ww) if (!empty($ww['wait']) && nl_callsign($ww['call'] ?? '') === nl_callsign($c)) { $dup = $wi; break; }
+                    if ($dup !== null) { if (empty($wl['wait'])) { unset($net['walkins'][$dup]['wait'], $net['walkins'][$dup]['out']); $net['walkins'][$dup]['time'] = time(); } }
+                    else $net['walkins'][] = $wl;
                     nl_save_net($net);
                     header('Location: ./'); exit;
                 }
+            } elseif ($do === 'rfout') {
+                // an RF (typed-in) check-in checks out: the time out is stamped now. Tap again = back in.
+                $keys = array_slice(array_filter(explode(',', (string)($_POST['key'] ?? ''))), 0, 20);
+                $out = !empty($_POST['out']);
+                foreach ($keys as $k) if (preg_match('/^w([0-9]+)$/', $k, $m) && isset($net['walkins'][(int)$m[1]])) {
+                    $w = &$net['walkins'][(int)$m[1]];
+                    if (!empty($w['wait'])) { if (!$out) { unset($w['wait'], $w['out']); $w['time'] = time(); } }   // on the list: Check in now
+                    elseif ($out) $w['out'] = time();
+                    else unset($w['out']);
+                    unset($w);
+                }
+                nl_save_net($net);
+                header('Location: ./'); exit;
             } elseif ($do === 'ci') {
                 // tap to mark a linked station as an official check-in (tap again to take it back)
                 $keys = array_slice(array_filter(explode(',', (string)($_POST['key'] ?? ''))), 0, 20);
@@ -945,6 +1136,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // Delete: a typed check-in is removed; a linked station is left off this net's list and roster
                 // (its link times stay in the log, so nothing else changes).
                 $del = !empty($_POST['remove']);
+                // a call sign fixed with Edit and no name typed: look the new call sign up right away
+                if (!$del && $vals['call'] !== '' && $vals['name'] === '' && ($lk = nl_lookup_now($vals['call'])) && $lk[0] !== '') {
+                    $vals['name'] = $lk[0];
+                    if ($vals['loc'] === '') $vals['loc'] = $lk[1];
+                }
                 $drop = [];
                 foreach ($keys as $k) {
                     if (preg_match('/^w([0-9]+)$/', $k, $m) && isset($net['walkins'][(int)$m[1]])) {
@@ -977,16 +1173,21 @@ function live_table(array $net) {
     $on = 0; $ci = 0; $nw = 0; foreach ($rows as $x) { if ($x['on']) $on++; if ($x['ci']) $ci++; if (!empty($x['new'])) $nw++; }
     ob_start();
     echo '<p class="count"><b>' . $ci . '</b> checked in, <b>' . $on . '</b> linked now, <b>' . count($rows) . '</b> stations in all' . ($nw ? ', <b class="newc">' . $nw . ' new</b>' : '') . '. Updated ' . h(date('g:i:s A')) . '.</p>';
-    echo '<p class="dim">Tap <b>Check in</b> when a linked station checks in on the air. RF check-ins you type are checked in already.</p>';
+    echo '<p class="dim">Tap <b>Check in</b> when a linked station checks in on the air. Lines put on the list ahead of time are not checked in until you tap their <b>Check in</b>. Tap an RF check-in\'s <b>&#10003; RF</b> to check them out (tap <b>Out</b> to check back in).</p>';
     if (!$rows) { echo '<p class="dim">No one yet. Stations show up here a few seconds after they link to node ' . h($net['node']) . '.</p>'; return ob_get_clean(); }
     echo '<table class="list live"><thead><tr><th>#</th><th></th><th>Call</th><th>Name</th><th>Location</th><th>Node</th><th>In</th><th>Out</th><th>Min</th><th></th></tr></thead><tbody>';
     $i = 0;
     foreach ($rows as $x) {
         $i++;
-        $cls = $x['on'] ? 'on' : ($x['hand'] ? 'hand' : 'left');
+        $cls = $x['on'] ? 'on' : ($x['hand'] ? 'hand' . (!empty($x['rfout']) ? ' rfout' : '') . (!empty($x['waiting']) ? ' waiting' : '') : 'left');
         $call = $x['call'] !== '' ? '<a href="https://www.qrz.com/db/' . rawurlencode($x['call']) . '" target="_blank" rel="noopener">' . h($x['call']) . '</a>' : '<span class="dim">?</span>';
         $tok = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="ci"><input type="hidden" name="key" value="' . h(implode(',', $x['keys'])) . '">';
-        if ($x['hand']) $cib = '<span class="ci yes">&#10003; RF</span>';
+        $rfk = h(implode(',', array_filter($x['keys'], function ($k) { return $k[0] === 'w'; })));
+        $rft = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="rfout"><input type="hidden" name="key" value="' . $rfk . '">';
+        $rfl = strpos($x['via'], 'RF') !== false ? 'RF' : 'In';
+        if ($x['hand'] && !empty($x['waiting'])) $cib = '<form method="post">' . $rft . '<button class="ci">Check in</button></form>';
+        elseif ($x['hand'] && !empty($x['rfout'])) $cib = '<form method="post">' . $rft . '<button class="ci out" title="Checked out. Tap to check back in">Out<small>tap = back in</small></button></form>';
+        elseif ($x['hand']) $cib = '<form method="post">' . $rft . '<input type="hidden" name="out" value="1"><button class="ci yes" title="Checked in. Tap to check out">&#10003; ' . $rfl . '<small>tap = out</small></button></form>';
         elseif ($x['ci']) $cib = '<form method="post">' . $tok . '<button class="ci yes" title="Tap to undo">&#10003; In</button></form>';
         else $cib = '<form method="post">' . $tok . '<input type="hidden" name="on" value="1"><button class="ci">Check in</button></form>';
         if (!empty($x['new'])) $call .= ' <span class="newtag">New</span>';
@@ -994,7 +1195,7 @@ function live_table(array $net) {
         echo '<tr class="' . $cls . ($x['ci'] ? ' isci' : '') . (!empty($x['new']) ? ' isnew' : '') . (!empty($x['justin']) ? ' justin' : '') . '" data-k="' . h(implode(',', $x['keys'])) . '" data-c="' . h(strtoupper($x['call'])) . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
         echo '<td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
         echo '<td>' . ($x['hand'] ? '<span class="via">' . h($x['via']) . '</span>' : h($x['via'])) . '</td>';
-        echo '<td>' . h(nl_time($x['in'])) . '</td><td>' . ($x['on'] ? '<b>on now</b>' : ($x['hand'] ? '' : h(nl_time($x['out'])))) . '</td>';
+        echo '<td>' . (!empty($x['waiting']) ? '' : h(nl_time($x['in']))) . '</td><td>' . ($x['on'] ? '<b>on now</b>' : h(nl_time($x['out']))) . '</td>';
         echo '<td>' . h($x['mins'] === null ? '' : $x['mins']) . '</td>';
         echo '<td><button type="button" class="small" data-edit="' . h(json_encode(['key' => implode(',', $x['keys']), 'call' => $x['call'], 'name' => $x['name'], 'loc' => $x['loc'], 'note' => $x['note']])) . '">Edit</button></td></tr>';
     }
@@ -1007,14 +1208,9 @@ function live_table(array $net) {
 
 // tap-to-check-in buttons for RF regulars from earlier nets (each button sends its call sign as an RF check-in)
 function regulars_html(array $rows) {
-    global $net;
-    $regs = nl_regulars(nl_known_for($net), $rows);   // the top 12; everyone else is found by typing
-    if (!$regs) return '';
-    $o = '<p class="dim">Regulars: tap a call sign to check them in. Others: type the first letters in the RF box.</p><div class="regs">';
-    foreach ($regs as $c => $v)
-        $o .= '<button name="call" value="' . h($c) . '" title="' . h(trim($v['name'] . ' ' . $v['loc'])) . '">' . h($c)
-            . ($v['name'] !== '' ? '<small>' . h(explode(' ', $v['name'])[0]) . '</small>' : '') . '</button>';
-    return $o . '</div>';
+    // (0.6.2) the old tap-to-check-in buttons are gone: last time's call signs are put on the list,
+    // not checked in, when the net starts, and each line has its own Check in button.
+    return '';
 }
 
 if ($in && $net && ($_GET['part'] ?? '') === 'table') {
@@ -1045,7 +1241,7 @@ if (!$in) {
     // RF check-ins: stations on the repeater are not nodes, so Asterisk cannot see them. Net control types the call sign here.
     echo '<form method="post" class="box rf">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF">';
     echo '<label>RF check-in (through the repeater) <span class="row"><input name="call" maxlength="15" autocapitalize="characters" autocomplete="off" placeholder="Call sign" list="calls" required>';
-    echo '<button>Add</button></span></label><p class="dim">Type the call sign and press Add. The time is filled in for you. Calls from earlier nets pop up as you type.</p></form>';
+    echo '<button>Add</button></span></label><p class="dim">Type the call sign and press Add: they are checked in now (the time is filled in). Last time\'s call signs are already on the list below: just tap their <b>Check in</b>. Calls from earlier nets pop up as you type.</p></form>';
     $live = live_table($net);
     echo '<form method="post" class="box regbox" id="regs">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF"><div id="regin">' . regulars_html($ROWS) . '</div></form>';
     $merge = !isset($net['merge']) || $net['merge'];
@@ -1227,6 +1423,7 @@ $min = isset($_GET['min']) && in_array((int)$_GET['min'], $MINS, true) ? (int)$_
 $r = nl_roster($net, $all ? false : null);
 $sort = in_array($_GET['sort'] ?? '', ['name', 'time'], true) ? $_GET['sort'] : nl_sort_mode();
 $rows = $sort === 'name' ? nl_sort_by_name($r['rows']) : $r['rows'];
+$rows = array_values(array_filter($rows, function ($x) { return empty($x['waiting']); }));   // put on the list but never checked in: not on the roster
 $end = $net['end'] ?? 0;
 $ci = array_values(array_filter($rows, function ($x) { return $x['ci']; }));
 $linked = array_values(array_filter($rows, function ($x) { return !$x['ci']; }));
@@ -1393,6 +1590,10 @@ button.link { background: none; color: #1f3a5f; text-decoration: underline; padd
 .regs button small { font-weight: 400; font-size: .75em; color: #6b7587; }
 .switch { margin: 0 0 .6em; font-size: .9em; }
 .ci { padding: .35em .6em; font-size: .85em; background: #2e8b57; white-space: nowrap; }
+.ci small { display: block; font-size: .72em; font-weight: 400; opacity: .8; }
+button.ci.out { background: #eef0f3; color: #4a5568; border: 1px solid #9aa3b0; border-radius: 6px; display: inline-block; font-weight: 700; }
+.list tr.rfout td { color: #6b7587; }
+.list tr.waiting td { background: #f4f6f8; color: #6b7587; }
 button.ci.yes, span.ci.yes { background: #e6f4ea; color: #1e6b3f; border: 1px solid #2e8b57; border-radius: 6px; display: inline-block; font-weight: 700; }
 .list tr.isci td { font-weight: 600; }
 .list tr.isci .note, .list tr.isci .dim { font-weight: 400; }
@@ -1445,6 +1646,8 @@ for a in "$@"; do
     --check) MODE=check ;;
     --uninstall) MODE=uninstall ;;
     --password) PWSET=1 ;;
+    --qrz) QRZSET=on ;;
+    --qrz-off) QRZSET=off ;;
     --delete-nets) DELNETS=1 ;;
     --yes|-y) YES=1 ;;
     --help|-h) usage; exit 0 ;;
@@ -1470,6 +1673,8 @@ if [ "$MODE" = uninstall ]; then
   ours "$POLL" && rm -f "$POLL"
   if [ -d "$WEB" ] && grep -q "$MARK" "$WEB/index.php" 2>/dev/null; then rm -rf "$WEB" && note "removed the web page $WEB"; fi
   ours "$CONF" && rm -f "$CONF"
+  if [ -f "$QRZCONF" ] && ours "$QRZCONF"; then rm -f "$QRZCONF" && note "removed the QRZ login"; fi
+  rm -f "$NETS/qrz-session"
   if [ -d "$LOOK" ]; then rm -rf "$LOOK" && note "removed the names it looked up online"; fi
   if [ "$DELNETS" = 1 ] && [ -d "$DATA" ]; then rm -rf "$DATA" && note "deleted the saved nets"; fi
   say ""
@@ -1505,6 +1710,56 @@ if [ "$PWSET" = 1 ] && [ "$MODE" = install ] && [ ${#NODES[@]} = 0 ]; then
 fi
 
 # ----------------------------------------------------------------------
+#  QRZ.com login only (for looking up names when a call sign is typed in)
+# ----------------------------------------------------------------------
+if [ -n "$QRZSET" ]; then
+  [ -d "$WEB" ] && [ -d "$NETS" ] || die "ASL3 Net Logger is not installed yet."
+  ours "$QRZCONF" || die "$QRZCONF is already there and was not made by this installer. Nothing was changed."
+  if [ "$QRZSET" = off ]; then
+    rm -f "$QRZCONF" "$NETS/qrz-session"
+    say "QRZ.com is no longer used. Names are looked up on HamDB.org (free, no account)."
+    exit 0
+  fi
+  command -v php >/dev/null || die "PHP is missing."
+  say "Look up names on QRZ.com"
+  say "  Full names and towns need a QRZ 'XML Logbook Data' subscription. With a free QRZ"
+  say "  account QRZ sends only part of the details; HamDB.org fills in when QRZ has no name."
+  printf '\n  Your QRZ.com user name (usually your call sign): '
+  read -r QU </dev/tty || die "No user name was typed."
+  QU=$(printf '%s' "$QU" | tr -cd 'A-Za-z0-9._@/-' | cut -c1-60)
+  [ -n "$QU" ] || die "No user name was typed."
+  printf '  Your QRZ.com password (not shown): '
+  IFS= read -rs QP </dev/tty || die "No password was typed."
+  printf '\n'
+  [ -n "$QP" ] || die "No password was typed."
+  case $QP in *'"'*|*'\'*) die "Passwords with a \" or \\ in them cannot be used here." ;; esac
+  # check the login with QRZ now (the password goes to PHP on standard input, never on a command line)
+  R=$(printf '%s\n%s' "$QU" "$QP" | php -r '
+    $in = explode("\n", stream_get_contents(STDIN), 2);
+    $o = ["http" => ["method" => "POST", "timeout" => 10, "header" => "Content-Type: application/x-www-form-urlencoded\r\n",
+          "content" => http_build_query(["username" => $in[0], "password" => $in[1] ?? "", "agent" => "asl3-net-logger"])]];
+    $x = @file_get_contents("https://xmldata.qrz.com/xml/current/", false, stream_context_create($o));
+    if ($x === false) { echo "NONET"; exit; }
+    if (preg_match("/<Key>/", $x)) { preg_match("/<SubExp>(.*?)<\/SubExp>/", $x, $m); echo "OK|", trim($m[1] ?? ""); exit; }
+    preg_match("/<Error>(.*?)<\/Error>/", $x, $m); echo "BAD|", trim($m[1] ?? "no answer");' 2>/dev/null)
+  case $R in
+    OK*) S=${R#OK|}
+         if [ "$(printf '%s' "$S" | tr A-Z a-z)" = non-subscriber ]; then note "QRZ login works (free account: QRZ sends only part of the details)"
+         else note "QRZ login works (subscription until $S)"; fi ;;
+    NONET) warn "QRZ.com could not be reached just now. The login is saved anyway; check the internet on this node." ;;
+    *) die "QRZ did not accept that login (${R#BAD|}). Nothing was saved." ;;
+  esac
+  { echo "# $MARK"; echo "# QRZ.com login for ASL3 Net Logger name lookups. Only root and the web page can read it."
+    echo "# Remove it with:  sudo bash install-net-logger.sh --qrz-off"
+    printf 'QRZ_USER="%s"\nQRZ_PASS="%s"\n' "$QU" "$QP"; } > "$QRZCONF.tmp"
+  chown root:www-data "$QRZCONF.tmp"; chmod 640 "$QRZCONF.tmp"; mv -f "$QRZCONF.tmp" "$QRZCONF"
+  rm -f "$NETS/qrz-session"
+  note "QRZ login saved in $QRZCONF (readable only by root and the web page)"
+  say "Done. Call signs you type in on the net page are now looked up on QRZ.com first."
+  exit 0
+fi
+
+# ----------------------------------------------------------------------
 #  Checks (change nothing)
 # ----------------------------------------------------------------------
 [ ${#NODES[@]} -gt 0 ] || { usage; die "Type your node number after the file name."; }
@@ -1530,6 +1785,8 @@ for f in "$POLL" "$UNIT" "$CONF" "$WEB/index.php"; do
   ours "$f" || die "$f is already there and was not made by this installer. Nothing was changed."
 done
 UPDATE=0; [ -f "$UNIT" ] && UPDATE=1
+if [ -s "$QRZCONF" ]; then note "name lookup: QRZ.com (login set up), HamDB.org when QRZ has no name"
+else note "name lookup: HamDB.org (free). To use QRZ.com too: sudo bash $0 --qrz"; fi
 if [ "$UPDATE" = 1 ]; then note "Net Logger is already installed: this will update it to $VERSION (your password and saved nets are kept)"; fi
 
 say ""

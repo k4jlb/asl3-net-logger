@@ -96,6 +96,10 @@ printf '{"hamdb":{"callsign":{"call":"N0RF","fname":"ANN","name":"O\x27BRIEN-SMI
 round
 grep -q "^N0RF|Ann O'Brien-Smith|Toronto, ON|" "$CACHE" && ok "typed RF check-in looked up" || bad "typed RF check-in looked up"
 
+# 13b. a typed check-in that already has a name (the page looked it up on Add) is not asked again
+printf '{"id":"%s","walkins":[{"call":"K1HAS","name":"Already Named"}]}' "$ID2" > "$T/base/nets/$ID2.json"; touch -d '+3 sec' "$T/base/nets/$ID2.json"; round
+[ "$(calls K1HAS)" = 0 ] && ok "named typed check-in not looked up again" || bad "named typed check-in not looked up again"
+
 # 14. a name typed in My regulars is never looked up
 printf 'W1REG Bob\n' > "$T/base/nets/regulars.txt"
 printf '{"id":"%s","walkins":[{"call":"W1REG"}]}' "$ID2" > "$T/base/nets/$ID2.json"; touch -d '+5 sec' "$T/base/nets/$ID2.json"; round
@@ -109,6 +113,20 @@ echo '{"sort":"time","lookup":"off"}' > "$T/base/nets/settings.json"; echo 'NODE
 printf '{"id":"%s","walkins":[{"call":"K1ON"}]}' "$ID2" > "$T/base/nets/$ID2.json"; touch -d '+15 sec' "$T/base/nets/$ID2.json"; round
 [ "$(calls K1ON)" -ge 1 ] && ok "old page switch ignored: lookup stays on" || bad "old page switch ignored: lookup stays on"
 rm -f "$T/base/nets/settings.json"; unset NL_CONF
+
+# 15b. RF check-ins of an earlier net that still have no name are looked up when the logger starts
+rm -f "$T/base/nets/active"
+printf '{"id":"20261201-190000","walkins":[{"call":"KO4OBY","name":""}]}' > "$T/base/nets/20261201-190000.json"
+printf '{"hamdb":{"version":"1","callsign":{"call":"KO4OBY","fname":"Nicholas","mi":"A","name":"Gamotis","addr2":"Quinton","state":"VA","country":"United States"},"messages":{"status":"OK"}}}' > "$T/fake/hamdb/KO4OBY.json"
+round
+grep -q "^KO4OBY|Nicholas Gamotis|Quinton, VA|" "$CACHE" && ok "earlier net's RF check-in looked up at start" || bad "earlier net's RF check-in looked up at start"
+round
+[ "$(calls KO4OBY)" = 1 ] && ok "earlier net's call sign asked only once" || bad "earlier net's call sign asked only once ($(calls KO4OBY))"
+rm -f "$T/base/nets/20261201-190000.json"
+echo "$ID2 684973" > "$T/base/nets/active"
+
+# 15c. the old HamDB address (no /v1/) gives no names: the logger must use the /v1/ address
+grep -q "^K7RTP|Robert" "$CACHE" && ok "uses HamDB /v1/ address" || bad "uses HamDB /v1/ address"
 
 # 16. a net deleted on the web page: its old log is tidied up while idle; a kept net's log stays
 rm -f "$T/base/nets/active" "$T/base/nets/$ID2.json"

@@ -13,6 +13,12 @@ const NL_LIVE  = NL_BASE . '/live';
 const NL_LOOKUP = NL_BASE . '/lookup/names.txt';   // names the background logger looked up online (CALL|name|place|time)
 const NL_HASH  = NL_BASE . '/access.hash';
 const NL_CONF  = '/etc/net-logger.conf';
+// optional QRZ.com login (root:www-data, 640), made by: install-net-logger.sh --qrz. (The getenv() values are for the tests only.)
+define('NL_QRZ_CONF', getenv('NL_TEST_QRZ_CONF') ?: '/etc/net-logger-qrz.conf');
+define('NL_QRZ_KEY', getenv('NL_TEST_QRZ_KEY') ?: NL_NETS . '/qrz-session');   // QRZ's session key, kept so we log in only once in a while
+define('NL_QRZ_URL', getenv('NL_TEST_QRZ_URL') ?: 'https://xmldata.qrz.com/xml/current/');
+define('NL_HAMDB_URL', getenv('NL_TEST_HAMDB_URL') ?: 'https://api.hamdb.org');
+const NL_LOOKUP_SECS = 4;                          // each online question is given up after this many seconds
 const NL_ID_RE = '/^[0-9]{8}-[0-9]{6}$/';
 const NL_JUSTIN_SECS = 120;   // how long a station that just linked stays highlighted
 const NL_EVERY_GRACE = 15;    // stations seen in the first 15 seconds were already there at Start Net
@@ -262,9 +268,16 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
         // typed in by net control: RF check-ins through the repeater, or anyone the logger cannot see
         $c = $w['call'] ?? '';
         $pp = nl_who($c);
+        // checked out with the RF button, or still in at End Net (then out = the end of the net)
+        // a line put on the list ahead of time ("wait") is not checked in until net control taps Check in
+        $waiting = !empty($w['wait']);
+        $wi = (int)($w['time'] ?? $start);
+        $wo = (int)($w['out'] ?? 0);
+        $wout = $waiting ? 0 : ($wo > 0 ? max($wo, $wi) : ($end ? max($end, $wi) : 0));
         $rows[] = ['key' => 'w' . $i, 'node' => '', 'call' => $c, 'name' => ($w['name'] ?? '') ?: $pp[0], 'loc' => ($w['loc'] ?? '') ?: $pp[1] ?: $pp[2],
-                   'desc' => '', 'in' => (int)($w['time'] ?? $start), 'lastin' => 0, 'out' => 0, 'mins' => null, 'visits' => 1, 'on' => false,
-                   'note' => $w['note'] ?? '', 'hand' => true, 'ci' => true, 'via' => (($w['via'] ?? 'RF') === 'RF' ? 'RF' : 'by hand'), 'echolink' => false];
+                   'desc' => '', 'in' => $wi, 'lastin' => 0, 'out' => $wout, 'mins' => $waiting ? null : (int)round((($wout ?: time()) - $wi) / 60),
+                   'rfout' => !$waiting && $wo > 0, 'waiting' => $waiting, 'visits' => 1, 'on' => false,
+                   'note' => $w['note'] ?? '', 'hand' => true, 'ci' => !$waiting, 'via' => (($w['via'] ?? 'RF') === 'RF' ? 'RF' : 'by hand'), 'echolink' => false];
     }
     usort($rows, function ($a, $b) { return $a['in'] <=> $b['in'] ?: strcmp((string)$a['key'], (string)$b['key']); });
     foreach ($rows as &$x) { $x['key'] = (string)$x['key']; $x['keys'] = [$x['key']]; } unset($x);
@@ -298,6 +311,8 @@ function nl_merge_rows(array $rows) {
         $m['on'] = $m['on'] || $x['on'];
         $m['out'] = $m['on'] ? 0 : max($m['out'], $x['out']);
         if ($x['mins'] !== null) $m['mins'] = max((int)$m['mins'], $x['mins']);
+        $m['rfout'] = !empty($m['rfout']) || !empty($x['rfout']);
+        $m['waiting'] = !empty($m['waiting']) && !empty($x['waiting']);
         $m['hand'] = $m['hand'] && $x['hand'];
         $m['ci'] = $m['ci'] || $x['ci'];
         $m['lastin'] = max($m['lastin'], $x['lastin']);
@@ -315,7 +330,7 @@ function nl_summary(array &$net) {
     if (isset($net['summary']) && is_array($net['summary'])) return $net['summary'];
     $sum = [];
     foreach (nl_roster($net, false, false)['rows'] as $x)
-        if (($c = nl_callsign($x['call'])) !== '') $sum[] = [$c, $x['name'], $x['loc'], $x['hand'] ? $x['via'] : 'link'];
+        if (empty($x['waiting']) && ($c = nl_callsign($x['call'])) !== '') $sum[] = [$c, $x['name'], $x['loc'], $x['hand'] ? $x['via'] : 'link'];
     $net['summary'] = $sum;
     if (!empty($net['end'])) nl_save_net($net);   // nets from 0.1 get their summary the first time
     return $sum;
@@ -394,6 +409,25 @@ function nl_known_for(array $net) {
     return nl_known();
 }
 
+// The last saved net before this one (whenever it was, whatever its name, ended or not).
+// Returns [net, call sign => [name, loc]] of the ones typed in there (checked in or only put on the
+// list; linked stations show up by themselves when they link), or null.
+function nl_last_net_rf(array $net) {
+    $pick = null;
+    foreach (nl_all_nets() as $n) {   // newest first
+        if ($n['id'] === $net['id'] || (int)$n['start'] >= (int)$net['start']) continue;
+        $pick = $n; break;
+    }
+    if (!$pick) return null;
+    $out = [];
+    foreach ($pick['walkins'] ?? [] as $w) {
+        $c = nl_callsign($w['call'] ?? '');
+        if ($c === '' || isset($out[$c])) continue;
+        $out[$c] = ['name' => (string)($w['name'] ?? ''), 'loc' => (string)($w['loc'] ?? '')];
+    }
+    return $out ? [$pick, $out] : null;
+}
+
 // the RF regulars to show as tap buttons: called in on RF before, not checked in tonight, most often first
 function nl_regulars(array $known, array $rows, $max = 12) {
     $here = [];
@@ -440,3 +474,102 @@ function nl_page_head($title) {
     echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">';
     echo '<title>' . h($title) . '</title><link rel="stylesheet" href="style.css?v=' . h(NL_VERSION) . '"></head><body>';
 }
+
+// ---------------------------------------------------------------- instant name lookup (when a call sign is typed in)
+// Asked right when net control presses Add (or fixes a call sign with Edit), so the name shows at once.
+// QRZ.com first if a QRZ login was set up with --qrz, else (or if QRZ fails) HamDB.org (free, no account).
+// Returns [name, place], ['', ''] when nobody knows the call sign, or null when no site answered.
+
+function nl_http($url, $post = null) {
+    static $t0 = null;
+    if ($t0 === null) $t0 = microtime(true);
+    if (microtime(true) - $t0 > 2 * NL_LOOKUP_SECS) return null;   // never keep net control waiting more than ~8 seconds in all
+    $o = ['http' => ['method' => $post === null ? 'GET' : 'POST', 'timeout' => NL_LOOKUP_SECS, 'ignore_errors' => false,
+                     'follow_location' => 1, 'max_redirects' => 3, 'user_agent' => 'asl3-net-logger/' . NL_VERSION,
+                     'header' => $post === null ? '' : "Content-Type: application/x-www-form-urlencoded\r\n",
+                     'content' => $post === null ? '' : http_build_query($post)]];
+    $r = @file_get_contents($url, false, stream_context_create($o), 0, 60000);
+    return $r === false ? null : $r;
+}
+
+// a name or town as people write it: "ROBERT  POORE" -> "Robert Poore"
+function nl_tidy_name($s) {
+    $s = trim(preg_replace('/\s+/', ' ', preg_replace('/[^\p{L}\p{N} .,\'-]+/u', ' ', (string)$s)));
+    return $s === '' ? '' : ucwords(strtolower($s), " -'");
+}
+
+function nl_place($town, $state, $country) {
+    $p = nl_tidy_name($town); $state = strtoupper(trim((string)$state)); $country = trim((string)$country);
+    if (preg_match('/^[A-Z]{2}$/', $state)) $p = trim($p . ', ' . $state, ', ');
+    elseif ($country !== '' && stripos($country, 'united states') === false) $p = trim($p . ', ' . nl_tidy_name($country), ', ');
+    return substr($p, 0, 60);
+}
+
+function nl_ask_hamdb($c) {
+    $j = nl_http(NL_HAMDB_URL . '/v1/' . rawurlencode($c) . '/json/asl3-net-logger');
+    if ($j === null) return null;
+    $h = json_decode($j, true)['hamdb'] ?? null;
+    if (!is_array($h)) return null;
+    $st = strtoupper((string)($h['messages']['status'] ?? ''));
+    $cs = $h['callsign'] ?? [];
+    if ($st === 'NOT_FOUND' || !is_array($cs) || strtoupper((string)($cs['call'] ?? '')) === 'NOT_FOUND') return ['', ''];
+    if ($st !== 'OK') return null;
+    $name = trim(nl_tidy_name($cs['fname'] ?? '') . ' ' . nl_tidy_name($cs['name'] ?? ''));
+    return [substr($name, 0, 60), nl_place($cs['addr2'] ?? '', $cs['state'] ?? '', $cs['country'] ?? '')];
+}
+
+// the QRZ login from /etc/net-logger-qrz.conf (QRZ_USER="..." and QRZ_PASS="..."), or null
+function nl_qrz_login() {
+    if (!is_readable(NL_QRZ_CONF)) return null;
+    $u = $p = '';
+    foreach (file(NL_QRZ_CONF, FILE_IGNORE_NEW_LINES) ?: [] as $ln) {
+        if (preg_match('/^\s*QRZ_USER\s*=\s*"?([^"]*)"?\s*$/', $ln, $m)) $u = trim($m[1]);
+        if (preg_match('/^\s*QRZ_PASS\s*=\s*"(.*)"\s*$/', $ln, $m) || preg_match('/^\s*QRZ_PASS\s*=\s*(\S+)\s*$/', $ln, $m)) $p = $m[1];
+    }
+    return ($u !== '' && $p !== '') ? [$u, $p] : null;
+}
+
+function nl_xml_tag($x, $t) { return preg_match('/<' . $t . '>(.*?)<\/' . $t . '>/s', $x, $m) ? html_entity_decode(trim($m[1]), ENT_QUOTES | ENT_XML1, 'UTF-8') : ''; }
+
+// log in to QRZ (the password is sent in the body of an HTTPS POST, never in the address); returns the session key or ''
+function nl_qrz_key($fresh = false) {
+    if (!$fresh && is_readable(NL_QRZ_KEY)) { $k = trim((string)@file_get_contents(NL_QRZ_KEY)); if ($k !== '') return $k; }
+    $l = nl_qrz_login();
+    if (!$l) return '';
+    $x = nl_http(NL_QRZ_URL, ['username' => $l[0], 'password' => $l[1], 'agent' => 'asl3-net-logger']);
+    $k = $x === null ? '' : nl_xml_tag($x, 'Key');
+    if ($k !== '' && preg_match('/^[0-9A-Za-z]{8,80}$/', $k)) { $old = umask(077); @file_put_contents(NL_QRZ_KEY, $k); umask($old); return $k; }
+    @unlink(NL_QRZ_KEY);
+    return '';
+}
+
+function nl_ask_qrz($c) {
+    for ($try = 0; $try < 2; $try++) {
+        $k = nl_qrz_key($try > 0);
+        if ($k === '') return null;
+        $x = nl_http(NL_QRZ_URL, ['s' => $k, 'callsign' => $c, 'agent' => 'asl3-net-logger']);
+        if ($x === null) return null;
+        if (strpos($x, '<Callsign>') !== false) {
+            $name = trim(nl_tidy_name(nl_xml_tag($x, 'fname')) . ' ' . nl_tidy_name(nl_xml_tag($x, 'name')));
+            return [substr($name, 0, 60), nl_place(nl_xml_tag($x, 'addr2'), nl_xml_tag($x, 'state'), nl_xml_tag($x, 'country'))];
+        }
+        $err = nl_xml_tag($x, 'Error');
+        if (stripos($err, 'not found') !== false) return ['', ''];
+        if (nl_xml_tag($x, 'Key') !== '') return null;   // some other answer while still logged in: let HamDB try
+        // no key in the answer = the session ended: log in again once
+    }
+    return null;
+}
+
+function nl_lookup_now($call) {
+    $c = nl_callsign($call);
+    if ($c === '') return null;
+    $w = nl_who($c);
+    if ($w[0] !== '') return [$w[0], $w[1] ?: $w[2]];   // the node already knows this one: no need to ask
+    if (is_readable(NL_CONF) && preg_match('/^\s*LOOKUP\s*=\s*"?off"?\s*$/mi', (string)@file_get_contents(NL_CONF))) return null;   // turned off
+    $q = nl_qrz_login() ? nl_ask_qrz($c) : null;
+    if ($q !== null && $q[0] !== '') return $q;
+    $h = nl_ask_hamdb($c);
+    return $h ?? $q;
+}
+
