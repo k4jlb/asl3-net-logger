@@ -102,6 +102,42 @@ LOOKUP="off"
 ```
 - Nothing about you or your node is sent, only the call sign being looked up.
 
+### Call signs you type in (RF and "more details") are looked up at once
+
+When you type a call sign and press **Add** (or fix a call sign with **Edit**) and your node
+does not know the name yet, the page looks it up **right then**, so the name and town are on
+the line as soon as the page comes back (a second or two; never more than about 8 seconds
+when the internet is slow). If no site answers, the background logger tries again a little
+later by itself. A call sign nobody knows (often a typo) stays blank: fix it with **Edit** and
+the new call sign is looked up.
+
+### Use your QRZ.com login (optional)
+
+Without anything set up, names come from HamDB.org (free). If you have a QRZ.com account you can
+have the page ask QRZ first. HamDB still fills in when QRZ has no name or cannot be reached.
+QRZ gives full names and towns only with a QRZ **XML Logbook Data** subscription; with a free
+QRZ account it sends only part of the details.
+
+Run these on the node. First get the installer:
+
+```
+cd /tmp && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-net-logger/main/install-net-logger.sh
+```
+
+Then set up the QRZ login. It asks for your QRZ user name and password (the password is not
+shown while you type), checks them with QRZ, and saves them in `/etc/net-logger-qrz.conf`,
+which only root and the web page can read:
+
+```
+sudo bash /tmp/install-net-logger.sh --qrz
+```
+
+**DO NOT RUN NOW** (only if you want to stop using QRZ and forget the login):
+
+```
+sudo bash /tmp/install-net-logger.sh --qrz-off
+```
+
 StumpyWare is **not** needed. Without it you still get call signs, locations and (with the
 online lookup) names; names can also be typed with Edit.
 
@@ -132,7 +168,7 @@ What it does, in order:
 Fingerprint (sha256) of `install-net-logger.sh` 0.6.2:
 
 ```
-9f1156ee18d7a389eb327f7ec0adbe77c76bd74acfb92f63f3ebeab70a3281e7
+cee596ddb5e7ee1f4758674a84c594702c6399e0d4e299687e54d99e65218b1d
 ```
 
 When it is done it prints the address of the page, for example

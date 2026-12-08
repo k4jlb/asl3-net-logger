@@ -96,6 +96,10 @@ printf '{"hamdb":{"callsign":{"call":"N0RF","fname":"ANN","name":"O\x27BRIEN-SMI
 round
 grep -q "^N0RF|Ann O'Brien-Smith|Toronto, ON|" "$CACHE" && ok "typed RF check-in looked up" || bad "typed RF check-in looked up"
 
+# 13b. a typed check-in that already has a name (the page looked it up on Add) is not asked again
+printf '{"id":"%s","walkins":[{"call":"K1HAS","name":"Already Named"}]}' "$ID2" > "$T/base/nets/$ID2.json"; touch -d '+3 sec' "$T/base/nets/$ID2.json"; round
+[ "$(calls K1HAS)" = 0 ] && ok "named typed check-in not looked up again" || bad "named typed check-in not looked up again"
+
 # 14. a name typed in My regulars is never looked up
 printf 'W1REG Bob\n' > "$T/base/nets/regulars.txt"
 printf '{"id":"%s","walkins":[{"call":"W1REG"}]}' "$ID2" > "$T/base/nets/$ID2.json"; touch -d '+5 sec' "$T/base/nets/$ID2.json"; round

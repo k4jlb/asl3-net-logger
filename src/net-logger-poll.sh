@@ -155,13 +155,22 @@ want_station() {
   return 0
 }
 
+# the typed-in call signs of a net's file that still have no name (the web page looks most of them up
+# itself when Add is pressed; this catches the ones it could not reach, and older nets)
+typed_calls() {
+  php -r '$n = json_decode((string)@file_get_contents($argv[1]), true);
+    if (!is_array($n)) exit;
+    foreach (($n["walkins"] ?? []) as $w) if (is_array($w) && trim((string)($w["name"] ?? "")) === "") echo preg_replace("/[^A-Za-z0-9\/-]/", "", (string)($w["call"] ?? "")), "\n";
+    foreach (($n["edits"] ?? []) as $e) if (is_array($e) && ($e["call"] ?? "") !== "" && trim((string)($e["name"] ?? "")) === "") echo preg_replace("/[^A-Za-z0-9\/-]/", "", (string)$e["call"]), "\n";' "$1" 2>/dev/null
+}
+
 # RF check-ins net control typed: their call signs come from the net's file (read only when it changed)
 want_typed() {
   local f=$BASE/nets/$cur_id.json m c
   m=$(stat -c %Y "$f" 2>/dev/null) || return 0
   [ "$m" = "$net_mtime" ] && return 0
   net_mtime=$m
-  while read -r c; do want "$c"; done < <(grep -o '"call": *"[^"]*"' "$f" 2>/dev/null | sed 's/.*"\([^"]*\)"$/\1/')
+  while read -r c; do want "$c"; done < <(typed_calls "$f")
 }
 
 # once when the logger starts: RF check-ins typed in the last nets that still have no name
@@ -169,7 +178,7 @@ want_typed() {
 want_past() {
   local f c
   for f in $(ls -1 "$BASE"/nets/[0-9]*-[0-9]*.json 2>/dev/null | sort | tail -n "$PAST_NETS"); do
-    while read -r c; do want "$c"; done < <(grep -o '"call": *"[^"]*"' "$f" 2>/dev/null | sed 's/.*"\([^"]*\)"$/\1/')
+    while read -r c; do want "$c"; done < <(typed_calls "$f")
   done
   return 0
 }

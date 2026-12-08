@@ -57,6 +57,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $kn = nl_known()[nl_callsign($c)] ?? null;
                     if ($kn && nl_clean($_POST['name'] ?? '') === '') $_POST['name'] = $kn['name'];
                     if ($kn && nl_clean($_POST['loc'] ?? '') === '') $_POST['loc'] = $kn['loc'];
+                    // still no name: look it up online right now (QRZ if set up, else HamDB), so it shows at once
+                    if (nl_clean($_POST['name'] ?? '') === '' && ($lk = nl_lookup_now($c)) && $lk[0] !== '') {
+                        $_POST['name'] = $lk[0];
+                        if (nl_clean($_POST['loc'] ?? '') === '') $_POST['loc'] = $lk[1];
+                    }
                     $net['walkins'][] = ['call' => $c, 'name' => nl_clean($_POST['name'] ?? ''), 'loc' => nl_clean($_POST['loc'] ?? ''),
                                          'note' => nl_clean($_POST['note'] ?? ''), 'via' => (($_POST['via'] ?? 'RF') === 'RF' ? 'RF' : 'hand'), 'time' => time()];
                     nl_save_net($net);
@@ -85,6 +90,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // Delete: a typed check-in is removed; a linked station is left off this net's list and roster
                 // (its link times stay in the log, so nothing else changes).
                 $del = !empty($_POST['remove']);
+                // a call sign fixed with Edit and no name typed: look the new call sign up right away
+                if (!$del && $vals['call'] !== '' && $vals['name'] === '' && ($lk = nl_lookup_now($vals['call'])) && $lk[0] !== '') {
+                    $vals['name'] = $lk[0];
+                    if ($vals['loc'] === '') $vals['loc'] = $lk[1];
+                }
                 $drop = [];
                 foreach ($keys as $k) {
                     if (preg_match('/^w([0-9]+)$/', $k, $m) && isset($net['walkins'][(int)$m[1]])) {
