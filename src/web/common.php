@@ -269,13 +269,15 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
         $c = $w['call'] ?? '';
         $pp = nl_who($c);
         // checked out with the RF button, or still in at End Net (then out = the end of the net)
+        // a line put on the list ahead of time ("wait") is not checked in until net control taps Check in
+        $waiting = !empty($w['wait']);
         $wi = (int)($w['time'] ?? $start);
         $wo = (int)($w['out'] ?? 0);
-        $wout = $wo > 0 ? max($wo, $wi) : ($end ? max($end, $wi) : 0);
+        $wout = $waiting ? 0 : ($wo > 0 ? max($wo, $wi) : ($end ? max($end, $wi) : 0));
         $rows[] = ['key' => 'w' . $i, 'node' => '', 'call' => $c, 'name' => ($w['name'] ?? '') ?: $pp[0], 'loc' => ($w['loc'] ?? '') ?: $pp[1] ?: $pp[2],
-                   'desc' => '', 'in' => $wi, 'lastin' => 0, 'out' => $wout, 'mins' => (int)round((($wout ?: time()) - $wi) / 60),
-                   'rfout' => $wo > 0, 'visits' => 1, 'on' => false,
-                   'note' => $w['note'] ?? '', 'hand' => true, 'ci' => true, 'via' => (($w['via'] ?? 'RF') === 'RF' ? 'RF' : 'by hand'), 'echolink' => false];
+                   'desc' => '', 'in' => $wi, 'lastin' => 0, 'out' => $wout, 'mins' => $waiting ? null : (int)round((($wout ?: time()) - $wi) / 60),
+                   'rfout' => !$waiting && $wo > 0, 'waiting' => $waiting, 'visits' => 1, 'on' => false,
+                   'note' => $w['note'] ?? '', 'hand' => true, 'ci' => !$waiting, 'via' => (($w['via'] ?? 'RF') === 'RF' ? 'RF' : 'by hand'), 'echolink' => false];
     }
     usort($rows, function ($a, $b) { return $a['in'] <=> $b['in'] ?: strcmp((string)$a['key'], (string)$b['key']); });
     foreach ($rows as &$x) { $x['key'] = (string)$x['key']; $x['keys'] = [$x['key']]; } unset($x);
@@ -310,6 +312,7 @@ function nl_merge_rows(array $rows) {
         $m['out'] = $m['on'] ? 0 : max($m['out'], $x['out']);
         if ($x['mins'] !== null) $m['mins'] = max((int)$m['mins'], $x['mins']);
         $m['rfout'] = !empty($m['rfout']) || !empty($x['rfout']);
+        $m['waiting'] = !empty($m['waiting']) && !empty($x['waiting']);
         $m['hand'] = $m['hand'] && $x['hand'];
         $m['ci'] = $m['ci'] || $x['ci'];
         $m['lastin'] = max($m['lastin'], $x['lastin']);
@@ -327,7 +330,7 @@ function nl_summary(array &$net) {
     if (isset($net['summary']) && is_array($net['summary'])) return $net['summary'];
     $sum = [];
     foreach (nl_roster($net, false, false)['rows'] as $x)
-        if (($c = nl_callsign($x['call'])) !== '') $sum[] = [$c, $x['name'], $x['loc'], $x['hand'] ? $x['via'] : 'link'];
+        if (empty($x['waiting']) && ($c = nl_callsign($x['call'])) !== '') $sum[] = [$c, $x['name'], $x['loc'], $x['hand'] ? $x['via'] : 'link'];
     $net['summary'] = $sum;
     if (!empty($net['end'])) nl_save_net($net);   // nets from 0.1 get their summary the first time
     return $sum;
@@ -407,8 +410,8 @@ function nl_known_for(array $net) {
 }
 
 // The last saved net before this one (whenever it was, whatever its name, ended or not).
-// Returns [net, call sign => [name, loc]] of the ones typed in on RF or by hand there
-// (linked stations show up by themselves when they link), or null.
+// Returns [net, call sign => [name, loc]] of the ones typed in there (checked in or only put on the
+// list; linked stations show up by themselves when they link), or null.
 function nl_last_net_rf(array $net) {
     $pick = null;
     foreach (nl_all_nets() as $n) {   // newest first
@@ -417,10 +420,10 @@ function nl_last_net_rf(array $net) {
     }
     if (!$pick) return null;
     $out = [];
-    foreach (nl_summary($pick) as $l) {
-        [$c, $name, $loc, $via] = $l + ['', '', '', ''];
-        if ($via === 'link' || isset($out[$c])) continue;
-        $out[$c] = ['name' => $name, 'loc' => $loc];
+    foreach ($pick['walkins'] ?? [] as $w) {
+        $c = nl_callsign($w['call'] ?? '');
+        if ($c === '' || isset($out[$c])) continue;
+        $out[$c] = ['name' => (string)($w['name'] ?? ''), 'loc' => (string)($w['loc'] ?? '')];
     }
     return $out ? [$pick, $out] : null;
 }

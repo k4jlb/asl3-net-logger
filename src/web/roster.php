@@ -23,6 +23,7 @@ $min = isset($_GET['min']) && in_array((int)$_GET['min'], $MINS, true) ? (int)$_
 $r = nl_roster($net, $all ? false : null);
 $sort = in_array($_GET['sort'] ?? '', ['name', 'time'], true) ? $_GET['sort'] : nl_sort_mode();
 $rows = $sort === 'name' ? nl_sort_by_name($r['rows']) : $r['rows'];
+$rows = array_values(array_filter($rows, function ($x) { return empty($x['waiting']); }));   // put on the list but never checked in: not on the roster
 $end = $net['end'] ?? 0;
 $ci = array_values(array_filter($rows, function ($x) { return $x['ci']; }));
 $linked = array_values(array_filter($rows, function ($x) { return !$x['ci']; }));

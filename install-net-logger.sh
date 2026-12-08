@@ -714,13 +714,15 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
         $c = $w['call'] ?? '';
         $pp = nl_who($c);
         // checked out with the RF button, or still in at End Net (then out = the end of the net)
+        // a line put on the list ahead of time ("wait") is not checked in until net control taps Check in
+        $waiting = !empty($w['wait']);
         $wi = (int)($w['time'] ?? $start);
         $wo = (int)($w['out'] ?? 0);
-        $wout = $wo > 0 ? max($wo, $wi) : ($end ? max($end, $wi) : 0);
+        $wout = $waiting ? 0 : ($wo > 0 ? max($wo, $wi) : ($end ? max($end, $wi) : 0));
         $rows[] = ['key' => 'w' . $i, 'node' => '', 'call' => $c, 'name' => ($w['name'] ?? '') ?: $pp[0], 'loc' => ($w['loc'] ?? '') ?: $pp[1] ?: $pp[2],
-                   'desc' => '', 'in' => $wi, 'lastin' => 0, 'out' => $wout, 'mins' => (int)round((($wout ?: time()) - $wi) / 60),
-                   'rfout' => $wo > 0, 'visits' => 1, 'on' => false,
-                   'note' => $w['note'] ?? '', 'hand' => true, 'ci' => true, 'via' => (($w['via'] ?? 'RF') === 'RF' ? 'RF' : 'by hand'), 'echolink' => false];
+                   'desc' => '', 'in' => $wi, 'lastin' => 0, 'out' => $wout, 'mins' => $waiting ? null : (int)round((($wout ?: time()) - $wi) / 60),
+                   'rfout' => !$waiting && $wo > 0, 'waiting' => $waiting, 'visits' => 1, 'on' => false,
+                   'note' => $w['note'] ?? '', 'hand' => true, 'ci' => !$waiting, 'via' => (($w['via'] ?? 'RF') === 'RF' ? 'RF' : 'by hand'), 'echolink' => false];
     }
     usort($rows, function ($a, $b) { return $a['in'] <=> $b['in'] ?: strcmp((string)$a['key'], (string)$b['key']); });
     foreach ($rows as &$x) { $x['key'] = (string)$x['key']; $x['keys'] = [$x['key']]; } unset($x);
@@ -755,6 +757,7 @@ function nl_merge_rows(array $rows) {
         $m['out'] = $m['on'] ? 0 : max($m['out'], $x['out']);
         if ($x['mins'] !== null) $m['mins'] = max((int)$m['mins'], $x['mins']);
         $m['rfout'] = !empty($m['rfout']) || !empty($x['rfout']);
+        $m['waiting'] = !empty($m['waiting']) && !empty($x['waiting']);
         $m['hand'] = $m['hand'] && $x['hand'];
         $m['ci'] = $m['ci'] || $x['ci'];
         $m['lastin'] = max($m['lastin'], $x['lastin']);
@@ -772,7 +775,7 @@ function nl_summary(array &$net) {
     if (isset($net['summary']) && is_array($net['summary'])) return $net['summary'];
     $sum = [];
     foreach (nl_roster($net, false, false)['rows'] as $x)
-        if (($c = nl_callsign($x['call'])) !== '') $sum[] = [$c, $x['name'], $x['loc'], $x['hand'] ? $x['via'] : 'link'];
+        if (empty($x['waiting']) && ($c = nl_callsign($x['call'])) !== '') $sum[] = [$c, $x['name'], $x['loc'], $x['hand'] ? $x['via'] : 'link'];
     $net['summary'] = $sum;
     if (!empty($net['end'])) nl_save_net($net);   // nets from 0.1 get their summary the first time
     return $sum;
@@ -852,8 +855,8 @@ function nl_known_for(array $net) {
 }
 
 // The last saved net before this one (whenever it was, whatever its name, ended or not).
-// Returns [net, call sign => [name, loc]] of the ones typed in on RF or by hand there
-// (linked stations show up by themselves when they link), or null.
+// Returns [net, call sign => [name, loc]] of the ones typed in there (checked in or only put on the
+// list; linked stations show up by themselves when they link), or null.
 function nl_last_net_rf(array $net) {
     $pick = null;
     foreach (nl_all_nets() as $n) {   // newest first
@@ -862,10 +865,10 @@ function nl_last_net_rf(array $net) {
     }
     if (!$pick) return null;
     $out = [];
-    foreach (nl_summary($pick) as $l) {
-        [$c, $name, $loc, $via] = $l + ['', '', '', ''];
-        if ($via === 'link' || isset($out[$c])) continue;
-        $out[$c] = ['name' => $name, 'loc' => $loc];
+    foreach ($pick['walkins'] ?? [] as $w) {
+        $c = nl_callsign($w['call'] ?? '');
+        if ($c === '' || isset($out[$c])) continue;
+        $out[$c] = ['name' => (string)($w['name'] ?? ''), 'loc' => (string)($w['loc'] ?? '')];
     }
     return $out ? [$pick, $out] : null;
 }
@@ -1050,6 +1053,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $t = time();
                 $net = ['id' => date('Ymd-His', $t), 'name' => nl_clean($_POST['name'] ?? '') ?: 'Net', 'node' => $node,
                         'netcontrol' => strtoupper(nl_clean($_POST['nc'] ?? '', 15)), 'start' => $t, 'walkins' => [], 'edits' => []];
+                // the call signs typed in at the last saved net go on the list, NOT checked in:
+                // net control taps Check in when each one comes on the air
+                if ($last = nl_last_net_rf($net))
+                    foreach ($last[1] as $c => $v)
+                        $net['walkins'][] = ['call' => $c, 'name' => $v['name'], 'loc' => $v['loc'], 'note' => '', 'via' => 'RF', 'time' => $t, 'wait' => true];
                 if (nl_load_net($net['id'])) $msg = 'Please wait a second and press Start Net again.';
                 elseif (!nl_save_net($net) || @file_put_contents(NL_NETS . '/active.tmp', $net['id'] . ' ' . $node . "\n") === false
                         || !@rename(NL_NETS . '/active.tmp', NL_NETS . '/active')) $msg = 'Could not start the net (cannot write ' . NL_NETS . ').';
@@ -1081,8 +1089,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $_POST['name'] = $lk[0];
                         if (nl_clean($_POST['loc'] ?? '') === '') $_POST['loc'] = $lk[1];
                     }
-                    $net['walkins'][] = ['call' => $c, 'name' => nl_clean($_POST['name'] ?? ''), 'loc' => nl_clean($_POST['loc'] ?? ''),
-                                         'note' => nl_clean($_POST['note'] ?? ''), 'via' => (($_POST['via'] ?? 'RF') === 'RF' ? 'RF' : 'hand'), 'time' => time()];
+                    $wl = ['call' => $c, 'name' => nl_clean($_POST['name'] ?? ''), 'loc' => nl_clean($_POST['loc'] ?? ''),
+                           'note' => nl_clean($_POST['note'] ?? ''), 'via' => (($_POST['via'] ?? 'RF') === 'RF' ? 'RF' : 'hand'), 'time' => time()];
+                    if (($_POST['how'] ?? '') === 'list') $wl['wait'] = true;   // "Add to list": on the list, not checked in yet
+                    // already on the list waiting: Check in that line instead of adding a second one
+                    $dup = null;
+                    foreach ($net['walkins'] ?? [] as $wi => $ww) if (!empty($ww['wait']) && nl_callsign($ww['call'] ?? '') === nl_callsign($c)) { $dup = $wi; break; }
+                    if ($dup !== null) { if (empty($wl['wait'])) { unset($net['walkins'][$dup]['wait'], $net['walkins'][$dup]['out']); $net['walkins'][$dup]['time'] = time(); } }
+                    else $net['walkins'][] = $wl;
                     nl_save_net($net);
                     header('Location: ./'); exit;
                 }
@@ -1091,8 +1105,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $keys = array_slice(array_filter(explode(',', (string)($_POST['key'] ?? ''))), 0, 20);
                 $out = !empty($_POST['out']);
                 foreach ($keys as $k) if (preg_match('/^w([0-9]+)$/', $k, $m) && isset($net['walkins'][(int)$m[1]])) {
-                    if ($out) $net['walkins'][(int)$m[1]]['out'] = time();
-                    else unset($net['walkins'][(int)$m[1]]['out']);
+                    $w = &$net['walkins'][(int)$m[1]];
+                    if (!empty($w['wait'])) { if (!$out) { unset($w['wait'], $w['out']); $w['time'] = time(); } }   // on the list: Check in now
+                    elseif ($out) $w['out'] = time();
+                    else unset($w['out']);
+                    unset($w);
                 }
                 nl_save_net($net);
                 header('Location: ./'); exit;
@@ -1156,19 +1173,20 @@ function live_table(array $net) {
     $on = 0; $ci = 0; $nw = 0; foreach ($rows as $x) { if ($x['on']) $on++; if ($x['ci']) $ci++; if (!empty($x['new'])) $nw++; }
     ob_start();
     echo '<p class="count"><b>' . $ci . '</b> checked in, <b>' . $on . '</b> linked now, <b>' . count($rows) . '</b> stations in all' . ($nw ? ', <b class="newc">' . $nw . ' new</b>' : '') . '. Updated ' . h(date('g:i:s A')) . '.</p>';
-    echo '<p class="dim">Tap <b>Check in</b> when a linked station checks in on the air. RF check-ins you type are checked in already; tap their <b>&#10003; RF</b> to check them out (tap <b>Out</b> to check back in).</p>';
+    echo '<p class="dim">Tap <b>Check in</b> when a linked station checks in on the air. Lines put on the list ahead of time are not checked in until you tap their <b>Check in</b>. Tap an RF check-in\'s <b>&#10003; RF</b> to check them out (tap <b>Out</b> to check back in).</p>';
     if (!$rows) { echo '<p class="dim">No one yet. Stations show up here a few seconds after they link to node ' . h($net['node']) . '.</p>'; return ob_get_clean(); }
     echo '<table class="list live"><thead><tr><th>#</th><th></th><th>Call</th><th>Name</th><th>Location</th><th>Node</th><th>In</th><th>Out</th><th>Min</th><th></th></tr></thead><tbody>';
     $i = 0;
     foreach ($rows as $x) {
         $i++;
-        $cls = $x['on'] ? 'on' : ($x['hand'] ? 'hand' . (!empty($x['rfout']) ? ' rfout' : '') : 'left');
+        $cls = $x['on'] ? 'on' : ($x['hand'] ? 'hand' . (!empty($x['rfout']) ? ' rfout' : '') . (!empty($x['waiting']) ? ' waiting' : '') : 'left');
         $call = $x['call'] !== '' ? '<a href="https://www.qrz.com/db/' . rawurlencode($x['call']) . '" target="_blank" rel="noopener">' . h($x['call']) . '</a>' : '<span class="dim">?</span>';
         $tok = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="ci"><input type="hidden" name="key" value="' . h(implode(',', $x['keys'])) . '">';
         $rfk = h(implode(',', array_filter($x['keys'], function ($k) { return $k[0] === 'w'; })));
         $rft = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="rfout"><input type="hidden" name="key" value="' . $rfk . '">';
         $rfl = strpos($x['via'], 'RF') !== false ? 'RF' : 'In';
-        if ($x['hand'] && !empty($x['rfout'])) $cib = '<form method="post">' . $rft . '<button class="ci out" title="Checked out. Tap to check back in">Out<small>tap = back in</small></button></form>';
+        if ($x['hand'] && !empty($x['waiting'])) $cib = '<form method="post">' . $rft . '<button class="ci">Check in</button></form>';
+        elseif ($x['hand'] && !empty($x['rfout'])) $cib = '<form method="post">' . $rft . '<button class="ci out" title="Checked out. Tap to check back in">Out<small>tap = back in</small></button></form>';
         elseif ($x['hand']) $cib = '<form method="post">' . $rft . '<input type="hidden" name="out" value="1"><button class="ci yes" title="Checked in. Tap to check out">&#10003; ' . $rfl . '<small>tap = out</small></button></form>';
         elseif ($x['ci']) $cib = '<form method="post">' . $tok . '<button class="ci yes" title="Tap to undo">&#10003; In</button></form>';
         else $cib = '<form method="post">' . $tok . '<input type="hidden" name="on" value="1"><button class="ci">Check in</button></form>';
@@ -1177,7 +1195,7 @@ function live_table(array $net) {
         echo '<tr class="' . $cls . ($x['ci'] ? ' isci' : '') . (!empty($x['new']) ? ' isnew' : '') . (!empty($x['justin']) ? ' justin' : '') . '" data-k="' . h(implode(',', $x['keys'])) . '" data-c="' . h(strtoupper($x['call'])) . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
         echo '<td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
         echo '<td>' . ($x['hand'] ? '<span class="via">' . h($x['via']) . '</span>' : h($x['via'])) . '</td>';
-        echo '<td>' . h(nl_time($x['in'])) . '</td><td>' . ($x['on'] ? '<b>on now</b>' : h(nl_time($x['out']))) . '</td>';
+        echo '<td>' . (!empty($x['waiting']) ? '' : h(nl_time($x['in']))) . '</td><td>' . ($x['on'] ? '<b>on now</b>' : h(nl_time($x['out']))) . '</td>';
         echo '<td>' . h($x['mins'] === null ? '' : $x['mins']) . '</td>';
         echo '<td><button type="button" class="small" data-edit="' . h(json_encode(['key' => implode(',', $x['keys']), 'call' => $x['call'], 'name' => $x['name'], 'loc' => $x['loc'], 'note' => $x['note']])) . '">Edit</button></td></tr>';
     }
@@ -1245,7 +1263,7 @@ if (!$in) {
     // RF check-ins: stations on the repeater are not nodes, so Asterisk cannot see them. Net control types the call sign here.
     echo '<form method="post" class="box rf">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF">';
     echo '<label>RF check-in (through the repeater) <span class="row"><input name="call" maxlength="15" autocapitalize="characters" autocomplete="off" placeholder="Call sign" list="calls" required>';
-    echo '<button>Add</button></span></label><p class="dim">Type the call sign and press Add. The time is filled in for you. Calls from earlier nets pop up as you type.</p></form>';
+    echo '<button name="how" value="in">Check in</button><button name="how" value="list" class="secondary">Add to list</button></span></label><p class="dim"><b>Check in</b>: they are on the air now (the time is filled in). <b>Add to list</b>: put them on the list without checking them in; tap <b>Check in</b> on their line when they come on. Last time\'s RF call signs are put on the list for you when you press Start Net. Calls from earlier nets pop up as you type.</p></form>';
     $live = live_table($net);
     echo '<form method="post" class="box regbox" id="regs">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF"><div id="regin">' . regulars_html($ROWS) . '</div></form>';
     $merge = !isset($net['merge']) || $net['merge'];
@@ -1427,6 +1445,7 @@ $min = isset($_GET['min']) && in_array((int)$_GET['min'], $MINS, true) ? (int)$_
 $r = nl_roster($net, $all ? false : null);
 $sort = in_array($_GET['sort'] ?? '', ['name', 'time'], true) ? $_GET['sort'] : nl_sort_mode();
 $rows = $sort === 'name' ? nl_sort_by_name($r['rows']) : $r['rows'];
+$rows = array_values(array_filter($rows, function ($x) { return empty($x['waiting']); }));   // put on the list but never checked in: not on the roster
 $end = $net['end'] ?? 0;
 $ci = array_values(array_filter($rows, function ($x) { return $x['ci']; }));
 $linked = array_values(array_filter($rows, function ($x) { return !$x['ci']; }));
@@ -1596,6 +1615,8 @@ button.link { background: none; color: #1f3a5f; text-decoration: underline; padd
 .ci small { display: block; font-size: .72em; font-weight: 400; opacity: .8; }
 button.ci.out { background: #eef0f3; color: #4a5568; border: 1px solid #9aa3b0; border-radius: 6px; display: inline-block; font-weight: 700; }
 .list tr.rfout td { color: #6b7587; }
+.list tr.waiting td { background: #f4f6f8; color: #6b7587; }
+button.secondary { background: #eef0f3; color: #1f2937; border: 1px solid #9aa3b0; margin-left: .3em; }
 button.ci.yes, span.ci.yes { background: #e6f4ea; color: #1e6b3f; border: 1px solid #2e8b57; border-radius: 6px; display: inline-block; font-weight: 700; }
 .list tr.isci td { font-weight: 600; }
 .list tr.isci .note, .list tr.isci .dim { font-weight: 400; }
