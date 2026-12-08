@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.2 (2026-12-08)
+
+- **Name lookup fixed: RF check-ins now get names.** HamDB.org moved its address, and the old
+  one only answers "moved" with no names, so on 0.6.0 and 0.6.1 every online lookup failed
+  quietly. Linked stations still showed names because those came from StumpyWare Connect
+  Lookup, not from the online lookup. The logger now uses HamDB's new address (and follows a
+  move if it happens again). Nothing to set up and no account needed.
+- **Blank names from before are filled in.** When the logger starts (an update restarts it), RF
+  check-ins from the last 30 nets that still have no name are looked up too, once each, a few
+  a minute. Names show on the net page and on old rosters by themselves; no need to retype.
+- Note: HamDB covers US, Canada and a few other countries. A call sign it does not know (or a
+  typo) stays blank; use **Edit** on that line or add it to **My regulars**.
+
 ## 0.6.1 (2026-12-07)
 
 - **Search call sign.** A box just above the list on the net page. Type part of a call sign
