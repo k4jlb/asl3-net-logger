@@ -167,6 +167,32 @@ round
 [ -f "$T/base/live/$ID.events" ] && ok "kept net's log stays" || bad "kept net's log stays"
 [ ! -e "$T/base/live/$ID2.events" ] && [ ! -e "$T/base/live/$ID2.now" ] && ok "deleted net's log tidied" || bad "deleted net's log tidied"
 
+# 16b. the daily "newer version" check: saved once, not asked again while fresh, odd answers ignored
+VF=$T/base/lookup/latest-version.txt
+rm -f "$T/base/nets/active" "$VF"; echo "9.9.9" > "$T/fake/VERSION"
+round
+[ "$(cat "$VF" 2>/dev/null)" = "9.9.9" ] && ok "newest version saved" || bad "newest version saved"
+n1=$(grep -c '^VERSION$' "$T/fake/curl.log"); round
+[ "$(grep -c '^VERSION$' "$T/fake/curl.log")" = "$n1" ] && ok "version not asked again the same day" || bad "version not asked again the same day"
+touch -d '-2 days' "$VF"; echo '<html>9.9.10</html>' > "$T/fake/VERSION"; round
+[ "$(cat "$VF")" = "9.9.9" ] && ok "odd version answer ignored, old one kept" || bad "odd version answer ignored, old one kept"
+rm -f "$T/fake/VERSION"; touch -d '-2 days' "$VF"; round
+[ "$(cat "$VF")" = "9.9.9" ] && ok "no internet: old answer kept" || bad "no internet: old answer kept"
+echo 'UPDATE_CHECK="off"' > "$T/conf"; echo "9.9.11" > "$T/fake/VERSION"; n1=$(grep -c '^VERSION$' "$T/fake/curl.log")
+NL_CONF=$T/conf bash "$here/../src/net-logger-poll.sh"
+[ "$(grep -c '^VERSION$' "$T/fake/curl.log")" = "$n1" ] && [ ! -e "$VF" ] && ok "UPDATE_CHECK=off: not asked, notice removed" || bad "UPDATE_CHECK=off: not asked, notice removed"
+# the page header: red pulsing link only when GitHub has a higher number
+cur=$(tr -d ' \r\n' < "$here/../VERSION")
+hdr() { printf '%s\n' "$1" > "$T/latest"; NL_TEST_LATEST=$T/latest php -r '
+  $s = file_get_contents($argv[1]); $s = str_replace("@VERSION@", $argv[2], $s);
+  $f = sys_get_temp_dir() . "/nlc" . getmypid() . ".php"; file_put_contents($f, $s); include $f; unlink($f); echo nl_ver_html();' \
+  "$here/../src/web/common.php" "$cur" 2>&1; }
+o=$(hdr 99.0.0); [[ $o == *'class="ver upd"'*'#update'*'99.0.0 available'* ]] && ok "header: newer version shown in red with update link" || bad "header: newer version shown ($o)"
+o=$(hdr "$cur"); [[ $o == '<span class="ver">'*'</span>' ]] && ok "header: same version, plain" || bad "header: same version, plain ($o)"
+o=$(hdr 0.0.1); [[ $o != *upd* ]] && ok "header: older number on GitHub, plain" || bad "header: older number on GitHub, plain"
+o=$(hdr '1.0<script>'); [[ $o != *upd* && $o != *script* ]] && ok "header: odd file ignored" || bad "header: odd file ignored"
+grep -q 'prefers-reduced-motion' "$here/../src/web/style.css" && ok "pulse respects reduced motion" || bad "pulse respects reduced motion"
+
 # 17. the web pages have no PHP errors
 for f in "$here"/../src/web/*.php; do php -l "$f" >/dev/null 2>&1 && ok "php ok: $(basename "$f")" || bad "php error: $(basename "$f")"; done
 

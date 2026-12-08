@@ -11,6 +11,12 @@ if [[ $url == *allmondb* ]]; then
   [ -f "$FAKE_DIR/allmondb.txt" ] && [ -n "$out" ] || exit 6
   cat "$FAKE_DIR/allmondb.txt" > "$out"; exit 0
 fi
+# the daily version check: answered from $FAKE_DIR/VERSION
+if [[ $url == */VERSION ]]; then
+  echo "VERSION" >> "$FAKE_DIR/curl.log"
+  [ -f "$FAKE_DIR/VERSION" ] || exit 6
+  cat "$FAKE_DIR/VERSION"; exit 0
+fi
 c=${url%/json/*}; c=${c##*/}
 echo "$c" >> "$FAKE_DIR/curl.log"
 [ -f "$FAKE_DIR/hamdb/$c.json" ] || exit 6

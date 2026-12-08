@@ -18,7 +18,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 nl_page_head('My regulars - Net Logger');
-echo '<header><h1>Net Logger</h1><span class="ver">' . h(NL_VERSION) . '</span></header><main>';
+echo '<header><h1>Net Logger</h1>' . nl_ver_html() . '</header><main>';
 echo '<p><a href="./">&larr; Back to the net</a></p>';
 if ($msg !== '') echo '<p class="warn">' . h($msg) . '</p>';
 if (isset($_GET['saved'])) echo '<p class="ok">Saved. ' . (int)$_GET['saved'] . ' call signs on your list.</p>';

@@ -25,6 +25,12 @@
 #  seconds, and after a failure (no internet) it waits 10 minutes. The
 #  lookup runs beside the logger, so it never slows the logging.
 #
+#  Once a day it also reads the newest published version number (one short
+#  line from GitHub) into /var/lib/net-logger/lookup/latest-version.txt, so the
+#  page can show "newer version available". Nothing is downloaded or installed,
+#  and nothing about this node is sent. UPDATE_CHECK="off" in the settings file
+#  turns it off.
+#
 #  Event lines (one per line, newest last):
 #    <epoch> START <node>     the first round of a new net
 #    <epoch> J <station>      a station was seen linked (joined)
@@ -58,6 +64,11 @@ NODELISTS=${NL_NODELISTS:-"/var/www/html/connect-lookup/names.txt /var/lib/aster
 ASTDB_URL=${NL_ASTDB_URL:-https://allmondb.allstarlink.org/allmondb.php}
 ASTDB_OWN=$LOOK/astdb.txt
 ASTDB_SYS=${NL_ASTDB_SYS:-/var/lib/asterisk/astdb.txt}
+# Once a day: the newest published version number (a one-line file on GitHub), so the page can show a
+# red "newer version available". Read-only notice: nothing is downloaded or installed. UPDATE_CHECK="off"
+# in /etc/net-logger.conf turns it off.
+VER_URL=${NL_VER_URL:-https://raw.githubusercontent.com/k4jlb/asl3-net-logger/main/VERSION}
+VER_FILE=$LOOK/latest-version.txt
 
 cur_id=""
 last_good=0
@@ -208,6 +219,27 @@ nodelist_step() {
   if [ "$ONCE" = 1 ]; then wait "$nl_pid" || true; nl_pid=""; fi
 }
 
+# the newest published version, at most once a day (after a failure: again in an hour), in the background
+vc_pid=""; vc_last=0
+vercheck_step() {
+  local t
+  if [ -n "$vc_pid" ]; then kill -0 "$vc_pid" 2>/dev/null && return 0; wait "$vc_pid" 2>/dev/null; vc_pid=""; fi
+  t=$(date +%s)
+  [ $((t - vc_last)) -ge 3600 ] || return 0
+  vc_last=$t
+  [ -x "$(command -v "$CURL" 2>/dev/null)" ] || return 0
+  grep -qiE '^[[:space:]]*UPDATE_CHECK[[:space:]]*=[[:space:]]*"?off"?[[:space:]]*$' "$CONF" 2>/dev/null && { rm -f "$VER_FILE"; return 0; }
+  [ -d "$LOOK" ] && [ -w "$LOOK" ] || return 0
+  [ -s "$VER_FILE" ] && [ -n "$(find "$VER_FILE" -mmin -1440 2>/dev/null)" ] && return 0
+  (
+    v=$("$CURL" -fsS -L --max-redirs 3 --max-time 15 --connect-timeout 8 --max-filesize 1000 -A "asl3-net-logger" "$VER_URL" 2>/dev/null \
+        | head -c 64 | head -n 1 | tr -d '\r[:space:]')
+    [[ $v =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || exit 1
+    printf '%s\n' "$v" > "$VER_FILE.tmp" && mv -f "$VER_FILE.tmp" "$VER_FILE"
+  ) & vc_pid=$!
+  if [ "$ONCE" = 1 ]; then wait "$vc_pid" || true; vc_pid=""; fi
+}
+
 # ask HamDB about one call sign; writes "CALL|name|place|time" (empty name = not found). Runs in the background.
 ask_one() {
   local c=$1 j line
@@ -295,6 +327,7 @@ while :; do
     cur_id=""; have=(); last_good=0; net_mtime=""
     lookup_step   # finish the ones still in line after End Net
     nodelist_step
+    vercheck_step
     tidy
     nap "$IDLE"; continue
   fi
@@ -340,5 +373,6 @@ while :; do
   want_typed
   lookup_step
   nodelist_step
+  vercheck_step
   nap "$EVERY"
 done

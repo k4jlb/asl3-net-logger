@@ -2,8 +2,12 @@
 * { box-sizing: border-box; }
 body { margin: 0; font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1d2330; background: #f4f6f9; }
 header { display: flex; align-items: baseline; gap: .6em; padding: .6em 1em; background: #1f3a5f; color: #fff; }
-header h1 { margin: 0; font-size: 1.3em; }
+header h1 { margin: 0; font-size: 1.3em; white-space: nowrap; }
 header .ver { opacity: .6; font-size: .8em; }
+header a.ver.upd { opacity: 1; color: #ff7b7b; font-weight: 600; text-decoration: underline; animation: nlpulse 4s ease-in-out infinite; }
+header a.ver.upd:hover, header a.ver.upd:focus { animation: none; opacity: 1; }
+@keyframes nlpulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { header a.ver.upd { animation: none; } }
 header .hlink { margin-left: auto; color: #fff; }
 header .logout { margin-left: 1em; }
 textarea { font: 1.05em/1.4 ui-monospace, Menlo, Consolas, monospace; padding: .5em; border: 1px solid #b8c2d2; border-radius: 6px; width: 100%; }
