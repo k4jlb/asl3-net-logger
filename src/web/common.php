@@ -10,6 +10,8 @@ const NL_VERSION = '@VERSION@';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
+define('NL_LATEST', getenv('NL_TEST_LATEST') ?: NL_BASE . '/lookup/latest-version.txt');   // newest published version, saved once a day by the background logger
+const NL_UPDATE_URL = 'https://github.com/k4jlb/asl3-net-logger#update';
 const NL_LOOKUP = NL_BASE . '/lookup/names.txt';   // names the background logger looked up online (CALL|name|place|time)
 const NL_HASH  = NL_BASE . '/access.hash';
 const NL_CONF  = '/etc/net-logger.conf';
@@ -474,6 +476,23 @@ function nl_clean($s, $max = 60) {
     $s = preg_replace('/[\x00-\x1F\x7F]+/', ' ', (string)$s);
     $s = trim($s);
     return function_exists('mb_substr') ? mb_substr($s, 0, $max) : substr($s, 0, $max);
+}
+
+// ---------------------------------------------------------------- newer version notice
+// The background logger saves the newest published version number once a day. Only digits and dots
+// are accepted. Shown in the header: the version number gently fades in and out in red, with a link
+// to the update steps. Nothing is asked online here, so it never slows the page.
+function nl_newer_version() {
+    if (!is_readable(NL_LATEST)) return null;
+    $v = trim((string)@file_get_contents(NL_LATEST, false, null, 0, 64));
+    if (!preg_match('/^[0-9]+(\.[0-9]+){1,3}$/', $v)) return null;
+    return version_compare($v, NL_VERSION, '>') ? $v : null;
+}
+function nl_ver_html() {
+    $n = nl_newer_version();
+    if ($n === null) return '<span class="ver">' . h(NL_VERSION) . '</span>';
+    return '<a class="ver upd" href="' . h(NL_UPDATE_URL) . '" target="_blank" rel="noopener noreferrer" title="Newer version available: '
+        . h($n) . ' is on GitHub. Click for how to update.">' . h(NL_VERSION) . ' &middot; ' . h($n) . ' available</a>';
 }
 
 function nl_time($t) { return $t ? date('g:i A', $t) : ''; }

@@ -173,10 +173,10 @@ What it does, in order:
 5. The installer asks once more, then asks for **your call sign** (shown as net control;
    press Enter to skip) and a **password for the page** (typed twice, not shown).
 
-Fingerprint (sha256) of `install-net-logger.sh` 0.6.4:
+Fingerprint (sha256) of `install-net-logger.sh` 0.6.5:
 
 ```
-f2daeb8c3143f920e809e8de25f5d643bdbace1eab6609f4a62b14241141cb45
+c960b2268f412b28b58b9c1f3b540a8e78ed9d05cc101baf955785f3ff9f9280
 ```
 
 When it is done it prints the address of the page, for example
@@ -242,6 +242,13 @@ sudo bash /tmp/install-net-logger.sh --password
 
 ## Update
 
+**How you know there is one:** when a newer version is on GitHub, the version number at the
+top left of the Net Logger page turns red and gently fades in and out, for example
+**0.6.4 · 0.6.5 available**. Tap it to come to this section. The node reads the newest
+version number from GitHub once a day (one short line, nothing about your node is sent,
+nothing is downloaded or installed by itself). To turn that daily check off, add the line
+`UPDATE_CHECK="off"` to `/etc/net-logger.conf`.
+
 Run the quick install line again. Your password, call sign and saved nets are kept, and
 the old version is saved to `/var/backups/net-logger/` first. See [ROLLBACK.md](ROLLBACK.md)
 to go back.
@@ -278,7 +285,8 @@ The background logger runs as the `asterisk` user. When no net is started it doe
 to Asterisk at all; it only checks once every 5 seconds whether a net was started. During a
 net it asks Asterisk which nodes are linked (`rpt nodes`, `rpt lstats`), the same read-only
 questions Allmon and Supermon ask. It also needs `curl` for the online name lookup (the
-installer adds it if it is missing).
+installer adds it if it is missing). Once a day it also reads the newest version number from GitHub (one short line) for
+the red "newer version" notice on the page.
 
 ## Security
 

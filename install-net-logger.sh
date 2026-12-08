@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.6.4"
+VERSION="0.6.5"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -131,6 +131,12 @@ emit_poll() { cat <<'NL_EOF_POLL'
 #  seconds, and after a failure (no internet) it waits 10 minutes. The
 #  lookup runs beside the logger, so it never slows the logging.
 #
+#  Once a day it also reads the newest published version number (one short
+#  line from GitHub) into /var/lib/net-logger/lookup/latest-version.txt, so the
+#  page can show "newer version available". Nothing is downloaded or installed,
+#  and nothing about this node is sent. UPDATE_CHECK="off" in the settings file
+#  turns it off.
+#
 #  Event lines (one per line, newest last):
 #    <epoch> START <node>     the first round of a new net
 #    <epoch> J <station>      a station was seen linked (joined)
@@ -164,6 +170,11 @@ NODELISTS=${NL_NODELISTS:-"/var/www/html/connect-lookup/names.txt /var/lib/aster
 ASTDB_URL=${NL_ASTDB_URL:-https://allmondb.allstarlink.org/allmondb.php}
 ASTDB_OWN=$LOOK/astdb.txt
 ASTDB_SYS=${NL_ASTDB_SYS:-/var/lib/asterisk/astdb.txt}
+# Once a day: the newest published version number (a one-line file on GitHub), so the page can show a
+# red "newer version available". Read-only notice: nothing is downloaded or installed. UPDATE_CHECK="off"
+# in /etc/net-logger.conf turns it off.
+VER_URL=${NL_VER_URL:-https://raw.githubusercontent.com/k4jlb/asl3-net-logger/main/VERSION}
+VER_FILE=$LOOK/latest-version.txt
 
 cur_id=""
 last_good=0
@@ -314,6 +325,27 @@ nodelist_step() {
   if [ "$ONCE" = 1 ]; then wait "$nl_pid" || true; nl_pid=""; fi
 }
 
+# the newest published version, at most once a day (after a failure: again in an hour), in the background
+vc_pid=""; vc_last=0
+vercheck_step() {
+  local t
+  if [ -n "$vc_pid" ]; then kill -0 "$vc_pid" 2>/dev/null && return 0; wait "$vc_pid" 2>/dev/null; vc_pid=""; fi
+  t=$(date +%s)
+  [ $((t - vc_last)) -ge 3600 ] || return 0
+  vc_last=$t
+  [ -x "$(command -v "$CURL" 2>/dev/null)" ] || return 0
+  grep -qiE '^[[:space:]]*UPDATE_CHECK[[:space:]]*=[[:space:]]*"?off"?[[:space:]]*$' "$CONF" 2>/dev/null && { rm -f "$VER_FILE"; return 0; }
+  [ -d "$LOOK" ] && [ -w "$LOOK" ] || return 0
+  [ -s "$VER_FILE" ] && [ -n "$(find "$VER_FILE" -mmin -1440 2>/dev/null)" ] && return 0
+  (
+    v=$("$CURL" -fsS -L --max-redirs 3 --max-time 15 --connect-timeout 8 --max-filesize 1000 -A "asl3-net-logger" "$VER_URL" 2>/dev/null \
+        | head -c 64 | head -n 1 | tr -d '\r[:space:]')
+    [[ $v =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || exit 1
+    printf '%s\n' "$v" > "$VER_FILE.tmp" && mv -f "$VER_FILE.tmp" "$VER_FILE"
+  ) & vc_pid=$!
+  if [ "$ONCE" = 1 ]; then wait "$vc_pid" || true; vc_pid=""; fi
+}
+
 # ask HamDB about one call sign; writes "CALL|name|place|time" (empty name = not found). Runs in the background.
 ask_one() {
   local c=$1 j line
@@ -401,6 +433,7 @@ while :; do
     cur_id=""; have=(); last_good=0; net_mtime=""
     lookup_step   # finish the ones still in line after End Net
     nodelist_step
+    vercheck_step
     tidy
     nap "$IDLE"; continue
   fi
@@ -446,6 +479,7 @@ while :; do
   want_typed
   lookup_step
   nodelist_step
+  vercheck_step
   nap "$EVERY"
 done
 NL_EOF_POLL
@@ -480,10 +514,12 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.6.4';
+const NL_VERSION = '0.6.5';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
+define('NL_LATEST', getenv('NL_TEST_LATEST') ?: NL_BASE . '/lookup/latest-version.txt');   // newest published version, saved once a day by the background logger
+const NL_UPDATE_URL = 'https://github.com/k4jlb/asl3-net-logger#update';
 const NL_LOOKUP = NL_BASE . '/lookup/names.txt';   // names the background logger looked up online (CALL|name|place|time)
 const NL_HASH  = NL_BASE . '/access.hash';
 const NL_CONF  = '/etc/net-logger.conf';
@@ -950,6 +986,23 @@ function nl_clean($s, $max = 60) {
     return function_exists('mb_substr') ? mb_substr($s, 0, $max) : substr($s, 0, $max);
 }
 
+// ---------------------------------------------------------------- newer version notice
+// The background logger saves the newest published version number once a day. Only digits and dots
+// are accepted. Shown in the header: the version number gently fades in and out in red, with a link
+// to the update steps. Nothing is asked online here, so it never slows the page.
+function nl_newer_version() {
+    if (!is_readable(NL_LATEST)) return null;
+    $v = trim((string)@file_get_contents(NL_LATEST, false, null, 0, 64));
+    if (!preg_match('/^[0-9]+(\.[0-9]+){1,3}$/', $v)) return null;
+    return version_compare($v, NL_VERSION, '>') ? $v : null;
+}
+function nl_ver_html() {
+    $n = nl_newer_version();
+    if ($n === null) return '<span class="ver">' . h(NL_VERSION) . '</span>';
+    return '<a class="ver upd" href="' . h(NL_UPDATE_URL) . '" target="_blank" rel="noopener noreferrer" title="Newer version available: '
+        . h($n) . ' is on GitHub. Click for how to update.">' . h(NL_VERSION) . ' &middot; ' . h($n) . ' available</a>';
+}
+
 function nl_time($t) { return $t ? date('g:i A', $t) : ''; }
 function nl_page_head($title) {
     echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">';
@@ -1295,7 +1348,7 @@ if ($in && $net && ($_GET['part'] ?? '') === 'table') {
 
 // ---------------------------------------------------------------- page
 nl_page_head($net ? $net['name'] . ' - Net Logger' : 'Net Logger');
-echo '<header><h1>Net Logger</h1><span class="ver">' . h(NL_VERSION) . '</span>';
+echo '<header><h1>Net Logger</h1>' . nl_ver_html();
 if ($in) echo '<a class="hlink" href="regulars.php">My regulars</a>';
 if ($in) echo '<form method="post" class="logout"><input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><button name="do" value="logout" class="link">Log out</button></form>';
 echo '</header><main>';
@@ -1613,7 +1666,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 nl_page_head('My regulars - Net Logger');
-echo '<header><h1>Net Logger</h1><span class="ver">' . h(NL_VERSION) . '</span></header><main>';
+echo '<header><h1>Net Logger</h1>' . nl_ver_html() . '</header><main>';
 echo '<p><a href="./">&larr; Back to the net</a></p>';
 if ($msg !== '') echo '<p class="warn">' . h($msg) . '</p>';
 if (isset($_GET['saved'])) echo '<p class="ok">Saved. ' . (int)$_GET['saved'] . ' call signs on your list.</p>';
@@ -1635,8 +1688,12 @@ emit_css() { cat <<'NL_EOF_CSS'
 * { box-sizing: border-box; }
 body { margin: 0; font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1d2330; background: #f4f6f9; }
 header { display: flex; align-items: baseline; gap: .6em; padding: .6em 1em; background: #1f3a5f; color: #fff; }
-header h1 { margin: 0; font-size: 1.3em; }
+header h1 { margin: 0; font-size: 1.3em; white-space: nowrap; }
 header .ver { opacity: .6; font-size: .8em; }
+header a.ver.upd { opacity: 1; color: #ff7b7b; font-weight: 600; text-decoration: underline; animation: nlpulse 4s ease-in-out infinite; }
+header a.ver.upd:hover, header a.ver.upd:focus { animation: none; opacity: 1; }
+@keyframes nlpulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { header a.ver.upd { animation: none; } }
 header .hlink { margin-left: auto; color: #fff; }
 header .logout { margin-left: 1em; }
 textarea { font: 1.05em/1.4 ui-monospace, Menlo, Consolas, monospace; padding: .5em; border: 1px solid #b8c2d2; border-radius: 6px; width: 100%; }
@@ -1881,7 +1938,8 @@ say ""
 say "It will add only these:"
 say "  $WEB/   (the web page)"
 say "  $DATA/   (saved nets; kept when you update or remove)"
-say "  $LOOK/   (names and towns looked up online, once per call sign, and a node list if this node has none; removed with --uninstall)"
+say "  $LOOK/   (names and towns looked up online, once per call sign, a node list if this node has none,"
+say "            and the newest version number on GitHub, read once a day; removed with --uninstall)"
 say "  $POLL   (the background logger)"
 say "  $UNIT   (starts it at boot; it sleeps when no net is started)"
 say "  $CONF   (your node number and call sign)"
@@ -1934,11 +1992,13 @@ emit_css    > "$WEB/style.css"
 chmod 644 "$WEB"/*
 note "web page installed in $WEB"
 
-# settings (a LOOKUP="off" line someone added by hand is kept)
-LK=""
+# settings (a LOOKUP="off" or UPDATE_CHECK="off" line someone added by hand is kept)
+LK=""; UC=""
 [ -f "$CONF" ] && grep -qiE '^[[:space:]]*LOOKUP[[:space:]]*=[[:space:]]*"?off"?[[:space:]]*$' "$CONF" && LK=off
+[ -f "$CONF" ] && grep -qiE '^[[:space:]]*UPDATE_CHECK[[:space:]]*=[[:space:]]*"?off"?[[:space:]]*$' "$CONF" && UC=off
 { echo "# $MARK"; echo "# ASL3 Net Logger settings. Run the installer again to change the nodes."; echo "NODES=\"${NODES[*]}\""; echo "NETCONTROL=\"$NC\""
-  if [ "$LK" = off ]; then echo 'LOOKUP="off"   # online name lookup turned off'; fi; } > "$CONF.tmp"
+  if [ "$LK" = off ]; then echo 'LOOKUP="off"   # online name lookup turned off'; fi
+  if [ "$UC" = off ]; then echo 'UPDATE_CHECK="off"   # daily "newer version" check turned off'; fi; } > "$CONF.tmp"
 chmod 644 "$CONF.tmp"; mv -f "$CONF.tmp" "$CONF"
 
 # the background logger

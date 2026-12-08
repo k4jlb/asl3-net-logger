@@ -287,7 +287,8 @@ say ""
 say "It will add only these:"
 say "  $WEB/   (the web page)"
 say "  $DATA/   (saved nets; kept when you update or remove)"
-say "  $LOOK/   (names and towns looked up online, once per call sign, and a node list if this node has none; removed with --uninstall)"
+say "  $LOOK/   (names and towns looked up online, once per call sign, a node list if this node has none,"
+say "            and the newest version number on GitHub, read once a day; removed with --uninstall)"
 say "  $POLL   (the background logger)"
 say "  $UNIT   (starts it at boot; it sleeps when no net is started)"
 say "  $CONF   (your node number and call sign)"
@@ -340,11 +341,13 @@ emit_css    > "$WEB/style.css"
 chmod 644 "$WEB"/*
 note "web page installed in $WEB"
 
-# settings (a LOOKUP="off" line someone added by hand is kept)
-LK=""
+# settings (a LOOKUP="off" or UPDATE_CHECK="off" line someone added by hand is kept)
+LK=""; UC=""
 [ -f "$CONF" ] && grep -qiE '^[[:space:]]*LOOKUP[[:space:]]*=[[:space:]]*"?off"?[[:space:]]*$' "$CONF" && LK=off
+[ -f "$CONF" ] && grep -qiE '^[[:space:]]*UPDATE_CHECK[[:space:]]*=[[:space:]]*"?off"?[[:space:]]*$' "$CONF" && UC=off
 { echo "# $MARK"; echo "# ASL3 Net Logger settings. Run the installer again to change the nodes."; echo "NODES=\"${NODES[*]}\""; echo "NETCONTROL=\"$NC\""
-  if [ "$LK" = off ]; then echo 'LOOKUP="off"   # online name lookup turned off'; fi; } > "$CONF.tmp"
+  if [ "$LK" = off ]; then echo 'LOOKUP="off"   # online name lookup turned off'; fi
+  if [ "$UC" = off ]; then echo 'UPDATE_CHECK="off"   # daily "newer version" check turned off'; fi; } > "$CONF.tmp"
 chmod 644 "$CONF.tmp"; mv -f "$CONF.tmp" "$CONF"
 
 # the background logger

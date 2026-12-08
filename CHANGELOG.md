@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.5 (2026-12-08)
+
+- **Newer version notice.** When a newer Net Logger is on GitHub, the version number at the top
+  left of the page turns red and gently fades in and out ("0.6.4 · 0.6.5 available"). Tap it for
+  the update steps in the README. It stays still for people who turned off motion on their
+  phone or computer.
+- How it checks: the background logger reads the `VERSION` file on GitHub once a day (one short
+  line, 15 seconds at most, in the background, so the page and the logging are never slowed).
+  It keeps the answer in `/var/lib/net-logger/lookup/latest-version.txt`. Nothing is downloaded
+  or installed, nothing about your node is sent, and if GitHub cannot be reached the page simply
+  shows the plain version number. Works with or without StumpyWare.
+- `UPDATE_CHECK="off"` in `/etc/net-logger.conf` turns the check off (the installer keeps that line).
+
 ## 0.6.4 (2026-12-08)
 
 - **Add is instant.** Pressing **Add** for an RF check-in no longer waits for the internet. The
