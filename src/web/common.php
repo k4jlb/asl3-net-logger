@@ -473,6 +473,66 @@ function nl_sort_by_name(array $rows) {
     return $rows;
 }
 
+// ---------------------------------------------------------------- trivia scores
+// Net control taps a station's trivia button for each correct answer. Scores are kept in the net's own
+// file, by call sign ("trivia" => ["K4JLB" => 3, ...]), so they belong to that net only: a new net starts at 0.
+// The Trivia switch (on unless turned off) is a page setting kept in nets/settings.json; turning it off
+// only hides the column, the scores stay saved.
+function nl_trivia_on() { return (nl_settings()['trivia'] ?? 'on') !== 'off'; }
+function nl_trivia_score(array $net, $call) {
+    $c = nl_callsign($call);
+    return $c !== '' ? max(0, (int)($net['trivia'][$c] ?? 0)) : 0;
+}
+// +1 or -1 (never below 0). Returns the new score, or null when the call sign is not a call sign.
+function nl_trivia_add(array &$net, $call, $d) {
+    $c = nl_callsign($call);
+    if ($c === '') return null;
+    if (!isset($net['trivia']) || !is_array($net['trivia'])) $net['trivia'] = [];
+    $n = max(0, min(999, nl_trivia_score($net, $c) + ($d < 0 ? -1 : 1)));
+    if ($n === 0) unset($net['trivia'][$c]); else $net['trivia'][$c] = $n;
+    return $n;
+}
+// a call sign fixed with Edit takes its points along
+function nl_trivia_move(array &$net, $from, $to) {
+    $f = nl_callsign($from); $t = nl_callsign($to);
+    if ($f === '' || $t === '' || $f === $t || empty($net['trivia'][$f])) return;
+    $net['trivia'][$t] = min(999, nl_trivia_score($net, $t) + nl_trivia_score($net, $f));
+    unset($net['trivia'][$f]);
+}
+// Leaders, best first: [[place, call, name, score], ...] for the top 3 places. Ties share a place
+// (two at 5 are both 1st, the next is 3rd) and a tie at 3rd place shows everyone in it.
+// $rows (the net's roster lines) gives names and leaves out call signs deleted from the list.
+function nl_trivia_leaders(array $net, ?array $rows = null, $places = 3) {
+    $names = []; $on = null;
+    if ($rows !== null) { $on = []; foreach ($rows as $x) if (($c = nl_callsign($x['call'] ?? '')) !== '') { $on[$c] = 1; if (($x['name'] ?? '') !== '' && !isset($names[$c])) $names[$c] = $x['name']; } }
+    $s = [];
+    foreach ((array)($net['trivia'] ?? []) as $c => $n) { $c = nl_callsign((string)$c); if ($c !== '' && (int)$n > 0 && ($on === null || isset($on[$c]))) $s[$c] = (int)$n; }
+    uksort($s, function ($a, $b) use ($s) { return $s[$b] <=> $s[$a] ?: strcmp($a, $b); });
+    $out = []; $i = 0; $place = 0; $prev = null;
+    foreach ($s as $c => $n) {
+        $i++;
+        if ($n !== $prev) { $place = $i; $prev = $n; }
+        if ($place > $places) break;
+        $out[] = [$place, $c, $names[$c] ?? '', $n];
+    }
+    return $out;
+}
+// the leaders box: "Trivia leaders" while the net runs, "Trivia winner" (or winners, on a tie) when it ended
+function nl_trivia_box(array $net, array $rows) {
+    $l = nl_trivia_leaders($net, $rows);
+    $ended = !empty($net['end']);
+    $o = '<div class="trivia-box"><h2>' . ($ended ? 'Trivia results' : 'Trivia leaders') . '</h2>';
+    if (!$l) return $o . '<p class="dim">No correct answers yet. Tap a station\'s green trivia button each time they answer right.</p></div>';
+    $win = array_values(array_filter($l, function ($x) { return $x[0] === 1; }));
+    $who = function ($x) { return '<b>' . h($x[1]) . '</b>' . ($x[2] !== '' ? ' ' . h($x[2]) : ''); };
+    $pts = function ($n) { return $n . ' correct'; };
+    $o .= '<p class="trivia-win">' . ($ended ? (count($win) > 1 ? 'Tie! Winners: ' : 'Winner: ') : (count($win) > 1 ? 'Tied for the lead: ' : 'Winning now: '))
+        . implode(', ', array_map($who, $win)) . ' with ' . $pts($win[0][3]) . '</p><ol class="trivia-top">';
+    $ord = [1 => '1st', 2 => '2nd', 3 => '3rd'];
+    foreach ($l as $x) $o .= '<li><span class="pl">' . $ord[$x[0]] . '</span> ' . $who($x) . ' <span class="sc">' . $pts($x[3]) . '</span></li>';
+    return $o . '</ol></div>';
+}
+
 function nl_clean($s, $max = 60) {
     $s = preg_replace('/[\x00-\x1F\x7F]+/', ' ', (string)$s);
     $s = trim($s);

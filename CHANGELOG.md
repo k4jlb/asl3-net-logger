@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.7.0 (2026-12-08)
+
+- **Trivia scores.** A new **Trivia** column at the far right of the live list. Each checked-in
+  station has a big green button that shows how many questions they got right so far
+  (for example **✓ 3**). Tap it each time they answer right: the number goes up at once, with no
+  page reload. Tapped by mistake? The small **−** button next to it takes one back (never below 0).
+- **Trivia leaders** box near the top of the page: who is winning now, and the top 3 places with
+  their scores. Ties share a place ("Tied for the lead"). It updates with the list.
+- When the net ends, the roster shows **Trivia results** with the winner (or **Tie! Winners:**),
+  a **Trivia** column, and the score is in the spreadsheet (CSV) too. A net with no trivia played
+  shows no trivia on its roster.
+- Scores belong to that net only: a new net starts at 0. Each tap is saved on the node right
+  away, so the 10-second refresh, another phone, or a reload never loses them. A call sign fixed
+  with **Edit** keeps its points.
+- **Trivia scores: On / Turn off** switch under the list for nets that do not play. It is on
+  unless turned off, and turning it off only hides the column; scores are kept.
+- Still read-only toward Asterisk: scores are kept in the net's own file in
+  `/var/lib/net-logger/nets`.
+- New tests: `bash tests/test-trivia.sh`.
+
 ## 0.6.6 (2026-12-08)
 
 - **Sorted by first name to start with.** The live list and the roster now open sorted by first
