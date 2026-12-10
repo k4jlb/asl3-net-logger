@@ -103,6 +103,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     // same moment are safe: every change waits its turn (nets/.lock), so the second one finds the first.
                     $dup = nl_find_walkin($net, $c);
                     $already = '';
+                    $go = $c;   // 0.8.3: the page jumps down to this call sign's line after Add
                     if ($dup !== null) {
                         $d = &$net['walkins'][$dup];
                         if (trim((string)($d['name'] ?? '')) === '' && $wl['name'] !== '') $d['name'] = $wl['name'];
@@ -112,13 +113,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             unset($d['wait'], $d['out']);
                             nl_note_change($net, $d['call'] ?? $c, 'in');
                         } else $already = nl_callsign($d['call'] ?? '') ?: strtoupper((string)($d['call'] ?? ''));
+                        $go = strtoupper((string)($d['call'] ?? $c));
                         unset($d);
                     } else {
                         $net['walkins'][] = $wl;
                         nl_note_change($net, $c, 'add');
                     }
                     nl_save_net($net);
-                    header('Location: ./?rf=1' . ($already !== '' ? '&already=' . rawurlencode($already) : '')); exit;   // the RF box is ready for the next call sign
+                    header('Location: ./?rf=1&go=' . rawurlencode($go) . ($already !== '' ? '&already=' . rawurlencode($already) : '')); exit;   // the RF box is ready for the next call sign
                 }
             } elseif ($do === 'rfout') {
                 // an RF (typed-in) check-in checks out: the time out is stamped now. Tap again = back in.
@@ -309,17 +311,20 @@ if (!$in) {
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="sort"><input type="hidden" name="by" value="' . ($byName ? 'time' : 'name') . '">';
     echo 'Sort: <b>' . ($byName ? 'by first name (A to Z)' : 'order they came in') . '</b> <button class="small">' . ($byName ? 'Sort by time in' : 'Sort by first name') . '</button></form>';
     echo '</div>';
+    $live = live_table($net);
+    // 0.8.3: RF check-in, Search call sign (half as wide) and Trivia leaders side by side (one under the other on a phone)
+    echo '<div class="pair">';
     // RF check-ins: stations on the repeater are not nodes, so Asterisk cannot see them. Net control types the call sign here.
     echo '<form method="post" class="box rf">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF">';
-    echo '<label>RF check-in (through the repeater) <span class="row"><input name="call" maxlength="15" autocapitalize="characters" autocomplete="off" placeholder="Call sign" list="calls" required' . (!empty($_GET['rf']) ? ' autofocus' : '') . '>';
-    echo '<button>Add</button></span></label><p class="dim">Type the call sign and press Add: they are checked in now (the time is filled in). Last time\'s call signs are already on the list below: just tap their <b>Check in</b>. Calls from earlier nets pop up as you type.</p></form>';
-    $live = live_table($net);
-    // who is winning the trivia, right under the net's name (refreshed with the list)
-    echo '<section class="box trivia" id="trivbox">' . (nl_trivia_on() ? nl_trivia_box($net, $ROWS) : '') . '</section>';
-    echo '<form method="post" class="box regbox" id="regs">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF"><div id="regin">' . regulars_html($ROWS) . '</div></form>';
+    echo '<label>RF check-in (through the repeater) <span class="row"><input name="call" maxlength="15" autocapitalize="characters" autocomplete="off" placeholder="Call sign" list="calls" required' . (!empty($_GET['rf']) && empty($_GET['go']) ? ' autofocus' : '') . '>';
+    echo '<button>Add</button></span></label><p class="dim">Type the call sign and press Add (or Enter): they are checked in now. Last time\'s calls are already on the list: just tap their <b>Check in</b>.</p></form>';
     // find a call sign in a long list: filters right here in the browser (no page load), kept through the 10-second refresh
-    echo '<div class="box findbox"><label for="sq">Search call sign</label><span class="row"><input type="search" id="sq" maxlength="15" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Type part of a call sign, like 4JL" enterkeyhint="search">';
+    echo '<div class="box findbox"><label for="sq">Search call sign</label><span class="row"><input type="search" id="sq" maxlength="15" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Like 4JL" enterkeyhint="search">';
     echo '<button type="button" class="small" id="sqx">Clear</button></span><p class="dim" id="sqn">Shows only the stations that match. Clear the box to see everyone.</p></div>';
+    // who is winning the trivia (refreshed with the list)
+    echo '<section class="box trivia" id="trivbox">' . (nl_trivia_on() ? nl_trivia_box($net, $ROWS) : '') . '</section>';
+    echo '</div>';
+    echo '<form method="post" class="box regbox" id="regs">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF"><div id="regin">' . regulars_html($ROWS) . '</div></form>';
     echo '<section id="live" data-net="' . h($net['id']) . '" data-sync="' . h(json_encode(nl_sync_info($net))) . '">' . $live . '</section>';
     echo '<div id="syncnote" class="syncnote" role="status" aria-live="polite" hidden></div>';
     // fill-in list for the call sign boxes: everyone seen in earlier nets
@@ -423,6 +428,30 @@ if ($net) { ?>
     if (fresh && snd) beep();
     seen = now;   // someone who leaves and links in again later beeps again
   }
+  // 0.8.3: after an RF Add the page goes down to that station's line and lights it up for 2 seconds.
+  // The cursor still waits in the RF box (without scrolling back up), ready for the next call sign.
+  var goCall = '', goUntil = 0;
+  function relight() {   // the list is redrawn every few seconds: keep the light on that line until the 2 seconds are up
+    var lit = Date.now() < goUntil, tr = null;
+    document.querySelectorAll('#live tr[data-c]').forEach(function (r) {
+      var me = lit && !tr && r.getAttribute('data-c') === goCall;
+      if (me) tr = r;
+      r.classList.toggle('gohere', me);
+    });
+    return tr;
+  }
+  (function () {
+    var u = new URL(location.href), go = (u.searchParams.get('go') || '').toUpperCase();
+    if (!go) return;
+    u.searchParams.delete('go');
+    try { history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) {}   // a reload does not jump again
+    goCall = go; goUntil = Date.now() + 2000;
+    var tr = relight();
+    if (tr && !tr.hidden) tr.scrollIntoView({ block: 'center' });
+    setTimeout(relight, 2050);
+    var rf = document.querySelector('form.box.rf input[name=call]');
+    if (rf) { try { rf.focus({ preventScroll: true }); } catch (e) { rf.focus(); if (tr) tr.scrollIntoView({ block: 'center' }); } }
+  })();
   // Search call sign: hides rows that do not match. The text is kept on this phone/computer for this tab,
   // so the 10-second refresh and the Sort/switch buttons do not wipe it. Tapping Check in clears it for the next station.
   var sq = document.getElementById('sq'), sqn = document.getElementById('sqn'), sqHelp = sqn.textContent;
@@ -470,7 +499,7 @@ if ($net) { ?>
         document.getElementById('live').innerHTML = d.table;
         document.getElementById('regin').innerHTML = d.regs;
         document.getElementById('trivbox').innerHTML = d.trivia || '';
-        find(); justIn(); lookups(); sync(d.sync);
+        find(); justIn(); lookups(); sync(d.sync); relight();
       })
       .catch(function () {});
   }
