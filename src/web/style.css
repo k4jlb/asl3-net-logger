@@ -159,3 +159,5 @@ main:has(table.live) { max-width: 1440px; }
   .pair .findbox { position: sticky; top: 0; }
 }
 @media print { .pair { display: block; position: static; } }
+/* 0.8.4: names a little bolder, the same on every line (white checked-in lines and gray waiting / RF lines alike) */
+.list.live td:nth-child(4) { font-weight: 650; }
