@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.8.1"
+VERSION="0.8.2"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -514,7 +514,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.8.1';
+const NL_VERSION = '0.8.2';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -1513,14 +1513,8 @@ if (!$in) {
     echo '<p>Started ' . h(date('D M j, g:i A', $net['start'])) . ' on node ' . h($net['node']) . ' (' . $mins . ' min ago)';
     if (!empty($net['netcontrol'])) echo '. Net control: <b>' . h($net['netcontrol']) . '</b>';
     echo '.</p><form method="post" onsubmit="return confirm(\'End the net now?\')">' . $tok . '<button name="do" value="end" class="end">End Net</button></form></section>';
-    // RF check-ins: stations on the repeater are not nodes, so Asterisk cannot see them. Net control types the call sign here.
-    echo '<form method="post" class="box rf">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF">';
-    echo '<label>RF check-in (through the repeater) <span class="row"><input name="call" maxlength="15" autocapitalize="characters" autocomplete="off" placeholder="Call sign" list="calls" required' . (!empty($_GET['rf']) ? ' autofocus' : '') . '>';
-    echo '<button>Add</button></span></label><p class="dim">Type the call sign and press Add: they are checked in now (the time is filled in). Last time\'s call signs are already on the list below: just tap their <b>Check in</b>. Calls from earlier nets pop up as you type.</p></form>';
-    $live = live_table($net);
-    // who is winning the trivia, right under the net's name (refreshed with the list)
-    echo '<section class="box trivia" id="trivbox">' . (nl_trivia_on() ? nl_trivia_box($net, $ROWS) : '') . '</section>';
-    echo '<form method="post" class="box regbox" id="regs">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF"><div id="regin">' . regulars_html($ROWS) . '</div></form>';
+    // the page settings, right under the net's name: one neat list, label / On or Off / button
+    echo '<div class="box settings">';
     $merge = !isset($net['merge']) || $net['merge'];
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="merge"><input type="hidden" name="on" value="' . ($merge ? '' : '1') . '">';
     echo 'One line per call sign: <b>' . ($merge ? 'On' : 'Off') . '</b> <button class="small">' . ($merge ? 'Show every node' : 'Turn on') . '</button></form>';
@@ -1534,6 +1528,15 @@ if (!$in) {
     $byName = nl_sort_mode() === 'name';
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="sort"><input type="hidden" name="by" value="' . ($byName ? 'time' : 'name') . '">';
     echo 'Sort: <b>' . ($byName ? 'by first name (A to Z)' : 'order they came in') . '</b> <button class="small">' . ($byName ? 'Sort by time in' : 'Sort by first name') . '</button></form>';
+    echo '</div>';
+    // RF check-ins: stations on the repeater are not nodes, so Asterisk cannot see them. Net control types the call sign here.
+    echo '<form method="post" class="box rf">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF">';
+    echo '<label>RF check-in (through the repeater) <span class="row"><input name="call" maxlength="15" autocapitalize="characters" autocomplete="off" placeholder="Call sign" list="calls" required' . (!empty($_GET['rf']) ? ' autofocus' : '') . '>';
+    echo '<button>Add</button></span></label><p class="dim">Type the call sign and press Add: they are checked in now (the time is filled in). Last time\'s call signs are already on the list below: just tap their <b>Check in</b>. Calls from earlier nets pop up as you type.</p></form>';
+    $live = live_table($net);
+    // who is winning the trivia, right under the net's name (refreshed with the list)
+    echo '<section class="box trivia" id="trivbox">' . (nl_trivia_on() ? nl_trivia_box($net, $ROWS) : '') . '</section>';
+    echo '<form method="post" class="box regbox" id="regs">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF"><div id="regin">' . regulars_html($ROWS) . '</div></form>';
     // find a call sign in a long list: filters right here in the browser (no page load), kept through the 10-second refresh
     echo '<div class="box findbox"><label for="sq">Search call sign</label><span class="row"><input type="search" id="sq" maxlength="15" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Type part of a call sign, like 4JL" enterkeyhint="search">';
     echo '<button type="button" class="small" id="sqx">Clear</button></span><p class="dim" id="sqn">Shows only the stations that match. Clear the box to see everyone.</p></div>';
@@ -2070,6 +2073,17 @@ button.tvm:disabled { opacity: .35; cursor: default; }
 .syncnote[hidden] { display: none; }
 /* the Start page button on the roster (the screen after End Net) */
 a.home { display: inline-block; background: #1f3a5f; color: #fff; padding: .55em 1.1em; border-radius: 6px; text-decoration: none; font-weight: 700; }
+/* 0.8.2: the net's box at the top is one short line; the settings sit right under it in neat columns; RF check-in has gold all around */
+.box.running { display: flex; flex-wrap: wrap; align-items: center; gap: .2em 1em; padding: .55em .9em; margin-bottom: .9em; }
+.box.running h2 { margin: 0; font-size: 1.1em; }
+.box.running p { margin: 0; font-size: .88em; color: #4a5568; flex: 1 1 16em; }
+.box.running form { margin: 0 0 0 auto; }
+.box.running button.end { font-size: .95em; padding: .4em .9em; }
+.settings { display: grid; grid-template-columns: auto auto auto; justify-content: start; gap: .35em .8em; align-items: center; font-size: .88em; padding: .6em .9em; }
+.settings .switch { display: contents; }
+.settings .switch button { justify-self: start; }
+.settings .dim { display: none; }   /* the long notes are left off here, so every line is the same: name, On or Off, button */
+form.box.rf { border: 3px solid #c9a227; border-left-width: 6px; }
 NL_EOF_CSS
 }
 
