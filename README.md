@@ -180,7 +180,7 @@ sudo bash /tmp/install-net-logger.sh --qrz
 ```
 
 > [!CAUTION]
-> **🛑 DO NOT RUN NOW.** Only if you want to stop using QRZ and forget the login.
+> **🛑 DO NOT RUN NOW. Only if you want to stop using QRZ and forget the login.**
 >
 > ```
 > sudo bash /tmp/install-net-logger.sh --qrz-off
@@ -290,7 +290,7 @@ recent version.
 ## Remove
 
 > [!CAUTION]
-> **🛑 DO NOT RUN NOW.** Only when you want to remove the Net Logger.
+> **🛑 DO NOT RUN NOW. Only when you want to remove the Net Logger.**
 >
 > ```
 > sudo bash /tmp/install-net-logger.sh --uninstall
@@ -300,7 +300,7 @@ This also removes the names it looked up online. Saved nets are kept in
 `/var/lib/net-logger/`. To delete them too:
 
 > [!CAUTION]
-> **🛑 DO NOT RUN NOW.** Deletes every saved roster.
+> **🛑 DO NOT RUN NOW. Deletes every saved roster.**
 >
 > ```
 > sudo bash /tmp/install-net-logger.sh --uninstall --delete-nets

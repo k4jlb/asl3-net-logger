@@ -61,7 +61,7 @@ Open StumpyWare, AllScan and Allmon as usual. They should look and work exactly 
 ## Undo
 
 > [!CAUTION]
-> **🛑 DO NOT RUN NOW.** Only to remove the Net Logger from the test node.
+> **🛑 DO NOT RUN NOW. Only to remove the Net Logger from the test node.**
 >
 > ```
 > sudo bash /tmp/install-net-logger.sh --uninstall

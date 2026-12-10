@@ -13,7 +13,7 @@ ls -l /var/backups/net-logger/
 2. Put the old files back. Replace the file name with the newest one from step 1.
 
 > [!CAUTION]
-> **🛑 DO NOT RUN NOW.** Only if an update went wrong.
+> **🛑 DO NOT RUN NOW. Only if an update went wrong.**
 >
 > ```
 > sudo tar -xzf /var/backups/net-logger/net-logger-before-20261206-120000.tgz -C /
@@ -22,14 +22,14 @@ ls -l /var/backups/net-logger/
 3. Restart the background logger:
 
 > [!CAUTION]
-> **🛑 DO NOT RUN NOW.** Only after step 2.
+> **🛑 DO NOT RUN NOW. Only after step 2.**
 >
 > ```
 > sudo systemctl daemon-reload
 > ```
 
 > [!CAUTION]
-> **🛑 DO NOT RUN NOW.** Only after step 2.
+> **🛑 DO NOT RUN NOW. Only after step 2.**
 >
 > ```
 > sudo systemctl restart net-logger
@@ -44,7 +44,7 @@ have. Your saved nets, password and settings are kept.
 Your saved nets, password and settings are kept. Paste this on the node:
 
 > [!CAUTION]
-> **🛑 DO NOT RUN NOW.** Only to undo 0.8.2.
+> **🛑 DO NOT RUN NOW. Only to undo 0.8.2.**
 >
 > ```
 > read -rp "Node number: " N; cd /tmp && curl -fL -o install-net-logger.sh https://raw.githubusercontent.com/k4jlb/asl3-net-logger/cf21baa/install-net-logger.sh && sha256sum install-net-logger.sh && sudo bash install-net-logger.sh $N
@@ -57,7 +57,7 @@ It should print `122c54f0fb0855455955e3aa40d97dbcea7f79cb214d84610c2678cda4ae306
 Your saved nets, password and settings are kept. Paste this on the node:
 
 > [!CAUTION]
-> **🛑 DO NOT RUN NOW.** Only to undo 0.8.1.
+> **🛑 DO NOT RUN NOW. Only to undo 0.8.1.**
 >
 > ```
 > read -rp "Node number: " N; cd /tmp && curl -fL -o install-net-logger.sh https://raw.githubusercontent.com/k4jlb/asl3-net-logger/397e119/install-net-logger.sh && sha256sum install-net-logger.sh && sudo bash install-net-logger.sh $N
@@ -70,7 +70,7 @@ It should print `48beaa75689c0e188f040e944fed96511236d82d04e0ab88e49419e6f1e81fe
 saved nets, password and settings are kept. Paste this on the node:
 
 > [!CAUTION]
-> **🛑 DO NOT RUN NOW.** Only to undo 0.8.0.
+> **🛑 DO NOT RUN NOW. Only to undo 0.8.0.**
 >
 > ```
 > read -rp "Node number: " N; cd /tmp && curl -fL -o install-net-logger.sh https://raw.githubusercontent.com/k4jlb/asl3-net-logger/6c6a5a8/install-net-logger.sh && sha256sum install-net-logger.sh && sudo bash install-net-logger.sh $N
