@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.5 (2026-12-10)
+
+- **Names look the same on every line.** On the gray lines (waiting, RF, checked out, left)
+  the name is now the same dark color and the same boldness as on the white checked-in lines.
+  The white and gray line colors stay as they were.
+- Nothing else changed from 0.8.4.
+
 ## 0.8.4 (2026-12-10)
 
 - **Linked is not checked in.** A station that links (AllStar node, EchoLink, web

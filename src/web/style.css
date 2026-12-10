@@ -160,4 +160,5 @@ main:has(table.live) { max-width: 1440px; }
 }
 @media print { .pair { display: block; position: static; } }
 /* 0.8.4: names a little bolder, the same on every line (white checked-in lines and gray waiting / RF lines alike) */
-.list.live td:nth-child(4) { font-weight: 650; }
+/* 0.8.5: and the same dark color on every line, so gray lines' names stand out just like white lines' */
+.list.live tr td:nth-child(4) { font-weight: 650; color: #1d2330; }

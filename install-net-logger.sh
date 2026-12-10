@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.8.4"
+VERSION="0.8.5"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -514,7 +514,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.8.4';
+const NL_VERSION = '0.8.5';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -2141,7 +2141,8 @@ main:has(table.live) { max-width: 1440px; }
 }
 @media print { .pair { display: block; position: static; } }
 /* 0.8.4: names a little bolder, the same on every line (white checked-in lines and gray waiting / RF lines alike) */
-.list.live td:nth-child(4) { font-weight: 650; }
+/* 0.8.5: and the same dark color on every line, so gray lines' names stand out just like white lines' */
+.list.live tr td:nth-child(4) { font-weight: 650; color: #1d2330; }
 NL_EOF_CSS
 }
 
