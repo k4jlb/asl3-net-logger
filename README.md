@@ -6,6 +6,46 @@ In plain words: if you are net control for a ham radio net on AllStar and want t
 check-in log kept for you, this is it. It works on an ASL3 node on a Raspberry Pi or
 a VPS, and logs AllStar, EchoLink and RF repeater check-ins on one roster.
 
+It installs with **one pasted line** and removes with one line. It only adds its own
+files. It never edits `rpt.conf`, StumpyWare, AllScan, Allmon or Apache's settings.
+
+## Quick install (one line)
+
+> [!TIP]
+> **Install: copy this one line.** Log in to your node with SSH, paste it, and press Enter.
+>
+> ```
+> read -rp "Node number: " N; cd /tmp && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-net-logger/main/install-net-logger.sh && sha256sum install-net-logger.sh && sudo bash install-net-logger.sh $N --check && read -rp "Install on node $N? [y/N] " a && [[ $a =~ ^[Yy]$ ]] && sudo bash install-net-logger.sh $N
+> ```
+
+What it does, in order:
+
+1. Asks for **your own node number**.
+2. Downloads the installer into `/tmp` and prints its fingerprint. Compare it with the
+   fingerprint below.
+3. Runs the look-only check, which changes nothing and lists every file it would add.
+4. Asks *Install on node ...?* Type **y** to go on.
+5. The installer asks once more, then asks for **your call sign** (shown as net control;
+   press Enter to skip) and a **password for the page** (typed twice, not shown).
+
+Fingerprint (sha256) of `install-net-logger.sh` 0.8.2:
+
+```
+34c49c0ecc16b665d8b1f17b98c7e3d5c2b111872891bccd8e8a84bc3fd42f23
+```
+
+When it is done it prints the address of the page, for example
+`http://192.168.1.50/net-logger/`. If you use Tailscale HTTPS on your node, it is also at
+your secure address with `/net-logger/` on the end.
+
+## Before you install
+
+- An AllStarLink 3 node with Asterisk running.
+- Apache and PHP. Most ASL3 nodes already have them (Allmon3, StumpyWare and AllScan
+  use them). If they are missing, the installer tells you and can add them.
+
+## What it does
+
 - Press **Start Net**. Every station that links to your node is logged by itself:
   call sign (click it for QRZ), name, location, time in, time out and minutes on.
 - **EchoLink** stations are logged too, with their call sign (the -L / -R ending is
@@ -61,9 +101,6 @@ a VPS, and logs AllStar, EchoLink and RF repeater check-ins on one roster.
 - Past nets are kept on the node, so you can open or print an old roster any time. Search them
   by net name, call sign or date.
 - Works on a phone. The list updates by itself every 10 seconds.
-
-It installs with **one pasted line** and removes with one line. It only adds its own
-files. It never edits `rpt.conf`, StumpyWare, AllScan, Allmon or Apache's settings.
 
 ## What it cannot see
 
@@ -151,40 +188,6 @@ node list it keeps its own copy (downloaded at most once a day), so linked nodes
 signs. If Connect Lookup *is* installed, its names and towns are used first (a bonus, never
 waited on).
 
-## Before you install
-
-- An AllStarLink 3 node with Asterisk running.
-- Apache and PHP. Most ASL3 nodes already have them (Allmon3, StumpyWare and AllScan
-  use them). If they are missing, the installer tells you and can add them.
-
-## Quick install (one line)
-
-Log in to your node with SSH, then paste this line and press Enter:
-
-```
-read -rp "Node number: " N; cd /tmp && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-net-logger/main/install-net-logger.sh && sha256sum install-net-logger.sh && sudo bash install-net-logger.sh $N --check && read -rp "Install on node $N? [y/N] " a && [[ $a =~ ^[Yy]$ ]] && sudo bash install-net-logger.sh $N
-```
-
-What it does, in order:
-
-1. Asks for **your own node number**.
-2. Downloads the installer into `/tmp` and prints its fingerprint. Compare it with the
-   fingerprint below.
-3. Runs the look-only check, which changes nothing and lists every file it would add.
-4. Asks *Install on node ...?* Type **y** to go on.
-5. The installer asks once more, then asks for **your call sign** (shown as net control;
-   press Enter to skip) and a **password for the page** (typed twice, not shown).
-
-Fingerprint (sha256) of `install-net-logger.sh` 0.8.2:
-
-```
-34c49c0ecc16b665d8b1f17b98c7e3d5c2b111872891bccd8e8a84bc3fd42f23
-```
-
-When it is done it prints the address of the page, for example
-`http://192.168.1.50/net-logger/`. If you use Tailscale HTTPS on your node, it is also at
-your secure address with `/net-logger/` on the end.
-
 ## Install by hand (step by step)
 
 Download the installer:
@@ -266,48 +269,19 @@ sudo bash /tmp/install-net-logger.sh --password
 top left of the Net Logger page turns red and gently fades in and out, for example
 **0.6.4 · 0.6.5 available**. Tap it to come to this section. The node reads the newest
 version number from GitHub once a day (one short line, nothing about your node is sent,
-nothing is downloaded or installed by itself). To turn that daily check off, add the line
-`UPDATE_CHECK="off"` to `/etc/net-logger.conf`.
-
-Run the quick install line again. Your password, call sign and saved nets are kept, and
-the old version is saved to `/var/backups/net-logger/` first. See [ROLLBACK.md](ROLLBACK.md)
-to go back.
-
-**Go back to 0.8.1** (the page layout before 0.8.2), if you tried 0.8.2 and do not want it.
-Your saved nets, password and settings are kept. Paste this on the node:
-
-**DO NOT RUN NOW** (only to undo 0.8.2):
+nothing is downloaded or installed by itself). To turn that daily check off, add this line
+to `/etc/net-logger.conf`:
 
 ```
-read -rp "Node number: " N; cd /tmp && curl -fL -o install-net-logger.sh https://raw.githubusercontent.com/k4jlb/asl3-net-logger/cf21baa/install-net-logger.sh && sha256sum install-net-logger.sh && sudo bash install-net-logger.sh $N
+UPDATE_CHECK="off"
 ```
 
-It should print `122c54f0fb0855455955e3aa40d97dbcea7f79cb214d84610c2678cda4ae306d`
-(the 0.8.1 fingerprint).
+**To update:** paste the [one line at the top](#quick-install-one-line) again. Your password,
+call sign and saved nets are kept, and the old version is saved to `/var/backups/net-logger/`
+first.
 
-**Go back to 0.8.0** (before the Start page button), if you tried 0.8.1 and do not want it.
-Your saved nets, password and settings are kept. Paste this on the node:
-
-**DO NOT RUN NOW** (only to undo 0.8.1):
-
-```
-read -rp "Node number: " N; cd /tmp && curl -fL -o install-net-logger.sh https://raw.githubusercontent.com/k4jlb/asl3-net-logger/397e119/install-net-logger.sh && sha256sum install-net-logger.sh && sudo bash install-net-logger.sh $N
-```
-
-It should print `48beaa75689c0e188f040e944fed96511236d82d04e0ab88e49419e6f1e81feb`
-(the 0.8.0 fingerprint).
-
-**Go back to 0.7.0** (before the helper flash), if you tried 0.8.0 and do not want it. Your
-saved nets, password and settings are kept. Paste this on the node:
-
-**DO NOT RUN NOW** (only to undo 0.8.0):
-
-```
-read -rp "Node number: " N; cd /tmp && curl -fL -o install-net-logger.sh https://raw.githubusercontent.com/k4jlb/asl3-net-logger/6c6a5a8/install-net-logger.sh && sha256sum install-net-logger.sh && sudo bash install-net-logger.sh $N
-```
-
-It should print `5a066534e344dc69b24e4d9886b455aaea63e06a7ea3020bec4224857a53b9be`
-(the 0.7.0 fingerprint). Or just turn the flash off with the **Sync notices** switch.
+**Want the version before back?** See [ROLLBACK.md](ROLLBACK.md). It has a ready box for each
+recent version.
 
 ## Remove
 
