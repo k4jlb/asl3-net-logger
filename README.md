@@ -175,10 +175,10 @@ What it does, in order:
 5. The installer asks once more, then asks for **your call sign** (shown as net control;
    press Enter to skip) and a **password for the page** (typed twice, not shown).
 
-Fingerprint (sha256) of `install-net-logger.sh` 0.8.0:
+Fingerprint (sha256) of `install-net-logger.sh` 0.8.1:
 
 ```
-48beaa75689c0e188f040e944fed96511236d82d04e0ab88e49419e6f1e81feb
+122c54f0fb0855455955e3aa40d97dbcea7f79cb214d84610c2678cda4ae306d
 ```
 
 When it is done it prints the address of the page, for example
@@ -272,6 +272,18 @@ nothing is downloaded or installed by itself). To turn that daily check off, add
 Run the quick install line again. Your password, call sign and saved nets are kept, and
 the old version is saved to `/var/backups/net-logger/` first. See [ROLLBACK.md](ROLLBACK.md)
 to go back.
+
+**Go back to 0.8.0** (before the Start page button), if you tried 0.8.1 and do not want it.
+Your saved nets, password and settings are kept. Paste this on the node:
+
+**DO NOT RUN NOW** (only to undo 0.8.1):
+
+```
+read -rp "Node number: " N; cd /tmp && curl -fL -o install-net-logger.sh https://raw.githubusercontent.com/k4jlb/asl3-net-logger/397e119/install-net-logger.sh && sha256sum install-net-logger.sh && sudo bash install-net-logger.sh $N
+```
+
+It should print `48beaa75689c0e188f040e944fed96511236d82d04e0ab88e49419e6f1e81feb`
+(the 0.8.0 fingerprint).
 
 **Go back to 0.7.0** (before the helper flash), if you tried 0.8.0 and do not want it. Your
 saved nets, password and settings are kept. Paste this on the node:

@@ -119,3 +119,5 @@ button.tvm:disabled { opacity: .35; cursor: default; }
 @keyframes nlsync { 0%, 60% { background: #bbdefb; } }
 .syncnote { position: fixed; top: .5em; left: 50%; transform: translateX(-50%); z-index: 50; max-width: 94vw; background: #1565c0; color: #fff; font-weight: 700; padding: .5em 1em; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.3); text-align: center; }
 .syncnote[hidden] { display: none; }
+/* the Start page button on the roster (the screen after End Net) */
+a.home { display: inline-block; background: #1f3a5f; color: #fff; padding: .55em 1.1em; border-radius: 6px; text-decoration: none; font-weight: 700; }

@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.8.0"
+VERSION="0.8.1"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -514,7 +514,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.8.0';
+const NL_VERSION = '0.8.1';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -1854,7 +1854,7 @@ $table = function (array $list) use ($how, $tv, $net) {
 
 nl_page_head($net['name'] . ' roster');
 echo '<main class="roster">';
-echo '<div class="noprint box"><p><a href="./">&larr; Net Logger</a> &nbsp; <button onclick="window.print()">Print</button> &nbsp; <a href="' . h($self(['csv' => 1])) . '">Save as spreadsheet (CSV)</a></p>';
+echo '<div class="noprint box"><p><a class="home" href="./">&larr; Start page</a> &nbsp; <button onclick="window.print()">Print</button> &nbsp; <a href="' . h($self(['csv' => 1])) . '">Save as spreadsheet (CSV)</a></p>';
 echo '<p>Leave off stations that only linked for less than: ';
 foreach ($MINS as $m) echo $m === $min ? ' <b>' . ($m ?: 'show all') . ($m ? ' min' : '') . '</b>' : ' <a href="' . h($self(['min' => $m])) . '">' . ($m ?: 'show all') . ($m ? ' min' : '') . '</a>';
 echo '<br>Sort: <b>' . ($sort === 'name' ? 'by first name' : 'order they came in') . '</b> <a href="' . h($self(['sort' => $sort === 'name' ? 'time' : 'name'])) . '">' . ($sort === 'name' ? 'Sort by time in' : 'Sort by first name') . '</a>';
@@ -1879,8 +1879,33 @@ $table($linkedShown);
 if ($short) echo '<p class="dim">' . count($short) . ' more linked for less than ' . $min . ' minutes and are left off. <a class="noprint" href="' . h($self(['min' => 0])) . '">Show them</a></p>';
 
 foreach ($r['gaps'] as $g) echo '<p class="warn">Not logged from ' . h(nl_time($g[0])) . ' to ' . h(nl_time($g[1])) . ' (the node or the logger restarted).</p>';
+echo '<p class="noprint"><a class="home" href="./">&larr; Start page</a></p>';
 echo '<p class="foot">Logged by ASL3 Net Logger ' . h(NL_VERSION) . '. Linked stations are logged by node (a node with several people on it counts once). RF check-ins through the repeater were typed in by net control and show "RF".</p>';
-echo '</main></body></html>';
+echo '</main>';
+// Phones and browsers reopen the last page that was open. Coming back to this roster after
+// 15 minutes or more away (tab reopened, reloaded, or brought back to the screen) goes to the
+// start page instead, so the Net Logger always opens on the start page. A roster opened from
+// the start page (End Net, past nets) shows as always.
+echo '<script>(function () {
+  var AWAY = 15 * 60 * 1000, K = "nlRosterSeen", hid = 0;
+  function now() { return Date.now(); }
+  function seen() { try { localStorage.setItem(K, String(now())); } catch (e) {} }
+  function home() { location.replace("./"); }
+  var t = "navigate";
+  try { var nv = performance.getEntriesByType("navigation")[0]; if (nv && nv.type) t = nv.type; } catch (e) {}
+  if (t === "reload" || t === "back_forward") {
+    var last = 0; try { last = parseInt(localStorage.getItem(K) || "0", 10) || 0; } catch (e) {}
+    if (last && now() - last >= AWAY) { home(); return; }
+  }
+  seen();
+  window.addEventListener("pageshow", function (e) { if (e.persisted && hid && now() - hid >= AWAY) home(); });
+  window.addEventListener("pagehide", function () { hid = now(); seen(); });
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "hidden") { hid = now(); seen(); }
+    else if (hid && now() - hid >= AWAY) home();
+    else hid = 0;
+  });
+})();</script></body></html>';
 NL_EOF_ROSTER
 }
 emit_regulars() { cat <<'NL_EOF_REGULARS'
@@ -2043,6 +2068,8 @@ button.tvm:disabled { opacity: .35; cursor: default; }
 @keyframes nlsync { 0%, 60% { background: #bbdefb; } }
 .syncnote { position: fixed; top: .5em; left: 50%; transform: translateX(-50%); z-index: 50; max-width: 94vw; background: #1565c0; color: #fff; font-weight: 700; padding: .5em 1em; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.3); text-align: center; }
 .syncnote[hidden] { display: none; }
+/* the Start page button on the roster (the screen after End Net) */
+a.home { display: inline-block; background: #1f3a5f; color: #fff; padding: .55em 1.1em; border-radius: 6px; text-decoration: none; font-weight: 700; }
 NL_EOF_CSS
 }
 
