@@ -121,3 +121,14 @@ button.tvm:disabled { opacity: .35; cursor: default; }
 .syncnote[hidden] { display: none; }
 /* the Start page button on the roster (the screen after End Net) */
 a.home { display: inline-block; background: #1f3a5f; color: #fff; padding: .55em 1.1em; border-radius: 6px; text-decoration: none; font-weight: 700; }
+/* 0.8.2: the net's box at the top is one short line; the settings sit right under it in neat columns; RF check-in has gold all around */
+.box.running { display: flex; flex-wrap: wrap; align-items: center; gap: .2em 1em; padding: .55em .9em; margin-bottom: .9em; }
+.box.running h2 { margin: 0; font-size: 1.1em; }
+.box.running p { margin: 0; font-size: .88em; color: #4a5568; flex: 1 1 16em; }
+.box.running form { margin: 0 0 0 auto; }
+.box.running button.end { font-size: .95em; padding: .4em .9em; }
+.settings { display: grid; grid-template-columns: auto auto auto; justify-content: start; gap: .35em .8em; align-items: center; font-size: .88em; padding: .6em .9em; }
+.settings .switch { display: contents; }
+.settings .switch button { justify-self: start; }
+.settings .dim { display: none; }   /* the long notes are left off here, so every line is the same: name, On or Off, button */
+form.box.rf { border: 3px solid #c9a227; border-left-width: 6px; }

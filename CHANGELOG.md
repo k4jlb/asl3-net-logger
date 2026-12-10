@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.8.2 (2026-12-10)
+
+New layout of the net page (from Jerry's mock-ups):
+
+- **Smaller box at the top.** The net's name, the Started line and End Net now take one short
+  line on a computer (about three on a phone). End Net still asks before it ends the net.
+- **Settings right under it.** One line per call sign, Sound, Trivia scores, Sync notices and
+  Sort now sit in a small box right under the net's name, in neat columns (name, On or Off,
+  button), a bit smaller. The long note after Sync notices is left off to keep the rows even.
+- **Gold all around the RF check-in box**, so it is easy to find.
+- RF check-in, Trivia leaders, Search and the list follow below, in the same order as before.
+- Only the look changed. Saved nets, password, settings, the helper flash, one line per call
+  sign and the Start page button work the same as 0.8.1.
+
 ## 0.8.1 (2026-12-10)
 
 - **Always opens on the start page.** After End Net the roster shows as before. But when you
