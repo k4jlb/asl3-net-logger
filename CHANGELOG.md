@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.1 (2026-12-10)
+
+- **Always opens on the start page.** After End Net the roster shows as before. But when you
+  come back to the Net Logger later (the phone or browser reopens the last page, or you
+  reload it), and you have been away from the roster 15 minutes or more, it goes to the start
+  page instead of the roster. A roster you open from the start page (End Net or past nets)
+  shows as always.
+- **Start page button** on the roster, at the top and at the bottom, so you can go back to
+  the start page without logging out or closing the page. Not printed.
+- Nothing else changed: saved nets, password, settings, the helper flash and one line per
+  call sign are the same as 0.8.0.
+
 ## 0.8.0 (2026-12-08)
 
 - **A helper in another town.** A helper can log in to the same page with the same password

@@ -77,7 +77,7 @@ $table = function (array $list) use ($how, $tv, $net) {
 
 nl_page_head($net['name'] . ' roster');
 echo '<main class="roster">';
-echo '<div class="noprint box"><p><a href="./">&larr; Net Logger</a> &nbsp; <button onclick="window.print()">Print</button> &nbsp; <a href="' . h($self(['csv' => 1])) . '">Save as spreadsheet (CSV)</a></p>';
+echo '<div class="noprint box"><p><a class="home" href="./">&larr; Start page</a> &nbsp; <button onclick="window.print()">Print</button> &nbsp; <a href="' . h($self(['csv' => 1])) . '">Save as spreadsheet (CSV)</a></p>';
 echo '<p>Leave off stations that only linked for less than: ';
 foreach ($MINS as $m) echo $m === $min ? ' <b>' . ($m ?: 'show all') . ($m ? ' min' : '') . '</b>' : ' <a href="' . h($self(['min' => $m])) . '">' . ($m ?: 'show all') . ($m ? ' min' : '') . '</a>';
 echo '<br>Sort: <b>' . ($sort === 'name' ? 'by first name' : 'order they came in') . '</b> <a href="' . h($self(['sort' => $sort === 'name' ? 'time' : 'name'])) . '">' . ($sort === 'name' ? 'Sort by time in' : 'Sort by first name') . '</a>';
@@ -102,5 +102,30 @@ $table($linkedShown);
 if ($short) echo '<p class="dim">' . count($short) . ' more linked for less than ' . $min . ' minutes and are left off. <a class="noprint" href="' . h($self(['min' => 0])) . '">Show them</a></p>';
 
 foreach ($r['gaps'] as $g) echo '<p class="warn">Not logged from ' . h(nl_time($g[0])) . ' to ' . h(nl_time($g[1])) . ' (the node or the logger restarted).</p>';
+echo '<p class="noprint"><a class="home" href="./">&larr; Start page</a></p>';
 echo '<p class="foot">Logged by ASL3 Net Logger ' . h(NL_VERSION) . '. Linked stations are logged by node (a node with several people on it counts once). RF check-ins through the repeater were typed in by net control and show "RF".</p>';
-echo '</main></body></html>';
+echo '</main>';
+// Phones and browsers reopen the last page that was open. Coming back to this roster after
+// 15 minutes or more away (tab reopened, reloaded, or brought back to the screen) goes to the
+// start page instead, so the Net Logger always opens on the start page. A roster opened from
+// the start page (End Net, past nets) shows as always.
+echo '<script>(function () {
+  var AWAY = 15 * 60 * 1000, K = "nlRosterSeen", hid = 0;
+  function now() { return Date.now(); }
+  function seen() { try { localStorage.setItem(K, String(now())); } catch (e) {} }
+  function home() { location.replace("./"); }
+  var t = "navigate";
+  try { var nv = performance.getEntriesByType("navigation")[0]; if (nv && nv.type) t = nv.type; } catch (e) {}
+  if (t === "reload" || t === "back_forward") {
+    var last = 0; try { last = parseInt(localStorage.getItem(K) || "0", 10) || 0; } catch (e) {}
+    if (last && now() - last >= AWAY) { home(); return; }
+  }
+  seen();
+  window.addEventListener("pageshow", function (e) { if (e.persisted && hid && now() - hid >= AWAY) home(); });
+  window.addEventListener("pagehide", function () { hid = now(); seen(); });
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "hidden") { hid = now(); seen(); }
+    else if (hid && now() - hid >= AWAY) home();
+    else hid = 0;
+  });
+})();</script></body></html>';
