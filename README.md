@@ -31,7 +31,7 @@ What it does, in order:
 Fingerprint (sha256) of `install-net-logger.sh` 0.8.3:
 
 ```
-9f0bc94c9eb320546d9907c7ad990b92bdb981671cb9f37dcf6e8215ddecac0f
+addc55c3085aedd61443e6c2b033277c6373c615ca0e1af6f839a142d865bed9
 ```
 
 When it is done it prints the address of the page, for example
@@ -228,7 +228,8 @@ The Start Net screen then lets you pick the node.
 ## Running a net
 
 1. Open the page and log in.
-2. Type the net name and press **Start Net**. Anyone already linked counts as checked in.
+2. Type the net name and press **Start Net**. Stations that link are logged, but nobody is
+   checked in until you tap their **Check in** (some just pass through).
 3. As stations link, they show up within a few seconds. Green bar = linked now.
 4. When a linked station checks in on the air, tap **Check in** on its line. Long list? Type
    part of the call sign in **Search call sign** (just above the list), then tap **Check in**.

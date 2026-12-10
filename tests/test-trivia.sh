@@ -26,6 +26,10 @@ cat > "$T/base/nets/$ID.json" <<J
             {"call":"KB1WAIT","name":"Not In","loc":"","note":"","via":"RF","time":$((NOW-600)),"wait":true}]}
 J
 echo "$ID 684973" > "$T/base/nets/active"
+# a station that links (like one Connect Lookup shows) but is not checked in yet (0.8.4)
+mkdir -p "$T/base/live"
+echo "$((NOW-100)) J 612345" > "$T/base/live/$ID.events"
+echo "612345|W7LNK" > "$T/base/live/$ID.names"
 # page <script> [GET-query] [POST key=value ...]: runs it logged in, like a browser would
 page() {
   local f=$1 q=$2; shift 2
@@ -59,6 +63,12 @@ v=$(php -r '$d = json_decode($argv[1], true); echo $d["trivia"] ?? "";' "$o")
 [[ $t == *'value="K4JLB"><button class="tv has"'*'<b>2</b>'* ]] && ok "score shown on the button" || bad "score shown on the button"
 [[ $t == *'class="tvm"'* ]] && ok "take-back button there" || bad "take-back button there"
 [[ $t != *'value="KB1WAIT"'* ]] && ok "no trivia button on a line not checked in yet" || bad "no trivia button on a waiting line"
+[[ $t == *'data-c="W7LNK"'* && $t != *'value="W7LNK"><button class="tv'* ]] && ok "linked but not checked in: no trivia button" || bad "linked but not checked in: no trivia button"
+[[ $t == *'<b>4</b> checked in'* ]] && ok "linked station not counted as checked in" || bad "linked station not counted as checked in"
+page index.php '' do=ci key=612345 call=W7LNK on=1 >/dev/null
+t2=$(page index.php 'part=table')
+[[ $t2 == *'value=\"W7LNK\"><button class=\"tv'* || $t2 == *'value="W7LNK"><button class="tv'* ]] && ok "after Check in: trivia button shows" || bad "after Check in: trivia button shows"
+page index.php '' do=ci key=612345 call=W7LNK >/dev/null
 [[ $v == *'Trivia leaders'*'Tied for the lead: '*'K4JLB'*'W1AW'*'with 2 correct'* ]] && ok "leaders: tie for the lead shown" || bad "leaders: tie for the lead ($v)"
 [[ $v == *'1st</span> <b>K4JLB</b> Jerry Boggs'*'1st</span> <b>W1AW</b>'*'3rd</span> <b>KO4OBY</b>'*'3rd</span> <b>N4AA</b>'* ]] && ok "leaders: places with ties (1st, 1st, 3rd, 3rd)" || bad "leaders: places ($v)"
 tap W1AW >/dev/null

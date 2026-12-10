@@ -245,7 +245,7 @@ function live_table(array $net) {
         if ($tv) {
             // trivia: the big green button shows the correct answers so far; each tap adds one. The small minus takes one back.
             $tc = nl_callsign($x['call']);
-            if ($tc === '' || !empty($x['waiting'])) echo '<td class="tvc"></td>';
+            if ($tc === '' || !empty($x['waiting']) || !$x['ci']) echo '<td class="tvc"></td>';   // 0.8.4: only after Check in, never just for being linked
             else {
                 $sc = nl_trivia_score($net, $tc);
                 echo '<td class="tvc"><form method="post" class="tvf">' . '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="trivia"><input type="hidden" name="call" value="' . h($tc) . '">'
@@ -356,7 +356,7 @@ if (!$in) {
     } else {
         echo '<p class="warn">No node is set in ' . h(NL_CONF) . '. Run the installer again.</p>';
     }
-    echo '<button class="start">Start Net</button><p class="dim">Anyone already linked when you press Start counts as checked in.</p></form>';
+    echo '<button class="start">Start Net</button><p class="dim">Stations that link (AllStar, EchoLink, web) are logged, but are not checked in until you tap their <b>Check in</b>.</p></form>';
     // past nets, newest first, with a search box (date, net name or call sign)
     $q = trim((string)($_GET['q'] ?? ''));
     $all = array_values(array_filter(nl_all_nets(), function ($n) { return !empty($n['end']); }));

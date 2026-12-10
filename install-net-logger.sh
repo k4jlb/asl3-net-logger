@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.8.3"
+VERSION="0.8.4"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -514,7 +514,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.8.3';
+const NL_VERSION = '0.8.4';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -1465,7 +1465,7 @@ function live_table(array $net) {
         if ($tv) {
             // trivia: the big green button shows the correct answers so far; each tap adds one. The small minus takes one back.
             $tc = nl_callsign($x['call']);
-            if ($tc === '' || !empty($x['waiting'])) echo '<td class="tvc"></td>';
+            if ($tc === '' || !empty($x['waiting']) || !$x['ci']) echo '<td class="tvc"></td>';   // 0.8.4: only after Check in, never just for being linked
             else {
                 $sc = nl_trivia_score($net, $tc);
                 echo '<td class="tvc"><form method="post" class="tvf">' . '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="trivia"><input type="hidden" name="call" value="' . h($tc) . '">'
@@ -1576,7 +1576,7 @@ if (!$in) {
     } else {
         echo '<p class="warn">No node is set in ' . h(NL_CONF) . '. Run the installer again.</p>';
     }
-    echo '<button class="start">Start Net</button><p class="dim">Anyone already linked when you press Start counts as checked in.</p></form>';
+    echo '<button class="start">Start Net</button><p class="dim">Stations that link (AllStar, EchoLink, web) are logged, but are not checked in until you tap their <b>Check in</b>.</p></form>';
     // past nets, newest first, with a search box (date, net name or call sign)
     $q = trim((string)($_GET['q'] ?? ''));
     $all = array_values(array_filter(nl_all_nets(), function ($n) { return !empty($n['end']); }));
@@ -2140,6 +2140,8 @@ main:has(table.live) { max-width: 1440px; }
   .pair .findbox { position: sticky; top: 0; }
 }
 @media print { .pair { display: block; position: static; } }
+/* 0.8.4: names a little bolder, the same on every line (white checked-in lines and gray waiting / RF lines alike) */
+.list.live td:nth-child(4) { font-weight: 650; }
 NL_EOF_CSS
 }
 

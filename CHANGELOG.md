@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.4 (2026-12-10)
+
+- **Linked is not checked in.** A station that links (AllStar node, EchoLink, web
+  transceiver, the same ones Connect Lookup shows) is logged, but it is only checked in when
+  you tap its **Check in**. Some stations just pass through.
+- The trivia button now shows only after **Check in**. Before, it also showed on a linked
+  station that was not checked in, which made it look checked in.
+- The note under Start Net and the README now say this (they used to say anyone already
+  linked counts as checked in, which the page has not done for a while).
+- **Names a little bolder**, the same on every line: white (checked in) and gray (waiting
+  or RF) lines alike. The white and gray colors stay as they were.
+- Nothing else changed from 0.8.3.
+
 ## 0.8.3 (2026-12-10)
 
 - **One line per row.** On the net page every line of the list stays on one line: long
