@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.8.3 (2026-12-10)
+
+- **One line per row.** On the net page every line of the list stays on one line: long
+  names (like Michael D Patterson), towns (like Rogersville Tennessee), times (like 4:16 PM)
+  and "not in yet" no longer wrap onto a second line. The page is a bit wider on a big
+  screen to make room (1440 instead of 1100 dots).
+- **Rows a little taller**, not double. The Check in buttons keep the same size and shape as
+  before, so they are just as easy to hit.
+- **On a phone** the list slides sideways with your finger to see the rest of each line. The
+  rest of the page stays put.
+- **Jump after RF Add.** After you type an RF call sign and press Add, the page goes down to
+  that station's line and lights it up gold for about 2 seconds. The cursor still waits in
+  the RF box, ready for the next call sign.
+- **RF check-in, Search and Trivia leaders side by side.** RF check-in on the left, Search
+  call sign (about half as wide) in the middle, Trivia leaders on the right. The call sign
+  boxes are about as wide as a call sign, not the whole page. The three stay at the top of
+  the screen as you scroll down the list. Enter still adds, same as Add. On a phone they sit
+  one under the other. My regulars is right under them.
+- Nothing else changed: saved nets, password, settings, the helper flash, trivia and one
+  line per call sign work the same as 0.8.2.
+
 ## 0.8.2 (2026-12-10)
 
 New layout of the net page (from Jerry's mock-ups):

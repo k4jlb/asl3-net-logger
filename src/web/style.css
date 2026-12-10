@@ -132,3 +132,30 @@ a.home { display: inline-block; background: #1f3a5f; color: #fff; padding: .55em
 .settings .switch button { justify-self: start; }
 .settings .dim { display: none; }   /* the long notes are left off here, so every line is the same: name, On or Off, button */
 form.box.rf { border: 3px solid #c9a227; border-left-width: 6px; }
+/* 0.8.3: every line of the live list is one line (no names, towns, times or buttons on two lines); the page is a bit wider for it */
+main:has(table.live) { max-width: 1440px; }
+.list.live th, .list.live td { white-space: nowrap; vertical-align: middle; }
+.list.live td { padding-top: .6em; padding-bottom: .6em; }   /* rows a little taller; the Check in buttons keep their old size */
+.list tr.gohere td { background: #fff1a8 !important; transition: background .4s; }   /* the line just added with RF Add, for 2 seconds */
+.list tr.gohere { outline: 3px solid #c9a227; outline-offset: -3px; }
+@media (max-width: 700px) {
+  table.list.live { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }   /* phone: the list slides sideways, the rest of the page stays put */
+}
+/* 0.8.3: RF check-in (left) and Search call sign (right) side by side; the call sign boxes are only as wide as a call sign needs */
+.pair { display: flex; gap: 1em; align-items: stretch; position: sticky; top: 0; z-index: 2; background: #f4f6f9; padding-top: .3em; margin-bottom: 1em; }
+.pair > .box { flex: 2 1 0; margin: 0; min-width: 0; }
+.pair > .findbox { flex: 1 1 0; }   /* Search: about half as wide as the others */
+.pair .row input[type=search] { width: 100%; flex: 1 1 auto; min-width: 5em; }
+.pair .trivia h2 { font-size: 1em; }
+.pair .trivia-top { font-size: .9em; }
+.pair .findbox { position: static; }
+.pair .row { display: flex; gap: .5em; align-items: center; }
+.pair .row input { width: 11em; flex: 0 0 auto; font-size: 1.2em; }
+.pair .rf .row button { padding: .55em 1.3em; }
+.pair p.dim { font-size: .82em; margin: .35em 0 0; }
+@media (max-width: 700px) {
+  .pair { display: contents; }   /* phone: one under the other, Search stays at the top of the screen as before */
+  .pair > .box { margin: 0 0 1em; }
+  .pair .findbox { position: sticky; top: 0; }
+}
+@media print { .pair { display: block; position: static; } }

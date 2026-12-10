@@ -43,6 +43,13 @@ The start page (0.8.1): End Net, the Start page button, and coming back to the r
 node tests/test-start-page-browser.js
 ```
 
+One-line rows, the phone's sideways list and the jump after RF Add (0.8.3). Needs php and
+Playwright (a few seconds):
+
+```
+node tests/test-one-line-browser.js
+```
+
 `test-lookup.sh` tests the instant lookup of the web page (Add / Edit) against fake HamDB and
 QRZ sites (`tests/fake-sites.py`) on 127.0.0.1. Never put a real QRZ login in the repo.
 

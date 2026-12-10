@@ -40,6 +40,19 @@ ls -l /var/backups/net-logger/
 Each box below downloads that older version from GitHub and installs it over the one you
 have. Your saved nets, password and settings are kept.
 
+**Go back to 0.8.2** (rows that can wrap onto two lines, RF check-in, Search and Trivia leaders on separate rows), if you tried
+0.8.3 and do not want it. Your saved nets, password and settings are kept. Paste this on the node:
+
+> [!CAUTION]
+> **🛑 DO NOT RUN NOW. Only to undo 0.8.3.**
+>
+> ```
+> read -rp "Node number: " N; cd /tmp && curl -fL -o install-net-logger.sh https://raw.githubusercontent.com/k4jlb/asl3-net-logger/f683ab5/install-net-logger.sh && sha256sum install-net-logger.sh && sudo bash install-net-logger.sh $N
+> ```
+
+It should print `34c49c0ecc16b665d8b1f17b98c7e3d5c2b111872891bccd8e8a84bc3fd42f23`
+(the 0.8.2 fingerprint).
+
 **Go back to 0.8.1** (the page layout before 0.8.2), if you tried 0.8.2 and do not want it.
 Your saved nets, password and settings are kept. Paste this on the node:
 
