@@ -54,6 +54,8 @@ async function login(browser, width) {
       return n;
     });
     ok(wrapped === 0, 'computer: no name, town or time wraps onto two lines (' + wrapped + ' wrapped)');
+    const nm = await p.evaluate(() => [...new Set([...document.querySelectorAll('#live tbody tr')].map(r => { const c = getComputedStyle(r.children[3]); return c.color + ' ' + c.fontWeight; }))]);
+    ok(nm.length === 1, 'names look the same on white and gray lines (' + nm.join(' / ') + ')');
     const fits = await p.evaluate(() => document.querySelector('table.live').getBoundingClientRect().right <= document.documentElement.clientWidth);
     ok(fits, 'computer: the list fits on the page');
     const btnH = await p.evaluate(() => document.querySelector('table.live button.ci small') && getComputedStyle(document.querySelector('table.live button.ci small')).display);
