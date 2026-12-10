@@ -12,25 +12,28 @@ ls -l /var/backups/net-logger/
 
 2. Put the old files back. Replace the file name with the newest one from step 1.
 
-**DO NOT RUN NOW** (only if an update went wrong):
-
-```
-sudo tar -xzf /var/backups/net-logger/net-logger-before-20261206-120000.tgz -C /
-```
+> [!CAUTION]
+> **🛑 DO NOT RUN NOW. Only if an update went wrong.**
+>
+> ```
+> sudo tar -xzf /var/backups/net-logger/net-logger-before-20261206-120000.tgz -C /
+> ```
 
 3. Restart the background logger:
 
-**DO NOT RUN NOW** (only after step 2):
+> [!CAUTION]
+> **🛑 DO NOT RUN NOW. Only after step 2.**
+>
+> ```
+> sudo systemctl daemon-reload
+> ```
 
-```
-sudo systemctl daemon-reload
-```
-
-**DO NOT RUN NOW** (only after step 2):
-
-```
-sudo systemctl restart net-logger
-```
+> [!CAUTION]
+> **🛑 DO NOT RUN NOW. Only after step 2.**
+>
+> ```
+> sudo systemctl restart net-logger
+> ```
 
 ## Go back to an earlier version from GitHub
 
@@ -40,11 +43,12 @@ have. Your saved nets, password and settings are kept.
 **Go back to 0.8.1** (the page layout before 0.8.2), if you tried 0.8.2 and do not want it.
 Your saved nets, password and settings are kept. Paste this on the node:
 
-**DO NOT RUN NOW** (only to undo 0.8.2):
-
-```
-read -rp "Node number: " N; cd /tmp && curl -fL -o install-net-logger.sh https://raw.githubusercontent.com/k4jlb/asl3-net-logger/cf21baa/install-net-logger.sh && sha256sum install-net-logger.sh && sudo bash install-net-logger.sh $N
-```
+> [!CAUTION]
+> **🛑 DO NOT RUN NOW. Only to undo 0.8.2.**
+>
+> ```
+> read -rp "Node number: " N; cd /tmp && curl -fL -o install-net-logger.sh https://raw.githubusercontent.com/k4jlb/asl3-net-logger/cf21baa/install-net-logger.sh && sha256sum install-net-logger.sh && sudo bash install-net-logger.sh $N
+> ```
 
 It should print `122c54f0fb0855455955e3aa40d97dbcea7f79cb214d84610c2678cda4ae306d`
 (the 0.8.1 fingerprint).
@@ -52,11 +56,12 @@ It should print `122c54f0fb0855455955e3aa40d97dbcea7f79cb214d84610c2678cda4ae306
 **Go back to 0.8.0** (before the Start page button), if you tried 0.8.1 and do not want it.
 Your saved nets, password and settings are kept. Paste this on the node:
 
-**DO NOT RUN NOW** (only to undo 0.8.1):
-
-```
-read -rp "Node number: " N; cd /tmp && curl -fL -o install-net-logger.sh https://raw.githubusercontent.com/k4jlb/asl3-net-logger/397e119/install-net-logger.sh && sha256sum install-net-logger.sh && sudo bash install-net-logger.sh $N
-```
+> [!CAUTION]
+> **🛑 DO NOT RUN NOW. Only to undo 0.8.1.**
+>
+> ```
+> read -rp "Node number: " N; cd /tmp && curl -fL -o install-net-logger.sh https://raw.githubusercontent.com/k4jlb/asl3-net-logger/397e119/install-net-logger.sh && sha256sum install-net-logger.sh && sudo bash install-net-logger.sh $N
+> ```
 
 It should print `48beaa75689c0e188f040e944fed96511236d82d04e0ab88e49419e6f1e81feb`
 (the 0.8.0 fingerprint).
@@ -64,11 +69,12 @@ It should print `48beaa75689c0e188f040e944fed96511236d82d04e0ab88e49419e6f1e81fe
 **Go back to 0.7.0** (before the helper flash), if you tried 0.8.0 and do not want it. Your
 saved nets, password and settings are kept. Paste this on the node:
 
-**DO NOT RUN NOW** (only to undo 0.8.0):
-
-```
-read -rp "Node number: " N; cd /tmp && curl -fL -o install-net-logger.sh https://raw.githubusercontent.com/k4jlb/asl3-net-logger/6c6a5a8/install-net-logger.sh && sha256sum install-net-logger.sh && sudo bash install-net-logger.sh $N
-```
+> [!CAUTION]
+> **🛑 DO NOT RUN NOW. Only to undo 0.8.0.**
+>
+> ```
+> read -rp "Node number: " N; cd /tmp && curl -fL -o install-net-logger.sh https://raw.githubusercontent.com/k4jlb/asl3-net-logger/6c6a5a8/install-net-logger.sh && sha256sum install-net-logger.sh && sudo bash install-net-logger.sh $N
+> ```
 
 It should print `5a066534e344dc69b24e4d9886b455aaea63e06a7ea3020bec4224857a53b9be`
 (the 0.7.0 fingerprint). Or just turn the flash off with the **Sync notices** switch.

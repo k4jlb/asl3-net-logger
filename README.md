@@ -164,9 +164,12 @@ QRZ account it sends only part of the details.
 
 Run these on the node. First get the installer:
 
-```
-cd /tmp && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-net-logger/main/install-net-logger.sh
-```
+> [!TIP]
+> **Copy this one line.**
+>
+> ```
+> cd /tmp && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-net-logger/main/install-net-logger.sh
+> ```
 
 Then set up the QRZ login. It asks for your QRZ user name and password (the password is not
 shown while you type), checks them with QRZ, and saves them in `/etc/net-logger-qrz.conf`,
@@ -176,11 +179,12 @@ which only root and the web page can read:
 sudo bash /tmp/install-net-logger.sh --qrz
 ```
 
-**DO NOT RUN NOW** (only if you want to stop using QRZ and forget the login):
-
-```
-sudo bash /tmp/install-net-logger.sh --qrz-off
-```
+> [!CAUTION]
+> **🛑 DO NOT RUN NOW. Only if you want to stop using QRZ and forget the login.**
+>
+> ```
+> sudo bash /tmp/install-net-logger.sh --qrz-off
+> ```
 
 **Net Logger works on its own.** StumpyWare Connect Lookup and Allmon3 are **not** needed: RF
 check-ins, names and towns come from its own online lookup, and if the node has no AllStarLink
@@ -285,20 +289,22 @@ recent version.
 
 ## Remove
 
-**DO NOT RUN NOW** (only when you want to remove the Net Logger):
-
-```
-sudo bash /tmp/install-net-logger.sh --uninstall
-```
+> [!CAUTION]
+> **🛑 DO NOT RUN NOW. Only when you want to remove the Net Logger.**
+>
+> ```
+> sudo bash /tmp/install-net-logger.sh --uninstall
+> ```
 
 This also removes the names it looked up online. Saved nets are kept in
 `/var/lib/net-logger/`. To delete them too:
 
-**DO NOT RUN NOW** (deletes every saved roster):
-
-```
-sudo bash /tmp/install-net-logger.sh --uninstall --delete-nets
-```
+> [!CAUTION]
+> **🛑 DO NOT RUN NOW. Deletes every saved roster.**
+>
+> ```
+> sudo bash /tmp/install-net-logger.sh --uninstall --delete-nets
+> ```
 
 ## What it adds to your node
 
