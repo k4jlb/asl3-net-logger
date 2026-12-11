@@ -62,7 +62,11 @@ later; o1=$(tapnow N4AA); o2=$(page index.php '' do=trivia call=N4AA d=1 ajax=1 
 o=$(tapnow KO4OBY); [[ $o == *'"dup":false'* ]] && ok "another station right after: counts" || bad "another station right after ($o)"
 tapnow N4AA -1 >/dev/null; o=$(tapnow N4AA); [[ $o == *'"dup":false'* ]] && [ "$(score N4AA)" = 1 ] && ok "after a take-back a new tap counts" || bad "after a take-back ($o)"
 php -r '$n = json_decode(file_get_contents($argv[1]), true); foreach ($n["chg"] ?? [] as $c) if ($c[2] === "N4AA" && $c[3] === "trivia") exit(0); exit(1);' "$T/base/nets/$ID.json" && ok "other screens are told about the point" || bad "other screens are told about the point"
+t3=$(page index.php 'part=table')
+[[ $t3 == *'value=\"N4AA\"><button class=\"tv has recent\" data-left=\"'* ]] && ok "button blue on every screen for the 30 seconds" || bad "button blue for the 30 seconds"
 tapnow N4AA -1 >/dev/null; tapnow KO4OBY -1 >/dev/null; later
+t3=$(page index.php 'part=table')
+[[ $t3 != *'recent'* ]] && ok "after the 30 seconds: not blue" || bad "after the 30 seconds: not blue"
 o=$(page index.php '' do=trivia call=K4JLB d=1 ajax=1 csrf=wrong); [[ $o != *'"ok":true'* ]] && [ "$(score K4JLB)" = 2 ] && ok "wrong page token: no point given" || bad "wrong page token"
 
 # 2. the live list: a Trivia column with the score ON the button, a minus, nothing for a waiting line
