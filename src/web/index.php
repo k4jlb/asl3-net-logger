@@ -260,8 +260,9 @@ function live_table(array $net) {
             if ($tc === '' || !empty($x['waiting']) || !$x['ci']) echo '<td class="tvc"></td>';   // 0.8.4: only after Check in, never just for being linked
             else {
                 $sc = nl_trivia_score($net, $tc);
+                $tvl = NL_TRIVIA_GAP - (time() - (int)($net['tvlast'][$tc] ?? 0));   // 0.8.7: seconds left in the 30 that the button stays blue
                 echo '<td class="tvc"><form method="post" class="tvf">' . '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="trivia"><input type="hidden" name="call" value="' . h($tc) . '">'
-                   . '<button class="tv' . ($sc ? ' has' : '') . '" name="d" value="1" title="Correct answer: tap to add 1 for ' . h($tc) . '">&#10003; <b>' . $sc . '</b></button>'
+                   . '<button class="tv' . ($sc ? ' has' : '') . ($tvl > 0 ? ' recent" data-left="' . $tvl : '') . '" name="d" value="1" title="Correct answer: tap to add 1 for ' . h($tc) . '">&#10003; <b>' . $sc . '</b></button>'
                    . '<button class="tvm" name="d" value="-1" title="Take 1 back (tapped by mistake)" aria-label="Take one trivia point back from ' . h($tc) . '"' . ($sc ? '' : ' disabled') . '>&minus;</button></form></td>';
             }
         }
@@ -511,7 +512,7 @@ if ($net) { ?>
         document.getElementById('live').innerHTML = d.table;
         document.getElementById('regin').innerHTML = d.regs;
         document.getElementById('trivbox').innerHTML = d.trivia || '';
-        find(); justIn(); lookups(); sync(d.sync); relight();
+        find(); justIn(); lookups(); sync(d.sync); relight(); tvBlue();
       })
       .catch(function () {});
   }
@@ -526,6 +527,8 @@ if ($net) { ?>
     if (d < 0 && n === (parseInt(b.textContent, 10) || 0)) return;   // already 0
     b.textContent = n; f.querySelector('button.tv').classList.toggle('has', n > 0); m.disabled = n === 0;
     f.querySelector('button.tv').classList.remove('pop'); void f.offsetWidth; if (d > 0) f.querySelector('button.tv').classList.add('pop');
+    if (d > 0) { var tb = f.querySelector('button.tv'); if (!tb.classList.contains('recent')) { tb.classList.add('recent'); tb.setAttribute('data-left', '30'); tvBlue(); } }
+    else f.querySelector('button.tv').classList.remove('recent');
     var p = new URLSearchParams(new FormData(f)); p.set('d', d); p.set('ajax', '1');
     tvBusy++; tvGen++;
     fetch('./', { method: 'POST', body: p, credentials: 'same-origin', cache: 'no-store' })
@@ -540,6 +543,15 @@ if ($net) { ?>
       .catch(function () { alertTv(); })
       .then(function () { tvBusy--; if (!tvBusy) refresh(); });
   });
+  // 0.8.7: a trivia button stays blue for the 30 seconds after a point (given here or on another screen),
+  // so everyone sees that answer already counted. The node says how many seconds are left (data-left).
+  function tvBlue() {
+    live.querySelectorAll('button.tv.recent[data-left]').forEach(function (bt) {
+      var s = parseInt(bt.getAttribute('data-left'), 10) || 0;
+      bt.removeAttribute('data-left');
+      setTimeout(function () { bt.classList.remove('recent'); }, s * 1000);
+    });
+  }
   function tvNote(t) {
     var n = document.getElementById('syncnote'); n.textContent = t; n.hidden = false;
     clearTimeout(noteT); noteT = setTimeout(function () { n.hidden = true; }, 4000);
@@ -600,6 +612,7 @@ if ($net) { ?>
     }
   }
   try { sync(JSON.parse(live.getAttribute('data-sync'))); } catch (e) {}
+  tvBlue();
   lookups();
   setInterval(refresh, 10000);
 })();

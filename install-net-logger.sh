@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.8.6"
+VERSION="0.8.7"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -514,7 +514,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.8.6';
+const NL_VERSION = '0.8.7';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -1481,8 +1481,9 @@ function live_table(array $net) {
             if ($tc === '' || !empty($x['waiting']) || !$x['ci']) echo '<td class="tvc"></td>';   // 0.8.4: only after Check in, never just for being linked
             else {
                 $sc = nl_trivia_score($net, $tc);
+                $tvl = NL_TRIVIA_GAP - (time() - (int)($net['tvlast'][$tc] ?? 0));   // 0.8.7: seconds left in the 30 that the button stays blue
                 echo '<td class="tvc"><form method="post" class="tvf">' . '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="trivia"><input type="hidden" name="call" value="' . h($tc) . '">'
-                   . '<button class="tv' . ($sc ? ' has' : '') . '" name="d" value="1" title="Correct answer: tap to add 1 for ' . h($tc) . '">&#10003; <b>' . $sc . '</b></button>'
+                   . '<button class="tv' . ($sc ? ' has' : '') . ($tvl > 0 ? ' recent" data-left="' . $tvl : '') . '" name="d" value="1" title="Correct answer: tap to add 1 for ' . h($tc) . '">&#10003; <b>' . $sc . '</b></button>'
                    . '<button class="tvm" name="d" value="-1" title="Take 1 back (tapped by mistake)" aria-label="Take one trivia point back from ' . h($tc) . '"' . ($sc ? '' : ' disabled') . '>&minus;</button></form></td>';
             }
         }
@@ -1732,7 +1733,7 @@ if ($net) { ?>
         document.getElementById('live').innerHTML = d.table;
         document.getElementById('regin').innerHTML = d.regs;
         document.getElementById('trivbox').innerHTML = d.trivia || '';
-        find(); justIn(); lookups(); sync(d.sync); relight();
+        find(); justIn(); lookups(); sync(d.sync); relight(); tvBlue();
       })
       .catch(function () {});
   }
@@ -1747,6 +1748,8 @@ if ($net) { ?>
     if (d < 0 && n === (parseInt(b.textContent, 10) || 0)) return;   // already 0
     b.textContent = n; f.querySelector('button.tv').classList.toggle('has', n > 0); m.disabled = n === 0;
     f.querySelector('button.tv').classList.remove('pop'); void f.offsetWidth; if (d > 0) f.querySelector('button.tv').classList.add('pop');
+    if (d > 0) { var tb = f.querySelector('button.tv'); if (!tb.classList.contains('recent')) { tb.classList.add('recent'); tb.setAttribute('data-left', '30'); tvBlue(); } }
+    else f.querySelector('button.tv').classList.remove('recent');
     var p = new URLSearchParams(new FormData(f)); p.set('d', d); p.set('ajax', '1');
     tvBusy++; tvGen++;
     fetch('./', { method: 'POST', body: p, credentials: 'same-origin', cache: 'no-store' })
@@ -1761,6 +1764,15 @@ if ($net) { ?>
       .catch(function () { alertTv(); })
       .then(function () { tvBusy--; if (!tvBusy) refresh(); });
   });
+  // 0.8.7: a trivia button stays blue for the 30 seconds after a point (given here or on another screen),
+  // so everyone sees that answer already counted. The node says how many seconds are left (data-left).
+  function tvBlue() {
+    live.querySelectorAll('button.tv.recent[data-left]').forEach(function (bt) {
+      var s = parseInt(bt.getAttribute('data-left'), 10) || 0;
+      bt.removeAttribute('data-left');
+      setTimeout(function () { bt.classList.remove('recent'); }, s * 1000);
+    });
+  }
   function tvNote(t) {
     var n = document.getElementById('syncnote'); n.textContent = t; n.hidden = false;
     clearTimeout(noteT); noteT = setTimeout(function () { n.hidden = true; }, 4000);
@@ -1821,6 +1833,7 @@ if ($net) { ?>
     }
   }
   try { sync(JSON.parse(live.getAttribute('data-sync'))); } catch (e) {}
+  tvBlue();
   lookups();
   setInterval(refresh, 10000);
 })();
@@ -2168,6 +2181,9 @@ main:has(table.live) { max-width: 1440px; }
 .list.live tr td:nth-child(4) { font-weight: 650; color: #1d2330; }
 /* 0.8.6: a trivia point given on another screen: the score button flashes blue with the line */
 .list tr.synced button.tv { background: #1565c0; border-color: #1565c0; color: #fff; }
+/* 0.8.7: the trivia button is blue for 30 seconds after a point (any screen); the blue note at the top is a bit bigger */
+button.tv.recent, button.tv.has.recent { background: #1565c0; border-color: #1565c0; color: #fff; }
+.syncnote { font-size: 1.2em; padding: .6em 1.2em; }
 NL_EOF_CSS
 }
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.7 (2026-12-11)
+
+- **Trivia button turns blue** for the 30 seconds after a point is given, on every screen
+  (yours and your helper's), so you can both see that answer already counted.
+- **The blue note at the top is a bit bigger** and easier to read.
+- Nothing else changed from 0.8.6.
+
 ## 0.8.6 (2026-12-11)
 
 - **Trivia points count once with a helper.** When you and a helper are both signed in and
