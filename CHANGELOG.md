@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.6 (2026-12-11)
+
+- **Trivia points count once with a helper.** When you and a helper are both signed in and
+  both tap the same station's trivia button for one answer, it counts once. A second tap for
+  the same call sign within 30 seconds, from any screen, is not added; that screen shows a
+  short note and the right score. Another station right after still counts, and after a
+  minus (take back) a new tap counts at once.
+- **The other screen sees the point:** the line and its score button flash blue for about 2
+  seconds, with a short note at the top (when Sync notices is on).
+- Nothing else changed from 0.8.5.
+
 ## 0.8.5 (2026-12-10)
 
 - **Names look the same on every line.** On the gray lines (waiting, RF, checked out, left)

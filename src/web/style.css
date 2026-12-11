@@ -162,3 +162,5 @@ main:has(table.live) { max-width: 1440px; }
 /* 0.8.4: names a little bolder, the same on every line (white checked-in lines and gray waiting / RF lines alike) */
 /* 0.8.5: and the same dark color on every line, so gray lines' names stand out just like white lines' */
 .list.live tr td:nth-child(4) { font-weight: 650; color: #1d2330; }
+/* 0.8.6: a trivia point given on another screen: the score button flashes blue with the line */
+.list tr.synced button.tv { background: #1565c0; border-color: #1565c0; color: #fff; }
