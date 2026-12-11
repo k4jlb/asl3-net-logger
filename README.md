@@ -31,7 +31,7 @@ What it does, in order:
 Fingerprint (sha256) of `install-net-logger.sh` 0.8.3:
 
 ```
-94e35ea0439c5f00a46e57756d6ce811e0b37380b5877499a47749f511c847e4
+815f2f1a570b086a519dce711585bf54fb130c34babc4bbbf7b1a179ce5fba97
 ```
 
 When it is done it prints the address of the page, for example

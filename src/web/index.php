@@ -148,9 +148,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } elseif ($do === 'trivia') {
                 // a trivia point for a correct answer (d=1), or one taken back (d=-1). The page sends it in the
                 // background (ajax=1) so there is no reload; without JavaScript it is a normal form.
-                $sc = nl_trivia_add($net, (string)($_POST['call'] ?? ''), (int)($_POST['d'] ?? 1) < 0 ? -1 : 1);
-                if ($sc !== null) nl_save_net($net);
-                if (!empty($_POST['ajax'])) { header('Content-Type: application/json'); echo json_encode(['ok' => $sc !== null, 'score' => (int)$sc]); exit; }
+                // 0.8.6: two screens (net control and a helper) tapping the same station for one answer count once:
+                // a +1 for a call sign within NL_TRIVIA_GAP seconds of the last +1 (from any screen) is not added.
+                // Every change waits its turn (nets/.lock), so two taps at the same moment are safe too.
+                $tc = nl_callsign((string)($_POST['call'] ?? '')); $td = (int)($_POST['d'] ?? 1) < 0 ? -1 : 1; $dup = false;
+                if (!isset($net['tvlast']) || !is_array($net['tvlast'])) $net['tvlast'] = [];
+                if ($tc !== '' && $td > 0 && time() - (int)($net['tvlast'][$tc] ?? 0) < NL_TRIVIA_GAP) { $dup = true; $sc = nl_trivia_score($net, $tc); }
+                else {
+                    $sc = nl_trivia_add($net, $tc, $td);
+                    if ($sc !== null) {
+                        if ($td > 0) $net['tvlast'][$tc] = time(); else unset($net['tvlast'][$tc]);   // taken back: a new tap counts at once
+                        nl_note_change($net, $tc, $td > 0 ? 'trivia' : 'untrivia');
+                        nl_save_net($net);
+                    }
+                }
+                if (!empty($_POST['ajax'])) { header('Content-Type: application/json'); echo json_encode(['ok' => $sc !== null, 'score' => (int)$sc, 'dup' => $dup]); exit; }
                 header('Location: ./'); exit;
             } elseif ($do === 'trivia_set') {
                 nl_save_setting('trivia', !empty($_POST['on']) ? 'on' : 'off');   // only hides or shows the column; scores are kept
@@ -518,10 +530,20 @@ if ($net) { ?>
     tvBusy++; tvGen++;
     fetch('./', { method: 'POST', body: p, credentials: 'same-origin', cache: 'no-store' })
       .then(function (r) { return r.json(); })
-      .then(function (j) { if (!j || !j.ok) throw 0; })
+      .then(function (j) {
+        if (!j || !j.ok) throw 0;
+        if (j.dup) {   // 0.8.6: someone (here or on another screen) already gave this point in the last 30 seconds
+          b.textContent = j.score; f.querySelector('button.tv').classList.toggle('has', j.score > 0); m.disabled = !j.score;
+          tvNote(f.querySelector('input[name=call]').value + ' already got that point (tapped in the last 30 seconds). Counted once. Wait 30 seconds for the next answer.');
+        }
+      })
       .catch(function () { alertTv(); })
       .then(function () { tvBusy--; if (!tvBusy) refresh(); });
   });
+  function tvNote(t) {
+    var n = document.getElementById('syncnote'); n.textContent = t; n.hidden = false;
+    clearTimeout(noteT); noteT = setTimeout(function () { n.hidden = true; }, 4000);
+  }
   function alertTv() {
     var p = document.getElementById('tvwarn');
     if (!p) { p = document.createElement('p'); p.id = 'tvwarn'; p.className = 'warn'; document.getElementById('live').before(p); }
@@ -548,7 +570,7 @@ if ($net) { ?>
     s.value = me;
   }, true);
   try { var st = sessionStorage.getItem(revKey); if (st !== null && /^[0-9]+$/.test(st)) lastRev = parseInt(st, 10); } catch (e) {}
-  var WHAT = { add: 'Added', 'in': 'Checked in', out: 'Checked out', undo: 'Check-in taken back', del: 'Deleted' };
+  var WHAT = { add: 'Added', 'in': 'Checked in', out: 'Checked out', undo: 'Check-in taken back', del: 'Deleted', trivia: 'Trivia point given', untrivia: 'Trivia point taken back' };
   function plain(c) { return String(c || '').toUpperCase().split(/[\s\/,]/)[0].replace(/-[A-Z0-9]{1,2}$/, ''); }
   function applyFlash() {
     var now = Date.now();

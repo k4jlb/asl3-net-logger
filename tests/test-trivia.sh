@@ -41,17 +41,28 @@ page() {
     if ($p) $_POST["csrf"] = $_POST["csrf"] ?? "tok";
     include $f;' "$T/web/$f" "$q" "$@" 2>&1
 }
-tap() { page index.php '' do=trivia call="$1" d="${2:-1}" ajax=1; }
+# later: as if 30 seconds or more went by since the last trivia point (0.8.6 counts a second tap within 30 s once)
+later() { php -r '$f = $argv[1]; $n = json_decode(file_get_contents($f), true); unset($n["tvlast"]); file_put_contents($f, json_encode($n));' "$T/base/nets/$ID.json"; }
+tapnow() { page index.php '' do=trivia call="$1" d="${2:-1}" ajax=1; }
+tap() { later; tapnow "$@"; }
 score() { php -r '$n = json_decode(file_get_contents($argv[1]), true); echo (int)($n["trivia"][$argv[2]] ?? 0);' "$T/base/nets/$ID.json" "$1"; }
 
 # 1. tapping adds one, saved at once in the net's file, the answer is short JSON (no page reload)
-o=$(tap K4JLB); [ "$o" = '{"ok":true,"score":1}' ] && ok "tap +1 answers at once" || bad "tap +1 answers at once ($o)"
+o=$(tap K4JLB); [ "$o" = '{"ok":true,"score":1,"dup":false}' ] && ok "tap +1 answers at once" || bad "tap +1 answers at once ($o)"
 tap K4JLB >/dev/null; tap k4jlb >/dev/null
 [ "$(score K4JLB)" = 3 ] && ok "three taps = 3 (call sign in any case)" || bad "three taps = 3 ($(score K4JLB))"
-o=$(tap K4JLB -1); [ "$o" = '{"ok":true,"score":2}' ] && ok "minus takes one back" || bad "minus takes one back ($o)"
+o=$(tap K4JLB -1); [ "$o" = '{"ok":true,"score":2,"dup":false}' ] && ok "minus takes one back" || bad "minus takes one back ($o)"
 tap W1AW >/dev/null; tap W1AW -1 >/dev/null; tap W1AW -1 >/dev/null
 [ "$(score W1AW)" = 0 ] && ok "never below 0" || bad "never below 0 ($(score W1AW))"
-o=$(tap 'not a call'); [ "$o" = '{"ok":false,"score":0}' ] && ok "not a call sign: nothing saved" || bad "not a call sign ($o)"
+o=$(tap 'not a call'); [ "$o" = '{"ok":false,"score":0,"dup":false}' ] && ok "not a call sign: nothing saved" || bad "not a call sign ($o)"
+# 0.8.6: net control and a helper both tap for the same answer: counted once; a different station still counts;
+# after a take-back a new tap counts at once; the other screen is told (a 'trivia' change for the helper flash)
+later; o1=$(tapnow N4AA); o2=$(page index.php '' do=trivia call=N4AA d=1 ajax=1 src=helperscreen1)
+[[ $o2 == *'"dup":true'* ]] && [ "$(score N4AA)" = 1 ] && ok "two screens tap the same answer: counted once" || bad "two screens tap the same answer ($o1 $o2 $(score N4AA))"
+o=$(tapnow KO4OBY); [[ $o == *'"dup":false'* ]] && ok "another station right after: counts" || bad "another station right after ($o)"
+tapnow N4AA -1 >/dev/null; o=$(tapnow N4AA); [[ $o == *'"dup":false'* ]] && [ "$(score N4AA)" = 1 ] && ok "after a take-back a new tap counts" || bad "after a take-back ($o)"
+php -r '$n = json_decode(file_get_contents($argv[1]), true); foreach ($n["chg"] ?? [] as $c) if ($c[2] === "N4AA" && $c[3] === "trivia") exit(0); exit(1);' "$T/base/nets/$ID.json" && ok "other screens are told about the point" || bad "other screens are told about the point"
+tapnow N4AA -1 >/dev/null; tapnow KO4OBY -1 >/dev/null; later
 o=$(page index.php '' do=trivia call=K4JLB d=1 ajax=1 csrf=wrong); [[ $o != *'"ok":true'* ]] && [ "$(score K4JLB)" = 2 ] && ok "wrong page token: no point given" || bad "wrong page token"
 
 # 2. the live list: a Trivia column with the score ON the button, a minus, nothing for a waiting line
