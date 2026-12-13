@@ -62,7 +62,7 @@ o=$(row 3123456 out); [ "$o" -ge "$NOW" ] 2>/dev/null && ok "time out stamped" |
 [ "$(row 3123456 on)" = false ] && ok "no longer shows on now" || bad "no longer shows on now"
 t=$(table)
 [[ $t == *'<button class="ci out" title="Checked out. Tap to check back in">Out<small>tap = back in</small>'* ]] && ok "Out button shows" || bad "Out button shows"
-[[ $t == *'<td class="endc">K4JLB</td></tr>'* ]] && ok "call sign at the end of the line (0.8.11)" || bad "call sign at the end of the line"
+[[ $t == *'<td class="endc"><small>Jerry Boggs</small>K4JLB</td></tr>'* ]] && ok "name above the call sign at the end of the line (0.8.12)" || bad "name and call sign at the end of the line"
 [[ $t == *'<b>2</b> checked in, <b>2</b> linked now'* ]] && ok "still counted as linked now" || bad "still counted as linked now"
 c=$(php -r '$n = json_decode(file_get_contents($argv[1]), true); echo end($n["chg"])[3];' "$T/base/nets/$ID.json")
 [ "$c" = out ] && ok "change noted as Checked out" || bad "change noted as Checked out ($c)"

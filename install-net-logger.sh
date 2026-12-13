@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.8.11"
+VERSION="0.8.12"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -514,7 +514,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.8.11';
+const NL_VERSION = '0.8.12';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -1513,7 +1513,8 @@ function live_table(array $net) {
             }
         }
         // 0.8.11: the call sign again at the right end (plain text), so a tap out there lands on the right line
-        echo '<td class="endc">' . h($x['call']) . '</td>';
+        // 0.8.12: the name in small letters just above it, to read at a glance
+        echo '<td class="endc">' . ($x['name'] !== '' ? '<small>' . h($x['name']) . '</small>' : '') . h($x['call']) . '</td>';
         echo '</tr>';
     }
     echo '</tbody></table>';
@@ -2219,6 +2220,7 @@ button.tv.recent, button.tv.has.recent { background: #1565c0; border-color: #156
 /* 0.8.11: the call sign again at the right end of each line (plain text, not a link) */
 .list tr td.endc { white-space: nowrap; vertical-align: middle; font-weight: 700; color: #1d2330; letter-spacing: .02em; }
 .list th.endc { white-space: nowrap; }
+.list tr td.endc small { display: block; max-width: 11em; overflow: hidden; text-overflow: ellipsis; font-size: .72em; font-weight: 600; color: #4a5568; line-height: 1.15; letter-spacing: 0; }   /* 0.8.12: name above the call sign */
 NL_EOF_CSS
 }
 

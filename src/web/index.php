@@ -280,7 +280,8 @@ function live_table(array $net) {
             }
         }
         // 0.8.11: the call sign again at the right end (plain text), so a tap out there lands on the right line
-        echo '<td class="endc">' . h($x['call']) . '</td>';
+        // 0.8.12: the name in small letters just above it, to read at a glance
+        echo '<td class="endc">' . ($x['name'] !== '' ? '<small>' . h($x['name']) . '</small>' : '') . h($x['call']) . '</td>';
         echo '</tr>';
     }
     echo '</tbody></table>';

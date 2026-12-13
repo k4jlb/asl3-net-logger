@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.12 (2026-12-13)
+
+- **Name above the call sign at the end of each line.** The call sign at the right end now
+  has the station's name just above it in smaller gray letters, so you can read who it is at
+  a glance without looking back to the left. Lines are no taller; a very long name is cut
+  off with "..." so the line does not get wider.
+- Nothing else changed from 0.8.11.
+
 ## 0.8.11 (2026-12-13)
 
 - **Just in lasts 30 seconds** (was 2 minutes). A station that links after the net started

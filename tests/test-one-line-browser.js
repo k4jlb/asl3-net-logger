@@ -47,6 +47,7 @@ async function login(browser, width) {
       let n = 0;
       document.querySelectorAll('#live table.live tbody td').forEach(td => {
         if (td.querySelector('button, form')) return;
+        if (td.classList.contains('endc')) return;   // 0.8.12: name above the call sign at the right end, two small lines on purpose
         const lh = parseFloat(getComputedStyle(td).lineHeight) || 22;
         const r = document.createRange(); r.selectNodeContents(td);
         if (td.textContent.trim() && r.getBoundingClientRect().height > lh * 1.5) n++;
