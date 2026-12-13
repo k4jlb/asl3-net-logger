@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.8.14"
+VERSION="0.8.15"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -514,7 +514,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.8.14';
+const NL_VERSION = '0.8.15';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -2080,10 +2080,9 @@ $text = '';
 foreach ($cur as $c => $n) $text .= $c . ($n !== '' ? ' ' . $n : '') . "\n";
 echo '<form method="post" class="box grid"><input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '">';
 echo '<h2>My regulars (' . count($cur) . ')</h2>';
-echo '<p>Type or paste the stations that check in with you, <b>one per line</b>: the call sign, then a first name if you want. For example:</p>';
-echo '<pre class="ex">KD4KOY Jerry' . "\n" . 'KD4HZN Charles' . "\n" . 'WA1TDH</pre>';
+echo '<p>Type or paste the stations that check in with you, <b>one per line</b>: the call sign, then a name if you want.</p>';
 echo '<p class="dim">People on this list are never marked <span class="newtag">New</span>. They pop up when you type in the RF box, and the RF ones can show as tap buttons. Anyone who was on an earlier net is already known; you only need to add the rest. RF check-ins are added here when you press End Net, and a call sign you delete from the net list with Edit comes off this list too.</p>';
-echo '<textarea name="list" rows="14" autocapitalize="characters" spellcheck="false" placeholder="KD4KOY Jerry">' . h($text) . '</textarea>';
+echo '<textarea name="list" rows="14" autocapitalize="characters" spellcheck="false">' . h($text) . '</textarea>';
 echo '<button>Save my regulars</button></form>';
 echo '</main></body></html>';
 NL_EOF_REGULARS
