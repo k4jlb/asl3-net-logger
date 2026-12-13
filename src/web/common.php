@@ -22,7 +22,7 @@ define('NL_QRZ_URL', getenv('NL_TEST_QRZ_URL') ?: 'https://xmldata.qrz.com/xml/c
 define('NL_HAMDB_URL', getenv('NL_TEST_HAMDB_URL') ?: 'https://api.hamdb.org');
 const NL_LOOKUP_SECS = 4;                          // each online question is given up after this many seconds
 const NL_ID_RE = '/^[0-9]{8}-[0-9]{6}$/';
-const NL_JUSTIN_SECS = 120;   // how long a station that just linked stays highlighted
+const NL_JUSTIN_SECS = 15;    // how long a station that just linked stays highlighted (0.8.11: was 120)
 const NL_TRIVIA_GAP = 30;     // 0.8.6: a second +1 for the same call sign within 30 seconds (from any screen) is not counted
 const NL_EVERY_GRACE = 15;    // stations seen in the first 15 seconds were already there at Start Net
 
@@ -328,7 +328,10 @@ function nl_merge_rows(array $rows) {
         if ($m['name'] === '') $m['name'] = $x['name'];
         if ($m['loc'] === '') $m['loc'] = $x['loc'];
         if ($x['note'] !== '' && strpos($m['note'], $x['note']) === false) $m['note'] = trim($m['note'] . '; ' . $x['note'], '; ');
-        if (strpos(', ' . $m['via'] . ',', ', ' . $x['via'] . ',') === false) $m['via'] .= ', ' . $x['via'];
+        // 0.8.11: a line only waiting on the list (carried over from last time, never checked in on RF) does not
+        // add "RF" to how a station came in: WA1TDH on EchoLink shows EchoLink, not "RF, EchoLink"
+        if (!empty($m['waiting']) && empty($x['waiting'])) $m['via'] = $x['via'];
+        elseif (empty($x['waiting']) && strpos(', ' . $m['via'] . ',', ', ' . $x['via'] . ',') === false) $m['via'] .= ', ' . $x['via'];
         $m['on'] = $m['on'] || $x['on'];
         $m['linked'] = !empty($m['linked']) || !empty($x['linked']);
         $m['out'] = $m['on'] ? 0 : max($m['out'], $x['out']);

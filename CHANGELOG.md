@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.11 (2026-12-13)
+
+- **Just in lasts 15 seconds** (was 2 minutes). A station that links after the net started
+  still flashes bright yellow 3 times with the beep, then keeps the pale yellow line and the
+  Just in tag for 15 seconds (it goes away at the next list refresh after that, every 10
+  seconds), or until you tap Check in.
+- **Node column shows only how a station really came in.** A call sign carried over from
+  last time (waiting, not checked in on RF) that links by EchoLink or AllStar now shows just
+  "EchoLink" or the node number, not "RF, EchoLink" or "RF, 684971".
+- Nothing else changed from 0.8.10.
+
 ## 0.8.10 (2026-12-13)
 
 - **Backgrounds a touch darker,** so the mouse pointer is easier to see: the page behind
