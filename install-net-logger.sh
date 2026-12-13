@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.8.12"
+VERSION="0.8.13"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -514,7 +514,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.8.12';
+const NL_VERSION = '0.8.13';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -806,7 +806,10 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
         $rows[] = ['key' => 'w' . $i, 'node' => '', 'call' => $c, 'name' => ($w['name'] ?? '') ?: $pp[0], 'loc' => ($w['loc'] ?? '') ?: $pp[1] ?: $pp[2],
                    'desc' => '', 'in' => $wi, 'lastin' => 0, 'out' => $wout, 'mins' => $waiting ? null : (int)round((($wout ?: time()) - $wi) / 60),
                    'rfout' => !$waiting && $wo > 0, 'waiting' => $waiting, 'lk' => !empty($w['lk']), 'visits' => 1, 'on' => false,
-                   'note' => $w['note'] ?? '', 'hand' => true, 'ci' => !$waiting, 'via' => (($w['via'] ?? 'RF') === 'RF' ? 'RF' : 'by hand'), 'echolink' => false];
+                   'note' => $w['note'] ?? '', 'hand' => true, 'ci' => !$waiting,
+                   // 0.8.13: a line only waiting on the list (carried over from last time) is not "RF" yet: it shows how
+                   // they came in once they do (RF when net control taps Check in, EchoLink or the node when they link)
+                   'via' => $waiting ? '' : (($w['via'] ?? 'RF') === 'RF' ? 'RF' : 'by hand'), 'echolink' => false];
     }
     usort($rows, function ($a, $b) { return $a['in'] <=> $b['in'] ?: strcmp((string)$a['key'], (string)$b['key']); });
     foreach ($rows as &$x) { $x['key'] = (string)$x['key']; $x['keys'] = [$x['key']]; } unset($x);
@@ -836,7 +839,8 @@ function nl_merge_rows(array $rows) {
         if ($m['name'] === '') $m['name'] = $x['name'];
         if ($m['loc'] === '') $m['loc'] = $x['loc'];
         if ($x['note'] !== '' && strpos($m['note'], $x['note']) === false) $m['note'] = trim($m['note'] . '; ' . $x['note'], '; ');
-        if (strpos(', ' . $m['via'] . ',', ', ' . $x['via'] . ',') === false) $m['via'] .= ', ' . $x['via'];
+        if ($m['via'] === '') $m['via'] = $x['via'];   // 0.8.13: a waiting line has no "how" yet
+        elseif ($x['via'] !== '' && strpos(', ' . $m['via'] . ',', ', ' . $x['via'] . ',') === false) $m['via'] .= ', ' . $x['via'];
         $m['on'] = $m['on'] || $x['on'];
         $m['linked'] = !empty($m['linked']) || !empty($x['linked']);
         $m['out'] = $m['on'] ? 0 : max($m['out'], $x['out']);

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.13 (2026-12-13)
+
+- **Last time's stations are not marked RF until they come in.** The call signs put on the
+  list ahead of time (from your last net and My regulars) used to all say "RF" in the Node
+  column, even stations too far away for RF. Now that column is blank while they are "not in
+  yet". When you tap their **Check in**, it says RF. When they link by EchoLink or AllStar,
+  it says EchoLink or the node number (not "RF, EchoLink").
+- Nothing else changed from 0.8.12.
+
 ## 0.8.12 (2026-12-13)
 
 - **Name above the call sign at the end of each line.** The call sign at the right end now
