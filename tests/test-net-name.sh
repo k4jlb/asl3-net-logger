@@ -73,4 +73,15 @@ page index.php do=walkin via=RF call=K7NONE >/dev/null
 page index.php do=end >/dev/null; sleep 1
 [[ $(regs) == *'K7NONE Fred Q Real'* ]] && ok "End Net: K7NONE added with the looked-up name" || bad "K7NONE looked-up name ($(regs))"
 
+# 0.8.16: a new net starts with My regulars only, not everyone typed in at the last net
+page index.php do=start name="2 CENT NET" node=684973 >/dev/null
+page index.php do=walkin via=hand call=W1HND >/dev/null
+page index.php do=end >/dev/null; sleep 1
+page index.php do=start name="2 CENT NET" node=684973 >/dev/null
+f="$T/base/nets/$(cut -d' ' -f1 "$T/base/nets/active").json"
+calls=$(php -r '$n = json_decode(file_get_contents($argv[1]), true); echo implode(" ", array_map(function ($w) { return $w["call"]; }, $n["walkins"]));' "$f")
+[[ " $calls " != *' W1HND '* ]] && ok "last net's non-regular W1HND is not carried over" || bad "W1HND carried over ($calls)"
+[[ " $calls " == *' K7NONE '* && " $calls " == *' K8XYZ '* ]] && ok "My regulars are on the new list ($calls)" || bad "My regulars on the new list ($calls)"
+[ "$(echo $calls | wc -w)" = "$(grep -c . "$T/base/nets/regulars.txt" | awk '{print $1-1}')" ] && ok "only My regulars, nothing else" || bad "only My regulars ($calls / $(cat "$T/base/nets/regulars.txt"))"
+
 [ $fail = 0 ] && echo "All net name tests passed." || { echo "Some net name tests FAILED."; exit 1; }

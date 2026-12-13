@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.16 (2026-12-13)
+
+- **A new net starts with My regulars only.** When you press Start Net, the list ahead of
+  time is just the stations on My regulars (not everyone typed in at the last net).
+  Stations connected to the node right now, the ones Connect Lookup shows, come on the list
+  by themselves a few seconds later, as before. RF check-ins still go on My regulars at End
+  Net, and Edit can add anyone with **Add to My regulars**.
+- Nothing else changed from 0.8.15.
+
 ## 0.8.15 (2026-12-13)
 
 - **My regulars page: the gray example box is gone** (KD4KOY Jerry / KD4HZN Charles /
