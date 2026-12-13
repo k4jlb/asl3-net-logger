@@ -63,6 +63,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 foreach (nl_my_regulars() as $c => $name) if (!isset($pre[$c])) $pre[$c] = ['name' => $name, 'loc' => ''];   // My regulars too
                 foreach ($pre as $c => $v)
                     $net['walkins'][] = ['call' => $c, 'name' => $v['name'], 'loc' => $v['loc'], 'note' => '', 'via' => 'RF', 'time' => $t, 'wait' => true];
+                if (nl_clean($_POST['name'] ?? '') !== '') nl_save_setting('netname', $net['name']);   // 0.8.9: kept for the next net
                 if (nl_load_net($net['id'])) $msg = 'Please wait a second and press Start Net again.';
                 elseif (!nl_save_net($net) || @file_put_contents(NL_NETS . '/active.tmp', $net['id'] . ' ' . $node . "\n") === false
                         || !@rename(NL_NETS . '/active.tmp', NL_NETS . '/active')) $msg = 'Could not start the net (cannot write ' . NL_NETS . ').';
@@ -370,7 +371,10 @@ if (!$in) {
 } else {
     $c = nl_conf();
     echo '<form method="post" class="box grid">' . $tok . '<input type="hidden" name="do" value="start"><h2>Start a net</h2>';
-    echo '<label>Net name <input name="name" maxlength="60" placeholder="Tuesday Night Net" required></label>';
+    // 0.8.9: the net name box keeps the last name typed (e.g. 2 CENT NET) until someone types a new one
+    $lastName = (string)(nl_settings()['netname'] ?? '');
+    if ($lastName === '') foreach (nl_all_nets() as $pn) { $lastName = (string)($pn['name'] ?? ''); break; }   // before 0.8.9: the newest saved net
+    echo '<label>Net name <input name="name" maxlength="60" placeholder="Tuesday Night Net" value="' . h($lastName) . '" required></label>';
     echo '<label>Net control <input name="nc" maxlength="15" autocapitalize="characters" value="' . h($c['NETCONTROL'] ?? '') . '"></label>';
     if (count($c['NODES']) > 1) {
         echo '<label>Node <select name="node">';
