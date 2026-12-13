@@ -420,6 +420,23 @@ function nl_my_regulars() {
     if ($r === null) $r = is_readable(NL_REGFILE) ? nl_parse_regulars((string)@file_get_contents(NL_REGFILE)) : [];
     return $r;
 }
+// 0.8.13: RF check-ins go on My regulars at End Net (a name already there is kept), and a call sign
+// deleted from the net list with Edit comes off My regulars too. Only these two change the list besides its own page.
+function nl_regulars_add_rf(array $net) {
+    $list = nl_my_regulars(); $add = 0;
+    foreach ($net['walkins'] ?? [] as $w) {
+        $c = nl_callsign($w['call'] ?? '');
+        if ($c === '' || !empty($w['wait']) || ($w['via'] ?? 'RF') !== 'RF' || isset($list[$c])) continue;
+        $list[$c] = trim((string)($w['name'] ?? '')); $add++;
+    }
+    return $add ? nl_save_my_regulars($list) : true;
+}
+function nl_regulars_remove($call) {
+    $c = nl_callsign($call); $list = nl_my_regulars();
+    if ($c === '' || !isset($list[$c])) return true;
+    unset($list[$c]);
+    return nl_save_my_regulars($list);
+}
 function nl_save_my_regulars(array $list) {
     ksort($list);
     $t = "# My regulars (ASL3 Net Logger): one call sign per line, a name after it if wanted\n";
