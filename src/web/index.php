@@ -215,11 +215,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 if (!$del && $vals['call'] !== '') nl_trivia_move($net, (string)($_POST['oldcall'] ?? ''), $vals['call']);   // points follow the fixed call sign
                 if ($del && $keys) nl_note_change($net, (string)($_POST['oldcall'] ?? '') ?: (string)($_POST['call'] ?? ''), 'del');
+                // 0.8.14: Add to My regulars (the call sign and name in the box; a name already there is kept unless one is typed)
+                $reg = '';
+                if (!$del && !empty($_POST['addreg']) && ($rc = nl_callsign($vals['call'] ?: (string)($_POST['oldcall'] ?? ''))) !== '') {
+                    $rl = nl_my_regulars();
+                    $rn = $vals['name'] !== '' ? $vals['name'] : nl_real_name($rc);   // the name in the box, else the looked-up name (QRZ or HamDB)
+                    if (!isset($rl[$rc]) || $rn !== '') $rl[$rc] = $rn !== '' ? $rn : ($rl[$rc] ?? '');
+                    if (nl_save_my_regulars($rl)) $reg = $rc;
+                }
                 if ($del && $keys) nl_regulars_remove((string)($_POST['oldcall'] ?? '') ?: (string)($_POST['call'] ?? ''));   // 0.8.13: off My regulars too
                 rsort($drop);
                 foreach ($drop as $i) array_splice($net['walkins'], $i, 1);
                 nl_save_net($net);
-                header('Location: ./'); exit;
+                header('Location: ./' . ($reg !== '' ? '?reg=' . rawurlencode($reg) : '')); exit;
             }
         }
     }
@@ -234,6 +242,7 @@ function live_table(array $net) {
     global $ROWS;
     $r = nl_roster($net);
     $rows = $ROWS = $r['rows'];
+    $myRegs = nl_my_regulars();   // 0.8.14: the Edit box shows whether a station is on My regulars
     $tv = nl_trivia_on();
     if (nl_sort_mode() === 'name') $rows = nl_sort_by_name($rows);
     $on = 0; $ci = 0; $nw = 0; foreach ($rows as $x) { if ($x['on'] || !empty($x['linked'])) $on++; if ($x['ci']) $ci++; if (!empty($x['new'])) $nw++; }
@@ -268,7 +277,7 @@ function live_table(array $net) {
         echo '<td>' . ($x['hand'] ? '<span class="via">' . h($x['via']) . '</span>' : h($x['via'])) . '</td>';
         echo '<td>' . (!empty($x['waiting']) ? '' : h(nl_time($x['in']))) . '</td><td>' . ($x['on'] ? '<b>on now</b>' : (!empty($x['waiting']) ? '<span class="dim">not in yet</span>' : h(nl_time($x['out'])))) . '</td>';
         echo '<td>' . h($x['mins'] === null ? '' : $x['mins']) . '</td>';
-        echo '<td><button type="button" class="small" data-edit="' . h(json_encode(['key' => implode(',', $x['keys']), 'call' => $x['call'], 'name' => $x['name'], 'loc' => $x['loc'], 'note' => $x['note']])) . '">Edit</button></td>';
+        echo '<td><button type="button" class="small" data-edit="' . h(json_encode(['key' => implode(',', $x['keys']), 'call' => $x['call'], 'name' => $x['name'], 'loc' => $x['loc'], 'note' => $x['note'], 'reg' => isset($myRegs[nl_callsign($x['call'])])])) . '">Edit</button></td>';
         if ($tv) {
             // trivia: the big green button shows the correct answers so far; each tap adds one. The small minus takes one back.
             $tc = nl_callsign($x['call']);
@@ -314,6 +323,7 @@ if ($in) echo '<a class="hlink" href="regulars.php">My regulars</a>';
 if ($in) echo '<form method="post" class="logout"><input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><button name="do" value="logout" class="link">Log out</button></form>';
 echo '</header><main>';
 if ($msg !== '') echo '<p class="warn">' . h($msg) . '</p>';
+if ($in && $msg === '' && ($rg = nl_callsign($_GET['reg'] ?? '')) !== '') echo '<p class="ok">' . h($rg) . ' is on My regulars now.</p>';   // 0.8.14
 if ($in && $msg === '' && ($al = nl_callsign($_GET['already'] ?? '')) !== '') echo '<p class="warn">' . h($al) . ' was already checked in. Nothing was added (one line per call sign).</p>';
 $tok = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf'] ?? '') . '">';
 
@@ -371,6 +381,8 @@ if (!$in) {
     echo '<h3>Fix this check-in</h3><label>Call sign <input name="call" maxlength="15"></label><label>Name <input name="name" maxlength="60"></label>';
     echo '<label>Location <input name="loc" maxlength="60"></label><label>Note <input name="note" maxlength="60"></label>';
     echo '<div><button>Save</button> <button type="button" class="link" onclick="this.closest(\'dialog\').close()">Cancel</button></div>';
+    // 0.8.14: one tap puts this station on My regulars (saves the call sign and name shown above, and any fix typed)
+    echo '<div class="regrow"><button name="addreg" value="1" class="addreg" id="regbtn">Add to My regulars</button> <span class="dim" id="regis" hidden>&#10003; Already on My regulars</span></div>';
     echo '<div class="delrow"><button name="remove" value="1" class="del" id="delbtn">Delete this check-in</button>';
     echo '<p class="dim">Takes this line off tonight\'s list and the roster. Use it for a call sign typed in by mistake.</p></div></form></dialog>';
 } else {
@@ -434,6 +446,7 @@ if ($net) { ?>
     var d = JSON.parse(b.getAttribute('data-edit')), f = ed.querySelector('form');
     ['key', 'call', 'name', 'loc', 'note'].forEach(function (k) { f.elements[k].value = d[k] || ''; });
     f.elements.oldcall.value = d.call || '';
+    document.getElementById('regbtn').hidden = !!d.reg; document.getElementById('regis').hidden = !d.reg;   // 0.8.14
     ed.showModal();
   });
   // Delete asks first, and names the call sign

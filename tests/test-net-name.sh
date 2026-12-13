@@ -53,4 +53,24 @@ page index.php do=start name="2 CENT NET" node=684973 >/dev/null
 k=$(php -r '$n = json_decode(file_get_contents($argv[1]), true); foreach ($n["walkins"] as $i => $w) if ($w["call"] === "K9ABC") echo "w$i";' "$T/base/nets/$(cut -d' ' -f1 "$T/base/nets/active").json")
 [ -z "$k" ] && ok "K9ABC is not carried over again" || bad "K9ABC carried over again"
 
+# 0.8.14: Add to My regulars from the Edit box
+page index.php do=walkin via=RF call=K8XYZ >/dev/null
+f="$T/base/nets/$(cut -d' ' -f1 "$T/base/nets/active").json"
+k=$(php -r '$n = json_decode(file_get_contents($argv[1]), true); foreach ($n["walkins"] as $i => $w) if ($w["call"] === "K8XYZ") echo "w$i";' "$f")
+t=$(page index.php)
+[[ $t == *'Add to My regulars</button>'* ]] && ok "Edit box has Add to My regulars" || bad "Edit box has Add to My regulars"
+[[ $t == *'&quot;call&quot;:&quot;K8XYZ&quot;'*'&quot;reg&quot;:false'* ]] && ok "K8XYZ not on My regulars yet" || bad "K8XYZ not on My regulars yet"
+page index.php do=edit key="$k" oldcall=K8XYZ call=K8XYZ name="Sam Smith" addreg=1 >/dev/null
+[[ $(regs) == *'K8XYZ Sam Smith'* ]] && ok "Add to My regulars saves K8XYZ Sam Smith" || bad "Add to My regulars ($(regs))"
+t=$(page index.php)
+[[ $t == *'&quot;call&quot;:&quot;K8XYZ&quot;'*'&quot;reg&quot;:true'* ]] && ok "Edit box now shows already on My regulars" || bad "Edit box now shows already on My regulars"
+c=$(php -r '$n = json_decode(file_get_contents($argv[1]), true); echo $n["walkins"][(int)substr($argv[2],1)]["name"];' "$f" "$k")
+[ "$c" = "Sam Smith" ] && ok "the line's name was saved too" || bad "the line's name was saved too ($c)"
+
+# 0.8.14: a regular added with no name gets the name looked up online (QRZ or HamDB)
+echo 'K7NONE|Fred Q Real|Knoxville, TN|1' >> "$T/base/lookup/names.txt"
+page index.php do=walkin via=RF call=K7NONE >/dev/null
+page index.php do=end >/dev/null; sleep 1
+[[ $(regs) == *'K7NONE Fred Q Real'* ]] && ok "End Net: K7NONE added with the looked-up name" || bad "K7NONE looked-up name ($(regs))"
+
 [ $fail = 0 ] && echo "All net name tests passed." || { echo "Some net name tests FAILED."; exit 1; }
