@@ -31,7 +31,7 @@ What it does, in order:
 Fingerprint (sha256) of `install-net-logger.sh` 0.8.11:
 
 ```
-b9d4e7b46c85a8bd4ccd769383d14658714a7e785112c3d0f2525e0898a77bc9
+60512ed256444d52bd03593f394e6d4573536f7c3b2d92508e9800015f8793e8
 ```
 
 When it is done it prints the address of the page, for example
@@ -80,7 +80,7 @@ your secure address with `/net-logger/` on the end.
 - **One line per call sign:** a station on two nodes (or on a node and on RF) shows once.
   Switch it off on the net page, or on the roster with *Show every node on its own line*.
 - **Just in**: anyone who links in after the net started flashes and gets a yellow line and
-  a **Just in** tag for 15 seconds (or until you tap Check in), with a short beep you can turn
+  a **Just in** tag for 30 seconds (or until you tap Check in), with a short beep you can turn
   off. Blue **New** means first time ever; yellow **Just in** means they just arrived.
 - **Sorted by first name** (A to Z) to start with. One tap on **Sort by time in** shows them
   in the order they came in, and one tap on **Sort by first name** goes back. Stations with no
