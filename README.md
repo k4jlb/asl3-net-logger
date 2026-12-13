@@ -28,10 +28,10 @@ What it does, in order:
 5. The installer asks once more, then asks for **your call sign** (shown as net control;
    press Enter to skip) and a **password for the page** (typed twice, not shown).
 
-Fingerprint (sha256) of `install-net-logger.sh` 0.8.15:
+Fingerprint (sha256) of `install-net-logger.sh` 0.8.16:
 
 ```
-4c74b2ae1e4b17dbe13ff58f5b326610585a2585567023279334258f7f3c3592
+e48e15f5f2b8c32da4f0dd5b0713c09cffd24aa6a03377f9cf7310d2999c1f52
 ```
 
 When it is done it prints the address of the page, for example
@@ -54,11 +54,12 @@ your secure address with `/net-logger/` on the end.
 - **RF check-ins through your repeater:** type the call sign in the big **RF check-in**
   box and press **Add**: they are checked in now. The time is filled in for you and the line
   is marked "RF".
-- **Last time's list is ready for you:** when you press Start Net, every call sign typed in at
-  your last saved net (whenever it was), plus your *My regulars*, is already on the list,
-  **not checked in**: no time, not counted, with a green **Check in** button on each line.
-  Tap it when that station comes on the air; no retyping. Anyone you never tap stays off the
-  roster (and is on the list again next time).
+- **Your regulars are ready for you:** when you press Start Net, everyone on *My regulars* is
+  already on the list, **not checked in**: no time, not counted, with a green **Check in**
+  button on each line. Tap it when that station comes on the air; no retyping. Anyone you
+  never tap stays off the roster. Stations connected to the node right now (the ones Connect
+  Lookup shows) come on the list by themselves a few seconds later. RF check-ins are added to
+  My regulars at End Net (0.8.13).
   When they check out, tap the green **✓ RF** on their line: the time out and minutes are
   filled in and the button shows **Out** (tap **Out** to check them back in).
   (See *What it cannot see* below.)
@@ -237,7 +238,7 @@ The Start Net screen then lets you pick the node.
 3. As stations link, they show up within a few seconds. Green bar = linked now.
 4. When a linked station checks in on the air, tap **Check in** on its line. Long list? Type
    part of the call sign in **Search call sign** (just above the list), then tap **Check in**.
-5. RF check-ins: last time's call signs are already on the list (not checked in). Tap
+5. RF check-ins: your regulars are already on the list (not checked in). Tap
    **Check in** on a line when that station comes on the air. For someone new, type the call
    sign in the **RF check-in** box and press **Add** (that checks them in).
    When a station checks out (RF, EchoLink or AllStar), tap its green **✓** (it turns to **Out**).

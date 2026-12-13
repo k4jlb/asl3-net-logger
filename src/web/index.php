@@ -57,10 +57,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $t = time();
                 $net = ['id' => date('Ymd-His', $t), 'name' => nl_clean($_POST['name'] ?? '') ?: 'Net', 'node' => $node,
                         'netcontrol' => strtoupper(nl_clean($_POST['nc'] ?? '', 15)), 'start' => $t, 'walkins' => [], 'edits' => []];
-                // the call signs typed in at the last saved net go on the list, NOT checked in:
-                // net control taps Check in when each one comes on the air
-                $pre = ($last = nl_last_net_rf($net)) ? $last[1] : [];
-                foreach (nl_my_regulars() as $c => $name) if (!isset($pre[$c])) $pre[$c] = ['name' => $name, 'loc' => ''];   // My regulars too
+                // My regulars go on the list, NOT checked in: net control taps Check in when each one comes on the air
+                // 0.8.16: only My regulars go on the list ahead of time (no longer everyone typed in at the last net).
+                // Stations connected right now (the ones Connect Lookup shows) come on by themselves as linked lines.
+                $pre = [];
+                foreach (nl_my_regulars() as $c => $name) $pre[$c] = ['name' => $name, 'loc' => ''];
                 foreach ($pre as $c => $v)
                     $net['walkins'][] = ['call' => $c, 'name' => $v['name'], 'loc' => $v['loc'], 'note' => '', 'via' => 'RF', 'time' => $t, 'wait' => true];
                 if (nl_clean($_POST['name'] ?? '') !== '') nl_save_setting('netname', $net['name']);   // 0.8.9: kept for the next net
@@ -358,7 +359,7 @@ if (!$in) {
     // RF check-ins: stations on the repeater are not nodes, so Asterisk cannot see them. Net control types the call sign here.
     echo '<form method="post" class="box rf">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF">';
     echo '<label>RF check-in (through the repeater) <span class="row"><input name="call" maxlength="15" autocapitalize="characters" autocomplete="off" placeholder="Call sign" list="calls" required' . (!empty($_GET['rf']) && empty($_GET['go']) ? ' autofocus' : '') . '>';
-    echo '<button>Add</button></span></label><p class="dim">Type the call sign and press Add (or Enter): they are checked in now. Last time\'s calls are already on the list: just tap their <b>Check in</b>.</p></form>';
+    echo '<button>Add</button></span></label><p class="dim">Type the call sign and press Add (or Enter): they are checked in now. Your regulars are already on the list: just tap their <b>Check in</b>.</p></form>';
     // find a call sign in a long list: filters right here in the browser (no page load), kept through the 10-second refresh
     echo '<div class="box findbox"><label for="sq">Search call sign</label><span class="row"><input type="search" id="sq" maxlength="15" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Like 4JL" enterkeyhint="search">';
     echo '<button type="button" class="small" id="sqx">Clear</button></span><p class="dim" id="sqn">Shows only the stations that match. Clear the box to see everyone.</p></div>';
