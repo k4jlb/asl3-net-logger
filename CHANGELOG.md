@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.9 (2026-12-13)
+
+- **The net name stays.** The Net name box on the start page now keeps the last name you
+  typed (like 2 CENT NET) for the next net, on any phone or computer, until someone types a
+  new one. Right after this update it shows the name of your newest saved net.
+- Nothing else changed from 0.8.8.
+
 ## 0.8.8 (2026-12-13)
 
 - **EchoLink and AllStar stations check out like RF.** After you tap **Check in** on a linked

@@ -33,6 +33,10 @@ bash tests/test-sync.sh
 bash tests/test-checkout.sh
 ```
 
+```
+bash tests/test-net-name.sh
+```
+
 The helper flash runs in the browser. This one opens two real browsers (needs php and
 Playwright, about a minute):
 
