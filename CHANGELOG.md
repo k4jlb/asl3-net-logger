@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.15 (2026-12-13)
+
+- **My regulars page: the gray example box is gone** (KD4KOY Jerry / KD4HZN Charles /
+  WA1TDH), and so is the gray example in the empty list. It looked like real entries.
+- Nothing else changed from 0.8.14.
+
 ## 0.8.14 (2026-12-13)
 
 - **Add to My regulars from the Edit box.** Tap **Edit** on a line, then **Add to My
