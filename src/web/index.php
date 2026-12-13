@@ -80,6 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $net['end'] = time();
                 unset($net['summary']);
                 nl_summary($net);   // saves the net, with what it logged, for next time's regulars and fill-in
+                nl_regulars_add_rf($net);   // 0.8.13: tonight's RF check-ins go on My regulars
                 @unlink(NL_NETS . '/active');
                 header('Location: roster.php?id=' . urlencode($net['id'])); exit;
             } elseif ($do === 'walkin') {
@@ -214,6 +215,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 if (!$del && $vals['call'] !== '') nl_trivia_move($net, (string)($_POST['oldcall'] ?? ''), $vals['call']);   // points follow the fixed call sign
                 if ($del && $keys) nl_note_change($net, (string)($_POST['oldcall'] ?? '') ?: (string)($_POST['call'] ?? ''), 'del');
+                if ($del && $keys) nl_regulars_remove((string)($_POST['oldcall'] ?? '') ?: (string)($_POST['call'] ?? ''));   // 0.8.13: off My regulars too
                 rsort($drop);
                 foreach ($drop as $i) array_splice($net['walkins'], $i, 1);
                 nl_save_net($net);

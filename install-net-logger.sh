@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.8.12"
+VERSION="0.8.13"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -514,7 +514,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.8.12';
+const NL_VERSION = '0.8.13';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -806,7 +806,10 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
         $rows[] = ['key' => 'w' . $i, 'node' => '', 'call' => $c, 'name' => ($w['name'] ?? '') ?: $pp[0], 'loc' => ($w['loc'] ?? '') ?: $pp[1] ?: $pp[2],
                    'desc' => '', 'in' => $wi, 'lastin' => 0, 'out' => $wout, 'mins' => $waiting ? null : (int)round((($wout ?: time()) - $wi) / 60),
                    'rfout' => !$waiting && $wo > 0, 'waiting' => $waiting, 'lk' => !empty($w['lk']), 'visits' => 1, 'on' => false,
-                   'note' => $w['note'] ?? '', 'hand' => true, 'ci' => !$waiting, 'via' => (($w['via'] ?? 'RF') === 'RF' ? 'RF' : 'by hand'), 'echolink' => false];
+                   'note' => $w['note'] ?? '', 'hand' => true, 'ci' => !$waiting,
+                   // 0.8.13: a line only waiting on the list (carried over from last time) is not "RF" yet: it shows how
+                   // they came in once they do (RF when net control taps Check in, EchoLink or the node when they link)
+                   'via' => $waiting ? '' : (($w['via'] ?? 'RF') === 'RF' ? 'RF' : 'by hand'), 'echolink' => false];
     }
     usort($rows, function ($a, $b) { return $a['in'] <=> $b['in'] ?: strcmp((string)$a['key'], (string)$b['key']); });
     foreach ($rows as &$x) { $x['key'] = (string)$x['key']; $x['keys'] = [$x['key']]; } unset($x);
@@ -836,7 +839,8 @@ function nl_merge_rows(array $rows) {
         if ($m['name'] === '') $m['name'] = $x['name'];
         if ($m['loc'] === '') $m['loc'] = $x['loc'];
         if ($x['note'] !== '' && strpos($m['note'], $x['note']) === false) $m['note'] = trim($m['note'] . '; ' . $x['note'], '; ');
-        if (strpos(', ' . $m['via'] . ',', ', ' . $x['via'] . ',') === false) $m['via'] .= ', ' . $x['via'];
+        if ($m['via'] === '') $m['via'] = $x['via'];   // 0.8.13: a waiting line has no "how" yet
+        elseif ($x['via'] !== '' && strpos(', ' . $m['via'] . ',', ', ' . $x['via'] . ',') === false) $m['via'] .= ', ' . $x['via'];
         $m['on'] = $m['on'] || $x['on'];
         $m['linked'] = !empty($m['linked']) || !empty($x['linked']);
         $m['out'] = $m['on'] ? 0 : max($m['out'], $x['out']);
@@ -923,6 +927,23 @@ function nl_my_regulars() {
     static $r = null;
     if ($r === null) $r = is_readable(NL_REGFILE) ? nl_parse_regulars((string)@file_get_contents(NL_REGFILE)) : [];
     return $r;
+}
+// 0.8.13: RF check-ins go on My regulars at End Net (a name already there is kept), and a call sign
+// deleted from the net list with Edit comes off My regulars too. Only these two change the list besides its own page.
+function nl_regulars_add_rf(array $net) {
+    $list = nl_my_regulars(); $add = 0;
+    foreach ($net['walkins'] ?? [] as $w) {
+        $c = nl_callsign($w['call'] ?? '');
+        if ($c === '' || !empty($w['wait']) || ($w['via'] ?? 'RF') !== 'RF' || isset($list[$c])) continue;
+        $list[$c] = trim((string)($w['name'] ?? '')); $add++;
+    }
+    return $add ? nl_save_my_regulars($list) : true;
+}
+function nl_regulars_remove($call) {
+    $c = nl_callsign($call); $list = nl_my_regulars();
+    if ($c === '' || !isset($list[$c])) return true;
+    unset($list[$c]);
+    return nl_save_my_regulars($list);
 }
 function nl_save_my_regulars(array $list) {
     ksort($list);
@@ -1313,6 +1334,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $net['end'] = time();
                 unset($net['summary']);
                 nl_summary($net);   // saves the net, with what it logged, for next time's regulars and fill-in
+                nl_regulars_add_rf($net);   // 0.8.13: tonight's RF check-ins go on My regulars
                 @unlink(NL_NETS . '/active');
                 header('Location: roster.php?id=' . urlencode($net['id'])); exit;
             } elseif ($do === 'walkin') {
@@ -1447,6 +1469,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 if (!$del && $vals['call'] !== '') nl_trivia_move($net, (string)($_POST['oldcall'] ?? ''), $vals['call']);   // points follow the fixed call sign
                 if ($del && $keys) nl_note_change($net, (string)($_POST['oldcall'] ?? '') ?: (string)($_POST['call'] ?? ''), 'del');
+                if ($del && $keys) nl_regulars_remove((string)($_POST['oldcall'] ?? '') ?: (string)($_POST['call'] ?? ''));   // 0.8.13: off My regulars too
                 rsort($drop);
                 foreach ($drop as $i) array_splice($net['walkins'], $i, 1);
                 nl_save_net($net);
@@ -2039,7 +2062,7 @@ echo '<form method="post" class="box grid"><input type="hidden" name="csrf" valu
 echo '<h2>My regulars (' . count($cur) . ')</h2>';
 echo '<p>Type or paste the stations that check in with you, <b>one per line</b>: the call sign, then a first name if you want. For example:</p>';
 echo '<pre class="ex">KD4KOY Jerry' . "\n" . 'KD4HZN Charles' . "\n" . 'WA1TDH</pre>';
-echo '<p class="dim">People on this list are never marked <span class="newtag">New</span>. They pop up when you type in the RF box, and the RF ones can show as tap buttons. Anyone who was on an earlier net is already known; you only need to add the rest.</p>';
+echo '<p class="dim">People on this list are never marked <span class="newtag">New</span>. They pop up when you type in the RF box, and the RF ones can show as tap buttons. Anyone who was on an earlier net is already known; you only need to add the rest. RF check-ins are added here when you press End Net, and a call sign you delete from the net list with Edit comes off this list too.</p>';
 echo '<textarea name="list" rows="14" autocapitalize="characters" spellcheck="false" placeholder="KD4KOY Jerry">' . h($text) . '</textarea>';
 echo '<button>Save my regulars</button></form>';
 echo '</main></body></html>';

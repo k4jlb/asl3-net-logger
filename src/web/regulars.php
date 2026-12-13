@@ -29,7 +29,7 @@ echo '<form method="post" class="box grid"><input type="hidden" name="csrf" valu
 echo '<h2>My regulars (' . count($cur) . ')</h2>';
 echo '<p>Type or paste the stations that check in with you, <b>one per line</b>: the call sign, then a first name if you want. For example:</p>';
 echo '<pre class="ex">KD4KOY Jerry' . "\n" . 'KD4HZN Charles' . "\n" . 'WA1TDH</pre>';
-echo '<p class="dim">People on this list are never marked <span class="newtag">New</span>. They pop up when you type in the RF box, and the RF ones can show as tap buttons. Anyone who was on an earlier net is already known; you only need to add the rest.</p>';
+echo '<p class="dim">People on this list are never marked <span class="newtag">New</span>. They pop up when you type in the RF box, and the RF ones can show as tap buttons. Anyone who was on an earlier net is already known; you only need to add the rest. RF check-ins are added here when you press End Net, and a call sign you delete from the net list with Edit comes off this list too.</p>';
 echo '<textarea name="list" rows="14" autocapitalize="characters" spellcheck="false" placeholder="KD4KOY Jerry">' . h($text) . '</textarea>';
 echo '<button>Save my regulars</button></form>';
 echo '</main></body></html>';

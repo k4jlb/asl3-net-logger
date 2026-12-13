@@ -298,7 +298,10 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
         $rows[] = ['key' => 'w' . $i, 'node' => '', 'call' => $c, 'name' => ($w['name'] ?? '') ?: $pp[0], 'loc' => ($w['loc'] ?? '') ?: $pp[1] ?: $pp[2],
                    'desc' => '', 'in' => $wi, 'lastin' => 0, 'out' => $wout, 'mins' => $waiting ? null : (int)round((($wout ?: time()) - $wi) / 60),
                    'rfout' => !$waiting && $wo > 0, 'waiting' => $waiting, 'lk' => !empty($w['lk']), 'visits' => 1, 'on' => false,
-                   'note' => $w['note'] ?? '', 'hand' => true, 'ci' => !$waiting, 'via' => (($w['via'] ?? 'RF') === 'RF' ? 'RF' : 'by hand'), 'echolink' => false];
+                   'note' => $w['note'] ?? '', 'hand' => true, 'ci' => !$waiting,
+                   // 0.8.13: a line only waiting on the list (carried over from last time) is not "RF" yet: it shows how
+                   // they came in once they do (RF when net control taps Check in, EchoLink or the node when they link)
+                   'via' => $waiting ? '' : (($w['via'] ?? 'RF') === 'RF' ? 'RF' : 'by hand'), 'echolink' => false];
     }
     usort($rows, function ($a, $b) { return $a['in'] <=> $b['in'] ?: strcmp((string)$a['key'], (string)$b['key']); });
     foreach ($rows as &$x) { $x['key'] = (string)$x['key']; $x['keys'] = [$x['key']]; } unset($x);
@@ -328,7 +331,8 @@ function nl_merge_rows(array $rows) {
         if ($m['name'] === '') $m['name'] = $x['name'];
         if ($m['loc'] === '') $m['loc'] = $x['loc'];
         if ($x['note'] !== '' && strpos($m['note'], $x['note']) === false) $m['note'] = trim($m['note'] . '; ' . $x['note'], '; ');
-        if (strpos(', ' . $m['via'] . ',', ', ' . $x['via'] . ',') === false) $m['via'] .= ', ' . $x['via'];
+        if ($m['via'] === '') $m['via'] = $x['via'];   // 0.8.13: a waiting line has no "how" yet
+        elseif ($x['via'] !== '' && strpos(', ' . $m['via'] . ',', ', ' . $x['via'] . ',') === false) $m['via'] .= ', ' . $x['via'];
         $m['on'] = $m['on'] || $x['on'];
         $m['linked'] = !empty($m['linked']) || !empty($x['linked']);
         $m['out'] = $m['on'] ? 0 : max($m['out'], $x['out']);
@@ -415,6 +419,23 @@ function nl_my_regulars() {
     static $r = null;
     if ($r === null) $r = is_readable(NL_REGFILE) ? nl_parse_regulars((string)@file_get_contents(NL_REGFILE)) : [];
     return $r;
+}
+// 0.8.13: RF check-ins go on My regulars at End Net (a name already there is kept), and a call sign
+// deleted from the net list with Edit comes off My regulars too. Only these two change the list besides its own page.
+function nl_regulars_add_rf(array $net) {
+    $list = nl_my_regulars(); $add = 0;
+    foreach ($net['walkins'] ?? [] as $w) {
+        $c = nl_callsign($w['call'] ?? '');
+        if ($c === '' || !empty($w['wait']) || ($w['via'] ?? 'RF') !== 'RF' || isset($list[$c])) continue;
+        $list[$c] = trim((string)($w['name'] ?? '')); $add++;
+    }
+    return $add ? nl_save_my_regulars($list) : true;
+}
+function nl_regulars_remove($call) {
+    $c = nl_callsign($call); $list = nl_my_regulars();
+    if ($c === '' || !isset($list[$c])) return true;
+    unset($list[$c]);
+    return nl_save_my_regulars($list);
 }
 function nl_save_my_regulars(array $list) {
     ksort($list);

@@ -37,4 +37,20 @@ page index.php do=end >/dev/null; sleep 1
 rm -f "$T/base/nets/settings.json"
 [[ $(box) == *'value="Tuesday Swap Net"'* ]] && ok "after the update: last net's name is used" || bad "after the update: last net's name ($(box))"
 
+# 0.8.13: RF check-ins go on My regulars at End Net; deleting one with Edit takes it off My regulars
+regs() { cat "$T/base/nets/regulars.txt" 2>/dev/null; }
+page index.php do=start name="2 CENT NET" node=684973 >/dev/null
+page index.php do=walkin via=RF call=K9ABC name="Bob Test" >/dev/null
+page index.php do=end >/dev/null; sleep 1
+[[ $(regs) == *'K9ABC Bob Test'* ]] && ok "RF check-in K9ABC is on My regulars after End Net" || bad "K9ABC on My regulars ($(regs))"
+page index.php do=start name="2 CENT NET" node=684973 >/dev/null
+k=$(php -r '$n = json_decode(file_get_contents($argv[1]), true); foreach ($n["walkins"] as $i => $w) if ($w["call"] === "K9ABC") { echo "w$i"; break; }' "$T/base/nets/$(cut -d' ' -f1 "$T/base/nets/active").json")
+[ -n "$k" ] && ok "K9ABC is on the next net's list ($k)" || bad "K9ABC on the next net's list"
+page index.php do=edit key="$k" oldcall=K9ABC call=K9ABC remove=1 >/dev/null
+[[ $(regs) != *'K9ABC'* ]] && ok "deleted with Edit: K9ABC is off My regulars" || bad "K9ABC off My regulars ($(regs))"
+page index.php do=end >/dev/null; sleep 1
+page index.php do=start name="2 CENT NET" node=684973 >/dev/null
+k=$(php -r '$n = json_decode(file_get_contents($argv[1]), true); foreach ($n["walkins"] as $i => $w) if ($w["call"] === "K9ABC") echo "w$i";' "$T/base/nets/$(cut -d' ' -f1 "$T/base/nets/active").json")
+[ -z "$k" ] && ok "K9ABC is not carried over again" || bad "K9ABC carried over again"
+
 [ $fail = 0 ] && echo "All net name tests passed." || { echo "Some net name tests FAILED."; exit 1; }

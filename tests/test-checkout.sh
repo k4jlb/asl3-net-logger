@@ -18,11 +18,13 @@ grep -q "NL_BASE  = '$T/base'" "$T/web/common.php" || { echo "FAIL could not poi
 ID=20261213-190000
 NOW=$(date +%s)
 cat > "$T/base/nets/$ID.json" <<J
-{"id":"$ID","name":"Checkout Net","node":"684973","netcontrol":"K4JLB","start":$((NOW-900)),"edits":{},
- "walkins":[{"call":"K4JLB","name":"Jerry Boggs","loc":"","note":"","via":"RF","time":$((NOW-800))}]}
+{"id":"$ID","name":"Checkout Net","node":"684973","netcontrol":"K4JLB","start":$((NOW-900)),"edits":{"3049999":{"call":"WA1TDH"}},
+ "walkins":[{"call":"K4JLB","name":"Jerry Boggs","loc":"","note":"","via":"RF","time":$((NOW-800))},
+            {"call":"WA1TDH","name":"James T Harriman","loc":"","note":"","via":"RF","time":$((NOW-900)),"wait":true},
+            {"call":"KQ4SKK","name":"Oliver Gee","loc":"Tuscaloosa, AL","note":"","via":"RF","time":$((NOW-900)),"wait":true}]}
 J
 # EchoLink 3123456 and AllStar 2000 linked and still on; private node 1100 linked too
-printf '%s J 3123456\n%s J 2000\n%s J 1100\n' $((NOW-700)) $((NOW-650)) $((NOW-600)) > "$T/base/live/$ID.events"
+printf '%s J 3123456\n%s J 2000\n%s J 1100\n%s J 3049999\n' $((NOW-700)) $((NOW-650)) $((NOW-600)) $((NOW-550)) > "$T/base/live/$ID.events"
 echo "$ID 684973" > "$T/base/nets/active"
 page() {
   local f=$1 q=$2; shift 2
@@ -42,6 +44,13 @@ table() { page index.php 'part=table' | php -r 'echo json_decode(stream_get_cont
 [ "$(row 1100 call)" = none ] && ok "private node 1100 left off the list" || bad "private node 1100 left off the list"
 [ "$(row 2000 on)" = true ] && ok "AllStar 2000 is on the list" || bad "AllStar 2000 is on the list"
 [ "$(row 3123456 on)" = true ] && ok "EchoLink is on the list" || bad "EchoLink is on the list"
+
+# 1b. 0.8.13: lines carried over from last time are not "RF" until they come in
+[ "$(row w2 via)" = '""' ] && ok "waiting KQ4SKK shows no RF" || bad "waiting KQ4SKK shows no RF ($(row w2 via))"
+[ "$(row 3049999 via)" = '"EchoLink"' ] && ok "waiting WA1TDH linked on EchoLink shows EchoLink only" || bad "via for WA1TDH ($(row 3049999 via))"
+[ "$(row w1 via)" = '"EchoLink"' ] && ok "one line for WA1TDH" || bad "one line for WA1TDH ($(row w1 via))"
+page index.php '' do=rfout key=w2 >/dev/null
+[ "$(row w2 via)" = '"RF"' ] && ok "tap Check in on KQ4SKK: now RF" || bad "tap Check in on KQ4SKK: now RF ($(row w2 via))"
 
 # 2. linked, not checked in: Out tap does nothing (linked is not checked in)
 page index.php '' do=rfout key=3123456 call=K1ECH out=1 >/dev/null
@@ -63,7 +72,7 @@ o=$(row 3123456 out); [ "$o" -ge "$NOW" ] 2>/dev/null && ok "time out stamped" |
 t=$(table)
 [[ $t == *'<button class="ci out" title="Checked out. Tap to check back in">Out<small>tap = back in</small>'* ]] && ok "Out button shows" || bad "Out button shows"
 [[ $t == *'<td class="endc"><small>Jerry Boggs</small>K4JLB</td></tr>'* ]] && ok "name above the call sign at the end of the line (0.8.12)" || bad "name and call sign at the end of the line"
-[[ $t == *'<b>2</b> checked in, <b>2</b> linked now'* ]] && ok "still counted as linked now" || bad "still counted as linked now"
+[[ $t == *'<b>3</b> checked in, <b>3</b> linked now'* ]] && ok "still counted as linked now" || bad "still counted as linked now"
 c=$(php -r '$n = json_decode(file_get_contents($argv[1]), true); echo end($n["chg"])[3];' "$T/base/nets/$ID.json")
 [ "$c" = out ] && ok "change noted as Checked out" || bad "change noted as Checked out ($c)"
 
