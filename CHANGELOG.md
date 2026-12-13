@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.11 (2026-12-13)
+
+- **Just in lasts 30 seconds** (was 2 minutes). A station that links after the net started
+  still flashes bright yellow 3 times with the beep, then keeps the pale yellow line and the
+  Just in tag for 30 seconds (it goes away at the next list refresh after that, every 10
+  seconds), or until you tap Check in.
+- **Call sign at the end of each line.** Each line now ends with the station's call sign in
+  bold (plain text, not a link), right after the trivia buttons, so you and a helper can see
+  you are on the right line before you tap a trivia point.
+- Nothing else changed from 0.8.10.
+
 ## 0.8.10 (2026-12-13)
 
 - **Backgrounds a touch darker,** so the mouse pointer is easier to see: the page behind

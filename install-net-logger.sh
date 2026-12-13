@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.8.10"
+VERSION="0.8.11"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -514,7 +514,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.8.10';
+const NL_VERSION = '0.8.11';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -530,7 +530,7 @@ define('NL_QRZ_URL', getenv('NL_TEST_QRZ_URL') ?: 'https://xmldata.qrz.com/xml/c
 define('NL_HAMDB_URL', getenv('NL_TEST_HAMDB_URL') ?: 'https://api.hamdb.org');
 const NL_LOOKUP_SECS = 4;                          // each online question is given up after this many seconds
 const NL_ID_RE = '/^[0-9]{8}-[0-9]{6}$/';
-const NL_JUSTIN_SECS = 120;   // how long a station that just linked stays highlighted
+const NL_JUSTIN_SECS = 30;    // how long a station that just linked stays highlighted (0.8.11: was 120)
 const NL_TRIVIA_GAP = 30;     // 0.8.6: a second +1 for the same call sign within 30 seconds (from any screen) is not counted
 const NL_EVERY_GRACE = 15;    // stations seen in the first 15 seconds were already there at Start Net
 
@@ -1472,7 +1472,7 @@ function live_table(array $net) {
     echo '<p class="count"><b>' . $ci . '</b> checked in, <b>' . $on . '</b> linked now, <b>' . count($rows) . '</b> stations in all' . ($nw ? ', <b class="newc">' . $nw . ' new</b>' : '') . '. Updated ' . h(date('g:i:s A')) . '.</p>';
     echo '<p class="dim">Tap <b>Check in</b> when a linked station checks in on the air. Lines put on the list ahead of time are not checked in until you tap their <b>Check in</b>. Tap a checked-in station\'s green <b>&#10003;</b> to check them out (tap <b>Out</b> to check back in). This works for RF, EchoLink and AllStar.</p>';
     if (!$rows) { echo '<p class="dim">No one yet. Stations show up here a few seconds after they link to node ' . h($net['node']) . '.</p>'; return ob_get_clean(); }
-    echo '<table class="list live"><thead><tr><th>#</th><th></th><th>Call</th><th>Name</th><th>Location</th><th>Node</th><th>In</th><th>Out</th><th>Min</th><th></th>' . ($tv ? '<th class="tvh">Trivia</th>' : '') . '</tr></thead><tbody>';
+    echo '<table class="list live"><thead><tr><th>#</th><th></th><th>Call</th><th>Name</th><th>Location</th><th>Node</th><th>In</th><th>Out</th><th>Min</th><th></th>' . ($tv ? '<th class="tvh">Trivia</th>' : '') . '<th class="endc">Call</th></tr></thead><tbody>';
     $i = 0;
     foreach ($rows as $x) {
         $i++;
@@ -1512,6 +1512,8 @@ function live_table(array $net) {
                    . '<button class="tvm" name="d" value="-1" title="Take 1 back (tapped by mistake)" aria-label="Take one trivia point back from ' . h($tc) . '"' . ($sc ? '' : ' disabled') . '>&minus;</button></form></td>';
             }
         }
+        // 0.8.11: the call sign again at the right end (plain text), so a tap out there lands on the right line
+        echo '<td class="endc">' . h($x['call']) . '</td>';
         echo '</tr>';
     }
     echo '</tbody></table>';
@@ -2214,6 +2216,9 @@ main:has(table.live) { max-width: 1440px; }
 /* 0.8.7: the trivia button is blue for 30 seconds after a point (any screen); the blue note at the top is a bit bigger */
 button.tv.recent, button.tv.has.recent { background: #1565c0; border-color: #1565c0; color: #fff; }
 .syncnote { font-size: 1.2em; padding: .6em 1.2em; }
+/* 0.8.11: the call sign again at the right end of each line (plain text, not a link) */
+.list tr td.endc { white-space: nowrap; vertical-align: middle; font-weight: 700; color: #1d2330; letter-spacing: .02em; }
+.list th.endc { white-space: nowrap; }
 NL_EOF_CSS
 }
 
