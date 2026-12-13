@@ -328,10 +328,7 @@ function nl_merge_rows(array $rows) {
         if ($m['name'] === '') $m['name'] = $x['name'];
         if ($m['loc'] === '') $m['loc'] = $x['loc'];
         if ($x['note'] !== '' && strpos($m['note'], $x['note']) === false) $m['note'] = trim($m['note'] . '; ' . $x['note'], '; ');
-        // 0.8.11: a line only waiting on the list (carried over from last time, never checked in on RF) does not
-        // add "RF" to how a station came in: WA1TDH on EchoLink shows EchoLink, not "RF, EchoLink"
-        if (!empty($m['waiting']) && empty($x['waiting'])) $m['via'] = $x['via'];
-        elseif (empty($x['waiting']) && strpos(', ' . $m['via'] . ',', ', ' . $x['via'] . ',') === false) $m['via'] .= ', ' . $x['via'];
+        if (strpos(', ' . $m['via'] . ',', ', ' . $x['via'] . ',') === false) $m['via'] .= ', ' . $x['via'];
         $m['on'] = $m['on'] || $x['on'];
         $m['linked'] = !empty($m['linked']) || !empty($x['linked']);
         $m['out'] = $m['on'] ? 0 : max($m['out'], $x['out']);
