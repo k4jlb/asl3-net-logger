@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.10 (2026-12-13)
+
+- **Backgrounds a touch darker,** so the mouse pointer is easier to see: the page behind
+  everything, the white boxes, the list, and the light blue RF and gray waiting lines. The
+  buttons did not change, and printed rosters stay white.
+- Nothing else changed from 0.8.9.
+
 ## 0.8.9 (2026-12-13)
 
 - **The net name stays.** The Net name box on the start page now keeps the last name you

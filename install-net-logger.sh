@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.8.9"
+VERSION="0.8.10"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -514,7 +514,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.8.9';
+const NL_VERSION = '0.8.10';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -2045,7 +2045,8 @@ NL_EOF_REGULARS
 emit_css() { cat <<'NL_EOF_CSS'
 /* net-logger-installer-v1 */
 * { box-sizing: border-box; }
-body { margin: 0; font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1d2330; background: #f4f6f9; }
+/* 0.8.10: page, boxes and list backgrounds a touch darker (buttons unchanged) so the pointer is easier to see */
+body { margin: 0; font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1d2330; background: #e4e8ee; }
 header { display: flex; align-items: baseline; gap: .6em; padding: .6em 1em; background: #1f3a5f; color: #fff; }
 header h1 { margin: 0; font-size: 1.3em; white-space: nowrap; }
 header .ver { opacity: .6; font-size: .8em; }
@@ -2056,12 +2057,12 @@ header a.ver.upd:hover, header a.ver.upd:focus { animation: none; opacity: 1; }
 header .hlink { margin-left: auto; color: #fff; }
 header .logout { margin-left: 1em; }
 textarea { font: 1.05em/1.4 ui-monospace, Menlo, Consolas, monospace; padding: .5em; border: 1px solid #b8c2d2; border-radius: 6px; width: 100%; }
-pre.ex { background: #f4f6f9; padding: .5em .8em; border-radius: 6px; }
+pre.ex { background: #e4e8ee; padding: .5em .8em; border-radius: 6px; }
 .ok { color: #1e6b3f; background: #e6f4ea; padding: .5em .8em; border-radius: 6px; }
 header .link { color: #fff; }
 main { max-width: 1100px; margin: 0 auto; padding: 1em; }
 h2 { margin: 0 0 .5em; font-size: 1.15em; }
-.box { background: #fff; border: 1px solid #d5dbe5; border-radius: 8px; padding: 1em; margin: 0 0 1em; }
+.box { background: #f5f6f8; border: 1px solid #d5dbe5; border-radius: 8px; padding: 1em; margin: 0 0 1em; }
 .running { border-left: 6px solid #2e8b57; }
 .grid { display: grid; gap: .6em; }
 label { display: grid; gap: .2em; font-weight: 600; font-size: .9em; }
@@ -2073,13 +2074,13 @@ button.start { background: #2e8b57; font-size: 1.15em; padding: .7em 1.4em; }
 button.end { background: #b03030; font-size: 1.1em; }
 button.small { padding: .25em .7em; font-size: .85em; background: #5a6b85; }
 button.link { background: none; color: #1f3a5f; text-decoration: underline; padding: 0; }
-.list { width: 100%; border-collapse: collapse; background: #fff; }
-.list th, .list td { text-align: left; padding: .45em .5em; border-bottom: 1px solid #e3e7ee; vertical-align: top; }
+.list { width: 100%; border-collapse: collapse; background: #f5f6f8; }
+.list th, .list td { text-align: left; padding: .45em .5em; border-bottom: 1px solid #d9dee6; vertical-align: top; }
 .list th { font-size: .85em; color: #5a6b85; }
 .list tr.on td:first-child { border-left: 4px solid #2e8b57; }
 .list tr.left { color: #6b7587; }
 .list tr.hand td:first-child { border-left: 4px solid #c9a227; }
-.list tr.hand td, .list tr.rf td { background: #e3f0fd; }   /* RF check-ins: light blue */
+.list tr.hand td, .list tr.rf td { background: #d8e8f8; }   /* RF check-ins: light blue (0.8.10: a touch darker) */
 .note { font-size: .8em; color: #8a6d00; }
 .dim { color: #7a8496; }
 .warn { color: #8a2b00; background: #fff3e6; padding: .5em .8em; border-radius: 6px; }
@@ -2097,7 +2098,7 @@ button.link { background: none; color: #1f3a5f; text-decoration: underline; padd
 .ci small { display: block; font-size: .72em; font-weight: 400; opacity: .8; }
 button.ci.out { background: #eef0f3; color: #4a5568; border: 1px solid #9aa3b0; border-radius: 6px; display: inline-block; font-weight: 700; }
 .list tr.rfout td { color: #6b7587; }
-.list tr.waiting td { background: #f4f6f8; color: #6b7587; }
+.list tr.waiting td { background: #e9ecf0; color: #6b7587; }
 button.ci.yes, span.ci.yes { background: #e6f4ea; color: #1e6b3f; border: 1px solid #2e8b57; border-radius: 6px; display: inline-block; font-weight: 700; }
 .list tr.isci td { font-weight: 600; }
 .list tr.isci .note, .list tr.isci .dim { font-weight: 400; }
@@ -2123,6 +2124,7 @@ dialog h3 { margin: 0; }
 }
 @media print {
   body { background: #fff; font-size: 11pt; }
+  .box, .list { background: #fff; }   /* printed pages stay white */
   header, .noprint { display: none; }
   main { max-width: none; padding: 0; }
   .list th, .list td { padding: 3pt 5pt; border-bottom: 1px solid #999; }
@@ -2187,7 +2189,7 @@ main:has(table.live) { max-width: 1440px; }
   table.list.live { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }   /* phone: the list slides sideways, the rest of the page stays put */
 }
 /* 0.8.3: RF check-in (left) and Search call sign (right) side by side; the call sign boxes are only as wide as a call sign needs */
-.pair { display: flex; gap: 1em; align-items: stretch; position: sticky; top: 0; z-index: 2; background: #f4f6f9; padding-top: .3em; margin-bottom: 1em; }
+.pair { display: flex; gap: 1em; align-items: stretch; position: sticky; top: 0; z-index: 2; background: #e4e8ee; padding-top: .3em; margin-bottom: 1em; }
 .pair > .box { flex: 2 1 0; margin: 0; min-width: 0; }
 .pair > .findbox { flex: 1 1 0; }   /* Search: about half as wide as the others */
 .pair .row input[type=search] { width: 100%; flex: 1 1 auto; min-width: 5em; }
