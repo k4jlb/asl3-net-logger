@@ -28,10 +28,10 @@ What it does, in order:
 5. The installer asks once more, then asks for **your call sign** (shown as net control;
    press Enter to skip) and a **password for the page** (typed twice, not shown).
 
-Fingerprint (sha256) of `install-net-logger.sh` 0.8.3:
+Fingerprint (sha256) of `install-net-logger.sh` 0.8.8:
 
 ```
-595f125b21de648a28c953373e972b5dba57ca82e742edcffade4521bd45e88d
+609b6b7bcf32b83c33dc6b0918057976ec919a8252c335e64d073b6056f65d23
 ```
 
 When it is done it prints the address of the page, for example
@@ -62,6 +62,10 @@ your secure address with `/net-logger/` on the end.
   When they check out, tap the green **✓ RF** on their line: the time out and minutes are
   filled in and the button shows **Out** (tap **Out** to check them back in).
   (See *What it cannot see* below.)
+- **EchoLink and AllStar check out too (0.8.8):** after you tap **Check in** on a linked
+  station, tap its green **✓ In** when they check out (it turns to **Out**, the time out is
+  stamped). Tap **Out** to check them back in. Private AllStar nodes (under 2000, like 1100)
+  cannot be looked up, so they are left off the list.
 - **Check in button:** lots of stations link during a net and drop off a few minutes later
   without checking in. They are logged, but only the ones you tap **Check in** on (when they
   check in on the air) go in the roster's **Checked in** list. RF check-ins you type are
@@ -236,7 +240,7 @@ The Start Net screen then lets you pick the node.
 5. RF check-ins: last time's call signs are already on the list (not checked in). Tap
    **Check in** on a line when that station comes on the air. For someone new, type the call
    sign in the **RF check-in** box and press **Add** (that checks them in).
-   When an RF station checks out, tap **✓ RF** on its line (it turns to **Out**).
+   When a station checks out (RF, EchoLink or AllStar), tap its green **✓** (it turns to **Out**).
 6. Press **End Net**. The roster opens. Press **Print**, or **Save as spreadsheet**.
 
 ### A helper in another town (two screens on one net)

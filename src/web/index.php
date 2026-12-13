@@ -124,8 +124,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             } elseif ($do === 'rfout') {
                 // an RF (typed-in) check-in checks out: the time out is stamped now. Tap again = back in.
+                // 0.8.8: a checked-in linked station (EchoLink, AllStar, web) checks out the same way.
                 $keys = array_slice(array_filter(explode(',', (string)($_POST['key'] ?? ''))), 0, 20);
                 $out = !empty($_POST['out']);
+                $lc = (string)($_POST['call'] ?? ''); $lch = false;
+                foreach ($keys as $k) if ($k[0] !== 'w' && preg_match('/^[0-9A-Za-z-]{1,20}$/', $k) && !empty($net['edits'][$k]['ci'])) {
+                    $e = &$net['edits'][$k];
+                    if ($out && empty($e['co'])) { $e['co'] = time(); $lch = true; }
+                    elseif (!$out && !empty($e['co'])) { unset($e['co']); $lch = true; }
+                    unset($e);
+                }
+                if ($lch) nl_note_change($net, $lc, $out ? 'out' : 'in');
                 foreach ($keys as $k) if (preg_match('/^w([0-9]+)$/', $k, $m) && isset($net['walkins'][(int)$m[1]])) {
                     $w = &$net['walkins'][(int)$m[1]];
                     $wc = (string)($w['call'] ?? '');
@@ -141,7 +150,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $keys = array_slice(array_filter(explode(',', (string)($_POST['key'] ?? ''))), 0, 20);
                 $on = !empty($_POST['on']);
                 $was = false;
-                foreach ($keys as $k) if (preg_match('/^[0-9A-Za-z-]{1,20}$/', $k)) { $was = $was || !empty($net['edits'][$k]['ci']); $net['edits'][$k] = array_merge($net['edits'][$k] ?? [], ['ci' => $on]); }
+                foreach ($keys as $k) if (preg_match('/^[0-9A-Za-z-]{1,20}$/', $k)) { $was = $was || !empty($net['edits'][$k]['ci']); $net['edits'][$k] = array_merge($net['edits'][$k] ?? [], ['ci' => $on]); unset($net['edits'][$k]['co']); }
                 if ($keys && $was !== $on) nl_note_change($net, (string)($_POST['call'] ?? ''), $on ? 'in' : 'undo');
                 nl_save_net($net);
                 header('Location: ./'); exit;
@@ -224,25 +233,28 @@ function live_table(array $net) {
     $rows = $ROWS = $r['rows'];
     $tv = nl_trivia_on();
     if (nl_sort_mode() === 'name') $rows = nl_sort_by_name($rows);
-    $on = 0; $ci = 0; $nw = 0; foreach ($rows as $x) { if ($x['on']) $on++; if ($x['ci']) $ci++; if (!empty($x['new'])) $nw++; }
+    $on = 0; $ci = 0; $nw = 0; foreach ($rows as $x) { if ($x['on'] || !empty($x['linked'])) $on++; if ($x['ci']) $ci++; if (!empty($x['new'])) $nw++; }
     ob_start();
     echo '<p class="count"><b>' . $ci . '</b> checked in, <b>' . $on . '</b> linked now, <b>' . count($rows) . '</b> stations in all' . ($nw ? ', <b class="newc">' . $nw . ' new</b>' : '') . '. Updated ' . h(date('g:i:s A')) . '.</p>';
-    echo '<p class="dim">Tap <b>Check in</b> when a linked station checks in on the air. Lines put on the list ahead of time are not checked in until you tap their <b>Check in</b>. Tap an RF check-in\'s <b>&#10003; RF</b> to check them out (tap <b>Out</b> to check back in).</p>';
+    echo '<p class="dim">Tap <b>Check in</b> when a linked station checks in on the air. Lines put on the list ahead of time are not checked in until you tap their <b>Check in</b>. Tap a checked-in station\'s green <b>&#10003;</b> to check them out (tap <b>Out</b> to check back in). This works for RF, EchoLink and AllStar.</p>';
     if (!$rows) { echo '<p class="dim">No one yet. Stations show up here a few seconds after they link to node ' . h($net['node']) . '.</p>'; return ob_get_clean(); }
     echo '<table class="list live"><thead><tr><th>#</th><th></th><th>Call</th><th>Name</th><th>Location</th><th>Node</th><th>In</th><th>Out</th><th>Min</th><th></th>' . ($tv ? '<th class="tvh">Trivia</th>' : '') . '</tr></thead><tbody>';
     $i = 0;
     foreach ($rows as $x) {
         $i++;
-        $cls = $x['on'] ? 'on' : ($x['hand'] ? 'hand' . (!empty($x['rfout']) ? ' rfout' : '') . (!empty($x['waiting']) ? ' waiting' : '') : 'left');
+        $cls = $x['on'] ? 'on' : ($x['hand'] ? 'hand' . (!empty($x['rfout']) ? ' rfout' : '') . (!empty($x['waiting']) ? ' waiting' : '') : 'left' . (!empty($x['rfout']) ? ' rfout' : ''));
         $call = $x['call'] !== '' ? '<a href="https://www.qrz.com/db/' . rawurlencode($x['call']) . '" target="_blank" rel="noopener">' . h($x['call']) . '</a>' : '<span class="dim">?</span>';
         $tok = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="ci"><input type="hidden" name="key" value="' . h(implode(',', $x['keys'])) . '"><input type="hidden" name="call" value="' . h($x['call']) . '">';
         $rfk = h(implode(',', array_filter($x['keys'], function ($k) { return $k[0] === 'w'; })));
         $rft = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="rfout"><input type="hidden" name="key" value="' . $rfk . '">';
+        $rfa = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="rfout"><input type="hidden" name="key" value="' . h(implode(',', $x['keys'])) . '"><input type="hidden" name="call" value="' . h($x['call']) . '">';
         $rfl = strpos($x['via'], 'RF') !== false ? 'RF' : 'In';
         if ($x['hand'] && !empty($x['waiting'])) $cib = '<form method="post">' . $rft . '<button class="ci" title="Not in yet. Tap when they are on the air">Check in<small>out now</small></button></form>';
         elseif ($x['hand'] && !empty($x['rfout'])) $cib = '<form method="post">' . $rft . '<button class="ci out" title="Checked out. Tap to check back in">Out<small>tap = back in</small></button></form>';
         elseif ($x['hand']) $cib = '<form method="post">' . $rft . '<input type="hidden" name="out" value="1"><button class="ci yes" title="Checked in. Tap to check out">&#10003; ' . $rfl . '<small>tap = out</small></button></form>';
-        elseif ($x['ci']) $cib = '<form method="post">' . $tok . '<button class="ci yes" title="Tap to undo">&#10003; In</button></form>';
+        // 0.8.8: linked stations (EchoLink, AllStar, web) check out like RF once checked in
+        elseif ($x['ci'] && !empty($x['rfout'])) $cib = '<form method="post">' . $rfa . '<button class="ci out" title="Checked out. Tap to check back in">Out<small>tap = back in</small></button></form>';
+        elseif ($x['ci']) $cib = '<form method="post">' . $rfa . '<input type="hidden" name="out" value="1"><button class="ci yes" title="Checked in. Tap to check out">&#10003; In<small>tap = out</small></button></form>';
         else $cib = '<form method="post">' . $tok . '<input type="hidden" name="on" value="1"><button class="ci">Check in</button></form>';
         if (!empty($x['new'])) $call .= ' <span class="newtag">New</span>';
         if (!empty($x['justin'])) $call .= ' <span class="justtag">Just in</span>';

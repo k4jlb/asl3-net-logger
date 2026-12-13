@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.8 (2026-12-13)
+
+- **EchoLink and AllStar stations check out like RF.** After you tap **Check in** on a linked
+  station, its green check says **tap = out**. Tap it and they are **Out** (time out is stamped
+  then, even if they stay linked). Tap **Out** and they are back in. They still count as
+  checked in on the roster at End Net.
+- **Private AllStar nodes are left off the list.** A node number under 2000 (like 1100 or
+  1500) cannot be looked up, so it no longer shows as a line. One you already checked in, or
+  typed a call sign on with Edit, stays.
+- Linked stations still do not count as checked in until you tap Check in, and the trivia
+  button still shows only after Check in.
+
 ## 0.8.7 (2026-12-11)
 
 - **Trivia button turns blue** for the 30 seconds after a point is given, on every screen
