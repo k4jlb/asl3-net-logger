@@ -29,6 +29,10 @@ bash tests/test-trivia.sh
 bash tests/test-sync.sh
 ```
 
+```
+bash tests/test-checkout.sh
+```
+
 The helper flash runs in the browser. This one opens two real browsers (needs php and
 Playwright, about a minute):
 

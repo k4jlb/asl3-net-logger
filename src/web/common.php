@@ -272,6 +272,17 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
         if (isset($edits[$st]) && is_array($edits[$st]))
             foreach (['call', 'name', 'loc', 'note'] as $k) if (($edits[$st][$k] ?? '') !== '') $r[$k] = $edits[$st][$k];
         if (!empty($edits[$st]['hide'])) continue;
+        // 0.8.8: a private AllStar node (a number under 2000, like 1100 or 1500) cannot be looked up, so it is
+        // left off the list, unless net control already checked it in or typed a call sign on it with Edit.
+        if (ctype_digit($st) && (int)$st < 2000 && empty($edits[$st]['ci']) && ($edits[$st]['call'] ?? '') === '') continue;
+        // 0.8.8: a checked-in linked station (EchoLink, AllStar, web) checks out like RF: net control taps
+        // its green check, the time out is stamped then (even if it stays linked). Tap Out = back in.
+        $co = (int)($edits[$st]['co'] ?? 0);
+        $r['rfout'] = $r['ci'] && $co > 0;
+        if ($r['rfout']) {
+            $cs = 0; foreach ($vs as $v) $cs += max(0, min($v[1] ?: $until, $co) - $v[0]);   // minutes up to the check-out
+            $r['out'] = max($co, $first); $r['mins'] = (int)round($cs / 60); $r['linked'] = $on; $r['on'] = false;
+        }
         $rows[] = $r;
     }
     foreach ($net['walkins'] ?? [] as $i => $w) {
@@ -319,6 +330,7 @@ function nl_merge_rows(array $rows) {
         if ($x['note'] !== '' && strpos($m['note'], $x['note']) === false) $m['note'] = trim($m['note'] . '; ' . $x['note'], '; ');
         if (strpos(', ' . $m['via'] . ',', ', ' . $x['via'] . ',') === false) $m['via'] .= ', ' . $x['via'];
         $m['on'] = $m['on'] || $x['on'];
+        $m['linked'] = !empty($m['linked']) || !empty($x['linked']);
         $m['out'] = $m['on'] ? 0 : max($m['out'], $x['out']);
         if ($x['mins'] !== null) $m['mins'] = max((int)$m['mins'], $x['mins']);
         $m['rfout'] = !empty($m['rfout']) || !empty($x['rfout']);
