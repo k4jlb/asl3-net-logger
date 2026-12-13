@@ -422,12 +422,19 @@ function nl_my_regulars() {
 }
 // 0.8.13: RF check-ins go on My regulars at End Net (a name already there is kept), and a call sign
 // deleted from the net list with Edit comes off My regulars too. Only these two change the list besides its own page.
+// the station's real name as looked up online (QRZ.com if set up with --qrz, else HamDB.org), else StumpyWare's
+function nl_real_name($call) {
+    $c = nl_callsign($call);
+    if ($c === '') return '';
+    $lk = nl_looked_up()[$c][0] ?? '';
+    return $lk !== '' ? $lk : (nl_people()[$c][0] ?? '');
+}
 function nl_regulars_add_rf(array $net) {
     $list = nl_my_regulars(); $add = 0;
     foreach ($net['walkins'] ?? [] as $w) {
         $c = nl_callsign($w['call'] ?? '');
         if ($c === '' || !empty($w['wait']) || ($w['via'] ?? 'RF') !== 'RF' || isset($list[$c])) continue;
-        $list[$c] = trim((string)($w['name'] ?? '')); $add++;
+        $list[$c] = trim((string)($w['name'] ?? '')) ?: nl_real_name($c); $add++;   // 0.8.14: the looked-up name if none on the line
     }
     return $add ? nl_save_my_regulars($list) : true;
 }

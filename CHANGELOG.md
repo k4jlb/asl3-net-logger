@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.14 (2026-12-13)
+
+- **Add to My regulars from the Edit box.** Tap **Edit** on a line, then **Add to My
+  regulars**: that call sign and name go on My regulars with one tap (no typing on the My
+  regulars page). If the station is already there, the box says so instead.
+- **My regulars get the real name.** A station added to My regulars (with this button, or at
+  End Net) gets the name on its line, which is the name looked up online: QRZ.com if you set
+  up a QRZ login (`--qrz`), otherwise HamDB.org. If the line has no name, the looked-up name
+  is used.
+- Nothing else changed from 0.8.13.
+
 ## 0.8.13 (2026-12-13)
 
 - **Last time's stations are not marked RF until they come in.** The call signs put on the
