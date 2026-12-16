@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.8.16"
+VERSION="0.8.17"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -514,7 +514,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.8.16';
+const NL_VERSION = '0.8.17';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -531,7 +531,7 @@ define('NL_HAMDB_URL', getenv('NL_TEST_HAMDB_URL') ?: 'https://api.hamdb.org');
 const NL_LOOKUP_SECS = 4;                          // each online question is given up after this many seconds
 const NL_ID_RE = '/^[0-9]{8}-[0-9]{6}$/';
 const NL_JUSTIN_SECS = 30;    // how long a station that just linked stays highlighted (0.8.11: was 120)
-const NL_TRIVIA_GAP = 30;     // 0.8.6: a second +1 for the same call sign within 30 seconds (from any screen) is not counted
+const NL_TRIVIA_GAP = 20;     // 0.8.6 (20 s since 0.8.17): a second +1 for the same call sign within 20 seconds (from any screen) is not counted
 const NL_EVERY_GRACE = 15;    // stations seen in the first 15 seconds were already there at Start Net
 
 // ---------------------------------------------------------------- time zone
@@ -1426,7 +1426,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // Every change waits its turn (nets/.lock), so two taps at the same moment are safe too.
                 $tc = nl_callsign((string)($_POST['call'] ?? '')); $td = (int)($_POST['d'] ?? 1) < 0 ? -1 : 1; $dup = false;
                 if (!isset($net['tvlast']) || !is_array($net['tvlast'])) $net['tvlast'] = [];
-                if ($tc !== '' && $td > 0 && time() - (int)($net['tvlast'][$tc] ?? 0) < NL_TRIVIA_GAP) { $dup = true; $sc = nl_trivia_score($net, $tc); }
+                // 0.8.17: a checked-out station is out of the trivia game: no more points (it keeps the ones it has).
+                // Its button is gone; this catches a tap from a screen that has not refreshed yet.
+                $tvout = false;
+                if ($tc !== '' && $td > 0) foreach (nl_roster($net, true, false)['rows'] as $x) if (nl_callsign($x['call']) === $tc && !empty($x['rfout'])) $tvout = true;
+                if ($tvout) $sc = nl_trivia_score($net, $tc);
+                elseif ($tc !== '' && $td > 0 && time() - (int)($net['tvlast'][$tc] ?? 0) < NL_TRIVIA_GAP) { $dup = true; $sc = nl_trivia_score($net, $tc); }
                 else {
                     $sc = nl_trivia_add($net, $tc, $td);
                     if ($sc !== null) {
@@ -1435,7 +1440,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         nl_save_net($net);
                     }
                 }
-                if (!empty($_POST['ajax'])) { header('Content-Type: application/json'); echo json_encode(['ok' => $sc !== null, 'score' => (int)$sc, 'dup' => $dup]); exit; }
+                if (!empty($_POST['ajax'])) { header('Content-Type: application/json'); echo json_encode(['ok' => $sc !== null, 'score' => (int)$sc, 'dup' => $dup] + ($tvout ? ['out' => true] : [])); exit; }
                 header('Location: ./'); exit;
             } elseif ($do === 'trivia_set') {
                 nl_save_setting('trivia', !empty($_POST['on']) ? 'on' : 'off');   // only hides or shows the column; scores are kept
@@ -1543,10 +1548,10 @@ function live_table(array $net) {
         if ($tv) {
             // trivia: the big green button shows the correct answers so far; each tap adds one. The small minus takes one back.
             $tc = nl_callsign($x['call']);
-            if ($tc === '' || !empty($x['waiting']) || !$x['ci']) echo '<td class="tvc"></td>';   // 0.8.4: only after Check in, never just for being linked
+            if ($tc === '' || !empty($x['waiting']) || !$x['ci'] || !empty($x['rfout'])) echo '<td class="tvc"></td>';   // 0.8.4: only after Check in, never just for being linked; 0.8.17: none once checked out (points kept)
             else {
                 $sc = nl_trivia_score($net, $tc);
-                $tvl = NL_TRIVIA_GAP - (time() - (int)($net['tvlast'][$tc] ?? 0));   // 0.8.7: seconds left in the 30 that the button stays blue
+                $tvl = NL_TRIVIA_GAP - (time() - (int)($net['tvlast'][$tc] ?? 0));   // 0.8.7: seconds left in the 20 that the button stays blue
                 echo '<td class="tvc"><form method="post" class="tvf">' . '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="trivia"><input type="hidden" name="call" value="' . h($tc) . '">'
                    . '<button class="tv' . ($sc ? ' has' : '') . ($tvl > 0 ? ' recent" data-left="' . $tvl : '') . '" name="d" value="1" title="Correct answer: tap to add 1 for ' . h($tc) . '">&#10003; <b>' . $sc . '</b></button>'
                    . '<button class="tvm" name="d" value="-1" title="Take 1 back (tapped by mistake)" aria-label="Take one trivia point back from ' . h($tc) . '"' . ($sc ? '' : ' disabled') . '>&minus;</button></form></td>';
@@ -1823,7 +1828,7 @@ if ($net) { ?>
     if (d < 0 && n === (parseInt(b.textContent, 10) || 0)) return;   // already 0
     b.textContent = n; f.querySelector('button.tv').classList.toggle('has', n > 0); m.disabled = n === 0;
     f.querySelector('button.tv').classList.remove('pop'); void f.offsetWidth; if (d > 0) f.querySelector('button.tv').classList.add('pop');
-    if (d > 0) { var tb = f.querySelector('button.tv'); if (!tb.classList.contains('recent')) { tb.classList.add('recent'); tb.setAttribute('data-left', '30'); tvBlue(); } }
+    if (d > 0) { var tb = f.querySelector('button.tv'); if (!tb.classList.contains('recent')) { tb.classList.add('recent'); tb.setAttribute('data-left', '20'); tvBlue(); } }
     else f.querySelector('button.tv').classList.remove('recent');
     var p = new URLSearchParams(new FormData(f)); p.set('d', d); p.set('ajax', '1');
     tvBusy++; tvGen++;
@@ -1831,15 +1836,18 @@ if ($net) { ?>
       .then(function (r) { return r.json(); })
       .then(function (j) {
         if (!j || !j.ok) throw 0;
-        if (j.dup) {   // 0.8.6: someone (here or on another screen) already gave this point in the last 30 seconds
+        if (j.out) {   // 0.8.17: that station was checked out (on another screen): no point, the button goes at the next refresh
+          b.textContent = j.score; f.querySelector('button.tv').classList.toggle('has', j.score > 0); f.querySelector('button.tv').classList.remove('recent'); m.disabled = !j.score;
+          tvNote(f.querySelector('input[name=call]').value + ' is checked out, so no more trivia points. The points they have are kept.');
+        } else if (j.dup) {   // 0.8.6: someone (here or on another screen) already gave this point in the last 20 seconds
           b.textContent = j.score; f.querySelector('button.tv').classList.toggle('has', j.score > 0); m.disabled = !j.score;
-          tvNote(f.querySelector('input[name=call]').value + ' already got that point (tapped in the last 30 seconds). Counted once. Wait 30 seconds for the next answer.');
+          tvNote(f.querySelector('input[name=call]').value + ' already got that point (tapped in the last 20 seconds). Counted once. Wait 20 seconds for the next answer.');
         }
       })
       .catch(function () { alertTv(); })
       .then(function () { tvBusy--; if (!tvBusy) refresh(); });
   });
-  // 0.8.7: a trivia button stays blue for the 30 seconds after a point (given here or on another screen),
+  // 0.8.7: a trivia button stays blue for the 20 seconds after a point (given here or on another screen),
   // so everyone sees that answer already counted. The node says how many seconds are left (data-left).
   function tvBlue() {
     live.querySelectorAll('button.tv.recent[data-left]').forEach(function (bt) {
@@ -2257,7 +2265,7 @@ main:has(table.live) { max-width: 1440px; }
 .list.live tr td:nth-child(4) { font-weight: 650; color: #1d2330; }
 /* 0.8.6: a trivia point given on another screen: the score button flashes blue with the line */
 .list tr.synced button.tv { background: #1565c0; border-color: #1565c0; color: #fff; }
-/* 0.8.7: the trivia button is blue for 30 seconds after a point (any screen); the blue note at the top is a bit bigger */
+/* 0.8.7: the trivia button is blue for 20 seconds (30 before 0.8.17) after a point (any screen); the blue note at the top is a bit bigger */
 button.tv.recent, button.tv.has.recent { background: #1565c0; border-color: #1565c0; color: #fff; }
 .syncnote { font-size: 1.2em; padding: .6em 1.2em; }
 /* 0.8.11: the call sign again at the right end of each line (plain text, not a link) */
