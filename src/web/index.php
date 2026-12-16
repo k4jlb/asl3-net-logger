@@ -357,7 +357,7 @@ if (!$in) {
     $byName = nl_sort_mode() === 'name';
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="sort"><input type="hidden" name="by" value="' . ($byName ? 'time' : 'name') . '">';
     echo 'Sort: <b>' . ($byName ? 'by first name (A to Z)' : 'order they came in') . '</b> <button class="small">' . ($byName ? 'Sort by time in' : 'Sort by first name') . '</button></form>';
-    // 0.8.18: "just connected" notice (AllStar / EchoLink only), shown 3 seconds in the blank space at the right
+    // 0.8.18: "just connected" notice (AllStar / EchoLink only), shown 5 seconds (3 in 0.8.18) in the blank space at the right
     echo '<p id="joined" class="joined" role="status" hidden></p>';
     echo '</div>';
     $live = live_table($net);
@@ -484,23 +484,24 @@ if ($net) { ?>
     if (who.length) joined(who);
     seen = now;   // someone who leaves and links in again later beeps again
   }
-  // 0.8.18: a station that just connected over the internet (AllStar or EchoLink, never RF) is named for 3 seconds
+  // 0.8.18: a station that just connected over the internet (AllStar or EchoLink, never RF) is named for 5 seconds
   // in the blank space under End Net. Their line still waits for net control to tap Check in, as before.
-  var joinT = 0;
+  // 0.8.19: 5 seconds. Each station gets its own line and its own 5 seconds, so when two or three connect
+  // close together they are stacked one under the other and none is cut short (up to 4 lines).
   function joined(rows) {
     var j = document.getElementById('joined'); if (!j) return;
     var h2 = document.querySelector('.box.running h2'), net = h2 ? h2.textContent : 'the net';
-    j.textContent = '';
     rows.forEach(function (tr) {
       var d = document.createElement('span'), b = document.createElement('b');
-      b.textContent = tr.getAttribute('data-c') || '';
+      b.textContent = tr.getAttribute('data-c') || 'A station';   // no call sign known yet: the node number shows in ( )
       d.appendChild(b);
       var n = tr.getAttribute('data-n') || '', v = tr.getAttribute('data-v') || '';
       d.appendChild(document.createTextNode((n ? ' ' + n : '') + ' just connected to the ' + net + (v ? ' (' + v + ')' : '')));
       j.appendChild(d);
+      while (j.children.length > 4) j.removeChild(j.firstChild);   // more than 4 at once: the newest 4 (the notice stays in its space)
+      setTimeout(function () { d.remove(); if (!j.firstChild) j.hidden = true; }, 5000);
     });
-    j.hidden = false;
-    clearTimeout(joinT); joinT = setTimeout(function () { j.hidden = true; }, 3000);
+    j.hidden = !j.firstChild;
   }
   // 0.8.3: after an RF Add the page goes down to that station's line and lights it up for 2 seconds.
   // The cursor still waits in the RF box (without scrolling back up), ready for the next call sign.

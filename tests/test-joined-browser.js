@@ -66,11 +66,39 @@ async function waitShown(p) { for (let i = 0; i < 60; i++) { const t = await sho
       return j.top >= s.top && j.bottom <= s.bottom && j.left > s.left + s.width / 3 && j.top > e.bottom ? true : JSON.stringify([j, s, e].map(r => [r.left, r.top, r.right, r.bottom].map(Math.round))); });
     ok(pos === true, 'computer: notice sits in the blank space under End Net' + (pos === true ? '' : ' ' + pos));
     ok(await p.evaluate(() => { const tr = document.querySelector('#live tr[data-c="KD4HZN"]'); return !!tr && !tr.classList.contains('isci'); }), 'their line is on the list, not checked in (Check in still needed)');
-    await p.waitForTimeout(3300);
-    ok(await shown(p) === '', 'notice gone after 3 seconds');
+    await p.waitForTimeout(3300); ok(await shown(p) !== '', 'notice still up after 3 seconds'); await p.waitForTimeout(2000);
+    ok(await shown(p) === '', 'notice gone after 5 seconds');
 
     ok(/KD4HZN/.test(tp), 'phone: notice shows too');
     ok(await ph.evaluate(() => { const j = document.getElementById('joined').getBoundingClientRect(); return j.right <= innerWidth + 1 && j.left >= 0; }), 'phone: notice fits the screen');
+
+    // 0.8.19: two stations close together: stacked, each keeps its own 5 seconds (this screen refreshes every second)
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 800 } });
+    await ctx.addInitScript(() => { const si = window.setInterval; window.setInterval = (f, ms, ...a) => si(f, ms === 10000 ? 1000 : ms, ...a); });
+    const q = await ctx.newPage();
+    await q.goto(url); await q.fill('input[name=pw]', 'test-pw');
+    await Promise.all([q.waitForNavigation(), q.click('button:has-text("Log in")')]);
+    await q.waitForTimeout(1500);
+    const lines = () => q.evaluate(() => [...document.querySelectorAll('#joined span')].map(x => x.querySelector('b').textContent).join(' '));
+    fs.appendFileSync(ev, `${Math.floor(Date.now() / 1000)} J 3888222\n`); fs.appendFileSync(nm, '3888222|KJ4ABC\n');
+    await waitShown(q);
+    await q.waitForTimeout(1500);
+    fs.appendFileSync(ev, `${Math.floor(Date.now() / 1000)} J 2345\n`); fs.appendFileSync(nm, '2345|N4NEW\n');
+    let two = '';
+    for (let i = 0; i < 20 && !/KJ4ABC N4NEW/.test(two); i++) { await q.waitForTimeout(250); two = await lines(); }
+    if (process.env.SHOTS) await q.screenshot({ path: process.env.SHOTS + '/joined-two.png', clip: { x: 0, y: 0, width: 1440, height: 260 } });
+    ok(/KJ4ABC N4NEW/.test(two), 'two connect close together: both shown, one under the other (' + two + ')');
+    ok(await q.evaluate(() => { const s = document.querySelectorAll('#joined span'); return s.length === 2 && s[1].getBoundingClientRect().top >= s[0].getBoundingClientRect().bottom - 1; }), 'second line is under the first');
+    ok(/AllStar 2345/.test(await shown(q)), 'AllStar station: notice says AllStar and the node');
+    await q.waitForTimeout(3200);
+    const left = await lines();
+    ok(left === 'N4NEW', 'first one goes after its 5 seconds, the second stays its full 5 (' + left + ')');
+    await q.waitForTimeout(2500);
+    ok(await shown(q) === '', 'all gone after their 5 seconds');
+    // a node with no call sign known (not in any node list): "A station ... (AllStar 7777)", never a blank
+    fs.appendFileSync(ev, `${Math.floor(Date.now() / 1000)} J 7777\n`);
+    const t3 = await waitShown(q);
+    ok(/^A station just connected to the 2 CENT NET \(AllStar 7777\)$/.test(t3), 'no call sign known: says "A station" and the node (' + t3 + ')');
   } catch (e) { console.log('FAIL ' + e.message); fail = 1; }
   await browser.close(); srv.kill(); fs.rmSync(T, { recursive: true, force: true });
   console.log(fail ? '\nSome notice tests FAILED.' : '\nAll notice tests passed.');

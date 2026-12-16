@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.8.18"
+VERSION="0.8.19"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -514,7 +514,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.8.18';
+const NL_VERSION = '0.8.19';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -1618,7 +1618,7 @@ if (!$in) {
     $byName = nl_sort_mode() === 'name';
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="sort"><input type="hidden" name="by" value="' . ($byName ? 'time' : 'name') . '">';
     echo 'Sort: <b>' . ($byName ? 'by first name (A to Z)' : 'order they came in') . '</b> <button class="small">' . ($byName ? 'Sort by time in' : 'Sort by first name') . '</button></form>';
-    // 0.8.18: "just connected" notice (AllStar / EchoLink only), shown 3 seconds in the blank space at the right
+    // 0.8.18: "just connected" notice (AllStar / EchoLink only), shown 5 seconds (3 in 0.8.18) in the blank space at the right
     echo '<p id="joined" class="joined" role="status" hidden></p>';
     echo '</div>';
     $live = live_table($net);
@@ -1745,23 +1745,24 @@ if ($net) { ?>
     if (who.length) joined(who);
     seen = now;   // someone who leaves and links in again later beeps again
   }
-  // 0.8.18: a station that just connected over the internet (AllStar or EchoLink, never RF) is named for 3 seconds
+  // 0.8.18: a station that just connected over the internet (AllStar or EchoLink, never RF) is named for 5 seconds
   // in the blank space under End Net. Their line still waits for net control to tap Check in, as before.
-  var joinT = 0;
+  // 0.8.19: 5 seconds. Each station gets its own line and its own 5 seconds, so when two or three connect
+  // close together they are stacked one under the other and none is cut short (up to 4 lines).
   function joined(rows) {
     var j = document.getElementById('joined'); if (!j) return;
     var h2 = document.querySelector('.box.running h2'), net = h2 ? h2.textContent : 'the net';
-    j.textContent = '';
     rows.forEach(function (tr) {
       var d = document.createElement('span'), b = document.createElement('b');
-      b.textContent = tr.getAttribute('data-c') || '';
+      b.textContent = tr.getAttribute('data-c') || 'A station';   // no call sign known yet: the node number shows in ( )
       d.appendChild(b);
       var n = tr.getAttribute('data-n') || '', v = tr.getAttribute('data-v') || '';
       d.appendChild(document.createTextNode((n ? ' ' + n : '') + ' just connected to the ' + net + (v ? ' (' + v + ')' : '')));
       j.appendChild(d);
+      while (j.children.length > 4) j.removeChild(j.firstChild);   // more than 4 at once: the newest 4 (the notice stays in its space)
+      setTimeout(function () { d.remove(); if (!j.firstChild) j.hidden = true; }, 5000);
     });
-    j.hidden = false;
-    clearTimeout(joinT); joinT = setTimeout(function () { j.hidden = true; }, 3000);
+    j.hidden = !j.firstChild;
   }
   // 0.8.3: after an RF Add the page goes down to that station's line and lights it up for 2 seconds.
   // The cursor still waits in the RF box (without scrolling back up), ready for the next call sign.
@@ -2295,7 +2296,7 @@ button.tv.recent, button.tv.has.recent { background: #1565c0; border-color: #156
 .list tr td.endc small { display: block; max-width: 11em; overflow: hidden; text-overflow: ellipsis; font-size: .72em; font-weight: 600; color: #4a5568; line-height: 1.15; letter-spacing: 0; }   /* 0.8.12: name above the call sign */
 .regrow { margin-top: .2em; }   /* 0.8.14: Add to My regulars in the Edit box */
 button.addreg { background: #fff8e1; color: #1d2330; border: 1px solid #c9a227; font-weight: 700; }
-/* 0.8.18: "just connected" notice (AllStar / EchoLink), 3 seconds, in the blank space right of the settings */
+/* 0.8.18: "just connected" notice (AllStar / EchoLink), 5 seconds, in the blank space right of the settings */
 .settings { position: relative; }
 .joined { grid-column: 1 / -1; order: -1; margin: 0 0 .3em; padding: .55em .9em; border-radius: 10px; background: #e6f0ff; border: 2px solid #2f6fdb; color: #123a80; font-size: 1.15rem; font-weight: 600; }
 .joined[hidden] { display: none; }

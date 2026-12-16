@@ -28,10 +28,10 @@ What it does, in order:
 5. The installer asks once more, then asks for **your call sign** (shown as net control;
    press Enter to skip) and a **password for the page** (typed twice, not shown).
 
-Fingerprint (sha256) of `install-net-logger.sh` 0.8.18:
+Fingerprint (sha256) of `install-net-logger.sh` 0.8.19:
 
 ```
-50f4058ab291aee9164129b2a0d0707843768b9e24b9deabd3ead0ff83d8d37f
+73368ab1554d0c7f87d025e3d5ae44761a32016dc867b3232f11d3b0819e512e
 ```
 
 When it is done it prints the address of the page, for example
