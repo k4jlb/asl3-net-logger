@@ -68,6 +68,18 @@ tapnow N4AA -1 >/dev/null; tapnow KO4OBY -1 >/dev/null; later
 t3=$(page index.php 'part=table')
 [[ $t3 != *'recent'* ]] && ok "after the 20 seconds: not blue" || bad "after the 20 seconds: not blue"
 o=$(page index.php '' do=trivia call=K4JLB d=1 ajax=1 csrf=wrong); [[ $o != *'"ok":true'* ]] && [ "$(score K4JLB)" = 2 ] && ok "wrong page token: no point given" || bad "wrong page token"
+# 0.8.17: checked out (Out on the left) = out of the trivia game: no button, no more points, the points it has are kept
+tap N4AA >/dev/null; page index.php '' do=rfout key=w2 call=N4AA out=1 >/dev/null
+t4=$(page index.php 'part=table')
+[[ $t4 != *'value=\"N4AA\"><button class=\"tv'* ]] && ok "checked out: no trivia button" || bad "checked out: no trivia button"
+[[ $t4 == *'value=\"K4JLB\"><button class=\"tv'* ]] && ok "checked out: others keep their button" || bad "checked out: others keep their button"
+[[ $t4 == *'trivia-top'*'N4AA'* ]] && ok "checked out: points still in Trivia leaders" || bad "checked out: points still in Trivia leaders"
+o=$(tap N4AA); [[ $o == *'"out":true'* ]] && [ "$(score N4AA)" = 1 ] && ok "checked out: a tap from an old screen adds nothing" || bad "checked out: tap adds nothing ($o $(score N4AA))"
+page index.php '' do=rfout key=w2 call=N4AA >/dev/null
+t4=$(page index.php 'part=table')
+[[ $t4 == *'value=\"N4AA\"><button class=\"tv'* ]] && ok "back in: the trivia button is back" || bad "back in: the trivia button is back"
+o=$(tap N4AA); [[ $o == *'"dup":false'* ]] && [[ $o != *'"out"'* ]] && [ "$(score N4AA)" = 2 ] && ok "back in: points count again" || bad "back in: points count again ($o)"
+later; tapnow N4AA -1 >/dev/null; tapnow N4AA -1 >/dev/null
 
 # 2. the live list: a Trivia column with the score ON the button, a minus, nothing for a waiting line
 tap W1AW >/dev/null; tap W1AW >/dev/null; tap N4AA >/dev/null; tap KO4OBY >/dev/null

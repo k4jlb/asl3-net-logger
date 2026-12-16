@@ -40,8 +40,8 @@ ls -l /var/backups/net-logger/
 Each box below downloads that older version from GitHub and installs it over the one you
 have. Your saved nets, password and settings are kept.
 
-**Go back to 0.8.16** (the trivia double-tap time goes back to 30 seconds), if you tried
-0.8.17 and do not want it. Your saved nets, password and settings are kept. Paste this on the node:
+**Go back to 0.8.16** (the trivia double-tap time goes back to 30 seconds, and checked-out
+stations get their trivia button back), if you tried 0.8.17 and do not want it. Your saved nets, password and settings are kept. Paste this on the node:
 
 > [!CAUTION]
 > **🛑 DO NOT RUN NOW. Only to undo 0.8.17.**
