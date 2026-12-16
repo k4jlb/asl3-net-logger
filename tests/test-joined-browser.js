@@ -1,0 +1,78 @@
+// Tests the 0.8.18 "just connected" notice in a real browser against a temp copy of the pages.
+// Needs php and Playwright (Chromium). Never goes online, changes nothing on the machine.
+//   node tests/test-joined-browser.js
+// Takes about half a minute: it waits for the page's own 10-second refresh, like on the air.
+const { chromium } = require('playwright');
+const { execFileSync, spawn } = require('child_process');
+const fs = require('fs'), os = require('os'), path = require('path');
+
+const T = fs.mkdtempSync(path.join(os.tmpdir(), 'nljoin-'));
+const web = path.join(T, 'root', 'net-logger'), base = path.join(T, 'base');
+for (const d of [web, base + '/nets', base + '/live', base + '/lookup', T + '/sess']) fs.mkdirSync(d, { recursive: true });
+const src = path.join(__dirname, '..', 'src', 'web');
+for (const f of fs.readdirSync(src)) fs.copyFileSync(path.join(src, f), path.join(web, f));
+const c = fs.readFileSync(web + '/common.php', 'utf8')
+  .replace("const NL_BASE  = '/var/lib/net-logger';", `const NL_BASE  = '${base}';`)
+  .replace("const NL_CONF  = '/etc/net-logger.conf';", `const NL_CONF  = '${T}/net-logger.conf';`)
+  .replace('@VERSION@', '9.9.9');
+fs.writeFileSync(web + '/common.php', c);
+fs.writeFileSync(T + '/net-logger.conf', 'NODES="684973"\n');
+fs.writeFileSync(base + '/access.hash', execFileSync('php', ['-r', 'echo password_hash("test-pw", PASSWORD_DEFAULT);']));
+const ID = '20261217-190000', now = Math.floor(Date.now() / 1000);
+fs.writeFileSync(`${base}/nets/${ID}.json`, JSON.stringify({ id: ID, name: '2 CENT NET', node: '684973', netcontrol: 'K4JLB', start: now - 600, edits: {},
+  walkins: [{ call: 'K4JLB', name: 'Jerry', loc: '', note: '', via: 'RF', time: now - 500, lk: 1 }] }));
+fs.writeFileSync(`${base}/nets/active`, `${ID} 684973\n`);
+const ev = `${base}/live/${ID}.events`, nm = `${base}/live/${ID}.names`;
+fs.writeFileSync(ev, `${now - 300} J 612345\n`);   // already linked when the page opens: no notice for it
+fs.writeFileSync(nm, '612345|W7LNK\n');
+
+const port = 18000 + Math.floor(Math.random() * 2000);
+const srv = spawn('php', ['-d', `session.save_path=${T}/sess`, '-S', `127.0.0.1:${port}`, '-t', path.join(T, 'root')], { stdio: 'ignore' });
+const url = `http://127.0.0.1:${port}/net-logger/`;
+let fail = 0;
+const ok = (good, what) => { console.log((good ? 'ok   ' : 'FAIL ') + what); if (!good) fail = 1; };
+
+async function login(browser, width) {
+  const ctx = await browser.newContext({ viewport: { width, height: 800 } });
+  const p = await ctx.newPage();
+  await p.goto(url);
+  await p.fill('input[name=pw]', 'test-pw');
+  await Promise.all([p.waitForNavigation(), p.click('button:has-text("Log in")')]);
+  return p;
+}
+const shown = p => p.evaluate(() => { const j = document.getElementById('joined'); return j && !j.hidden ? j.textContent : ''; });
+// wait (up to 15 s, the page refreshes every 10) until the notice shows
+async function waitShown(p) { for (let i = 0; i < 60; i++) { const t = await shown(p); if (t) return t; await p.waitForTimeout(250); } return ''; }
+
+(async () => {
+  await new Promise(r => setTimeout(r, 600));
+  const browser = await chromium.launch();
+  try {
+    const p = await login(browser, 1440), ph = await login(browser, 390);
+    ok(await shown(p) === '', 'page opens: no notice for stations already linked');
+    // RF Add: no notice (net control checked them in by hand)
+    await p.fill('form.box.rf input[name=call]', 'w1aw');
+    await Promise.all([p.waitForNavigation(), p.click('form.box.rf button')]);
+    await p.waitForTimeout(500);
+    ok(await shown(p) === '', 'RF Add: no notice');
+
+    // an EchoLink station connects
+    fs.appendFileSync(ev, `${Math.floor(Date.now() / 1000)} J 3999111\n`);
+    fs.appendFileSync(nm, '3999111|KD4HZN\n');
+    const [t, tp] = await Promise.all([waitShown(p), waitShown(ph)]);
+    if (process.env.SHOTS) { await p.screenshot({ path: process.env.SHOTS + '/joined-computer.png' }); await ph.evaluate(() => scrollTo(0, 0)); await ph.screenshot({ path: process.env.SHOTS + '/joined-phone.png' }); }
+    ok(/KD4HZN.*just connected to the 2 CENT NET.*EchoLink/.test(t), 'EchoLink station connects: notice names it (' + t + ')');
+    const pos = await p.evaluate(() => { const j = document.getElementById('joined').getBoundingClientRect(), s = document.querySelector('.box.settings').getBoundingClientRect(), e = document.querySelector('button.end').getBoundingClientRect();
+      return j.top >= s.top && j.bottom <= s.bottom && j.left > s.left + s.width / 3 && j.top > e.bottom ? true : JSON.stringify([j, s, e].map(r => [r.left, r.top, r.right, r.bottom].map(Math.round))); });
+    ok(pos === true, 'computer: notice sits in the blank space under End Net' + (pos === true ? '' : ' ' + pos));
+    ok(await p.evaluate(() => { const tr = document.querySelector('#live tr[data-c="KD4HZN"]'); return !!tr && !tr.classList.contains('isci'); }), 'their line is on the list, not checked in (Check in still needed)');
+    await p.waitForTimeout(3300);
+    ok(await shown(p) === '', 'notice gone after 3 seconds');
+
+    ok(/KD4HZN/.test(tp), 'phone: notice shows too');
+    ok(await ph.evaluate(() => { const j = document.getElementById('joined').getBoundingClientRect(); return j.right <= innerWidth + 1 && j.left >= 0; }), 'phone: notice fits the screen');
+  } catch (e) { console.log('FAIL ' + e.message); fail = 1; }
+  await browser.close(); srv.kill(); fs.rmSync(T, { recursive: true, force: true });
+  console.log(fail ? '\nSome notice tests FAILED.' : '\nAll notice tests passed.');
+  process.exit(fail);
+})();

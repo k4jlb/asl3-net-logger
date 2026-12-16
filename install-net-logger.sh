@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.8.17"
+VERSION="0.8.18"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -514,7 +514,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.8.17';
+const NL_VERSION = '0.8.18';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -1539,7 +1539,7 @@ function live_table(array $net) {
         if (!empty($x['justin'])) $call .= ' <span class="justtag">Just in</span>';
         // a typed-in line with no name or town that was not asked about yet: the page looks it up in the background
         $lkk = ($x['hand'] && empty($x['lk']) && nl_callsign($x['call']) !== '' && ($x['name'] === '' || $x['loc'] === '')) ? implode(',', array_filter($x['keys'], function ($k) { return $k[0] === 'w'; })) : '';
-        echo '<tr' . ($lkk !== '' ? ' data-lk="' . h($lkk) . '"' : '') . ' class="' . $cls . ($x['ci'] ? ' isci' : '') . (!empty($x['new']) ? ' isnew' : '') . (!empty($x['justin']) ? ' justin' : '') . '" data-k="' . h(implode(',', $x['keys'])) . '" data-c="' . h(strtoupper($x['call'])) . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
+        echo '<tr' . ($lkk !== '' ? ' data-lk="' . h($lkk) . '"' : '') . ' class="' . $cls . ($x['ci'] ? ' isci' : '') . (!empty($x['new']) ? ' isnew' : '') . (!empty($x['justin']) ? ' justin" data-n="' . h($x['name']) . '" data-v="' . h($x['echolink'] ? 'EchoLink' : (ctype_digit((string)$x['node']) && $x['node'] !== '' ? 'AllStar ' . $x['node'] : $x['via'])) : '') . '" data-k="' . h(implode(',', $x['keys'])) . '" data-c="' . h(strtoupper($x['call'])) . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
         echo '<td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
         echo '<td>' . ($x['hand'] ? '<span class="via">' . h($x['via']) . '</span>' : h($x['via'])) . '</td>';
         echo '<td>' . (!empty($x['waiting']) ? '' : h(nl_time($x['in']))) . '</td><td>' . ($x['on'] ? '<b>on now</b>' : (!empty($x['waiting']) ? '<span class="dim">not in yet</span>' : h(nl_time($x['out'])))) . '</td>';
@@ -1618,6 +1618,8 @@ if (!$in) {
     $byName = nl_sort_mode() === 'name';
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="sort"><input type="hidden" name="by" value="' . ($byName ? 'time' : 'name') . '">';
     echo 'Sort: <b>' . ($byName ? 'by first name (A to Z)' : 'order they came in') . '</b> <button class="small">' . ($byName ? 'Sort by time in' : 'Sort by first name') . '</button></form>';
+    // 0.8.18: "just connected" notice (AllStar / EchoLink only), shown 3 seconds in the blank space at the right
+    echo '<p id="joined" class="joined" role="status" hidden></p>';
     echo '</div>';
     $live = live_table($net);
     // 0.8.3: RF check-in, Search call sign (half as wide) and Trivia leaders side by side (one under the other on a phone)
@@ -1734,13 +1736,32 @@ if ($net) { ?>
     } catch (e) {}
   }
   function justIn() {
-    var now = {}, fresh = false;
+    var now = {}, fresh = false, who = [];
     document.querySelectorAll('#live tr.justin').forEach(function (tr) {
       var k = tr.getAttribute('data-k'); now[k] = 1;
-      if (seen && !seen[k]) { fresh = true; tr.classList.add('flash'); }
+      if (seen && !seen[k]) { fresh = true; tr.classList.add('flash'); who.push(tr); }
     });
     if (fresh && snd) beep();
+    if (who.length) joined(who);
     seen = now;   // someone who leaves and links in again later beeps again
+  }
+  // 0.8.18: a station that just connected over the internet (AllStar or EchoLink, never RF) is named for 3 seconds
+  // in the blank space under End Net. Their line still waits for net control to tap Check in, as before.
+  var joinT = 0;
+  function joined(rows) {
+    var j = document.getElementById('joined'); if (!j) return;
+    var h2 = document.querySelector('.box.running h2'), net = h2 ? h2.textContent : 'the net';
+    j.textContent = '';
+    rows.forEach(function (tr) {
+      var d = document.createElement('span'), b = document.createElement('b');
+      b.textContent = tr.getAttribute('data-c') || '';
+      d.appendChild(b);
+      var n = tr.getAttribute('data-n') || '', v = tr.getAttribute('data-v') || '';
+      d.appendChild(document.createTextNode((n ? ' ' + n : '') + ' just connected to the ' + net + (v ? ' (' + v + ')' : '')));
+      j.appendChild(d);
+    });
+    j.hidden = false;
+    clearTimeout(joinT); joinT = setTimeout(function () { j.hidden = true; }, 3000);
   }
   // 0.8.3: after an RF Add the page goes down to that station's line and lights it up for 2 seconds.
   // The cursor still waits in the RF box (without scrolling back up), ready for the next call sign.
@@ -2274,6 +2295,15 @@ button.tv.recent, button.tv.has.recent { background: #1565c0; border-color: #156
 .list tr td.endc small { display: block; max-width: 11em; overflow: hidden; text-overflow: ellipsis; font-size: .72em; font-weight: 600; color: #4a5568; line-height: 1.15; letter-spacing: 0; }   /* 0.8.12: name above the call sign */
 .regrow { margin-top: .2em; }   /* 0.8.14: Add to My regulars in the Edit box */
 button.addreg { background: #fff8e1; color: #1d2330; border: 1px solid #c9a227; font-weight: 700; }
+/* 0.8.18: "just connected" notice (AllStar / EchoLink), 3 seconds, in the blank space right of the settings */
+.settings { position: relative; }
+.joined { grid-column: 1 / -1; order: -1; margin: 0 0 .3em; padding: .55em .9em; border-radius: 10px; background: #e6f0ff; border: 2px solid #2f6fdb; color: #123a80; font-size: 1.15rem; font-weight: 600; }
+.joined[hidden] { display: none; }
+.joined span { display: block; }
+.joined b { font-size: 1.1em; }
+@media (min-width: 1100px) {
+  .joined { position: absolute; grid-column: auto; grid-row: auto; right: 1rem; top: 50%; transform: translateY(-50%); margin: 0; width: max-content; max-width: calc(100% - 32rem); }
+}
 NL_EOF_CSS
 }
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.18 (2026-12-16)
+
+- **"Just connected" notice.** When a station connects over the internet (AllStar or
+  EchoLink), a blue notice shows for 3 seconds in the blank space under End Net, like
+  *KD4HZN Charles D. Gibson just connected to the 2 CENT NET (EchoLink)*. On a phone it shows
+  at the top of the settings box. RF check-ins never show it. Their line still goes on the
+  list as before and waits for you to tap **Check in**.
+- Nothing else changed from 0.8.17.
+
 ## 0.8.17 (2026-12-16)
 
 - **Trivia double-tap time is now 20 seconds (was 30).** A second trivia point for the same
