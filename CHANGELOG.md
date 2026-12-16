@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.17 (2026-12-16)
+
+- **Trivia double-tap time is now 20 seconds (was 30).** A second trivia point for the same
+  call sign within 20 seconds, from any screen, is counted once, and the trivia button stays
+  blue for 20 seconds after a point.
+- Nothing else changed from 0.8.16.
+
 ## 0.8.16 (2026-12-13)
 
 - **A new net starts with My regulars only.** When you press Start Net, the list ahead of
