@@ -1754,7 +1754,7 @@ if ($net) { ?>
     var h2 = document.querySelector('.box.running h2'), net = h2 ? h2.textContent : 'the net';
     rows.forEach(function (tr) {
       var d = document.createElement('span'), b = document.createElement('b');
-      b.textContent = tr.getAttribute('data-c') || '';
+      b.textContent = tr.getAttribute('data-c') || 'A station';   // no call sign known yet: the node number shows in ( )
       d.appendChild(b);
       var n = tr.getAttribute('data-n') || '', v = tr.getAttribute('data-v') || '';
       d.appendChild(document.createTextNode((n ? ' ' + n : '') + ' just connected to the ' + net + (v ? ' (' + v + ')' : '')));

@@ -6,6 +6,8 @@
 - **Two or three stations connecting close together each get their own line** in the notice,
   one under the other, and each stays its full 5 seconds (before, a newer one replaced the
   older one). Up to 4 lines show at once.
+- A station whose call sign is not known yet shows as *A station just connected to the 2 CENT
+  NET (AllStar 612345)* instead of a blank.
 - Nothing else changed from 0.8.18.
 
 ## 0.8.18 (2026-12-16)

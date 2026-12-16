@@ -95,6 +95,10 @@ async function waitShown(p) { for (let i = 0; i < 60; i++) { const t = await sho
     ok(left === 'N4NEW', 'first one goes after its 5 seconds, the second stays its full 5 (' + left + ')');
     await q.waitForTimeout(2500);
     ok(await shown(q) === '', 'all gone after their 5 seconds');
+    // a node with no call sign known (not in any node list): "A station ... (AllStar 7777)", never a blank
+    fs.appendFileSync(ev, `${Math.floor(Date.now() / 1000)} J 7777\n`);
+    const t3 = await waitShown(q);
+    ok(/^A station just connected to the 2 CENT NET \(AllStar 7777\)$/.test(t3), 'no call sign known: says "A station" and the node (' + t3 + ')');
   } catch (e) { console.log('FAIL ' + e.message); fail = 1; }
   await browser.close(); srv.kill(); fs.rmSync(T, { recursive: true, force: true });
   console.log(fail ? '\nSome notice tests FAILED.' : '\nAll notice tests passed.');
