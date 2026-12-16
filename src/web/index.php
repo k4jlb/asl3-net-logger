@@ -278,7 +278,7 @@ function live_table(array $net) {
         if (!empty($x['justin'])) $call .= ' <span class="justtag">Just in</span>';
         // a typed-in line with no name or town that was not asked about yet: the page looks it up in the background
         $lkk = ($x['hand'] && empty($x['lk']) && nl_callsign($x['call']) !== '' && ($x['name'] === '' || $x['loc'] === '')) ? implode(',', array_filter($x['keys'], function ($k) { return $k[0] === 'w'; })) : '';
-        echo '<tr' . ($lkk !== '' ? ' data-lk="' . h($lkk) . '"' : '') . ' class="' . $cls . ($x['ci'] ? ' isci' : '') . (!empty($x['new']) ? ' isnew' : '') . (!empty($x['justin']) ? ' justin' : '') . '" data-k="' . h(implode(',', $x['keys'])) . '" data-c="' . h(strtoupper($x['call'])) . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
+        echo '<tr' . ($lkk !== '' ? ' data-lk="' . h($lkk) . '"' : '') . ' class="' . $cls . ($x['ci'] ? ' isci' : '') . (!empty($x['new']) ? ' isnew' : '') . (!empty($x['justin']) ? ' justin" data-n="' . h($x['name']) . '" data-v="' . h($x['echolink'] ? 'EchoLink' : (ctype_digit((string)$x['node']) && $x['node'] !== '' ? 'AllStar ' . $x['node'] : $x['via'])) : '') . '" data-k="' . h(implode(',', $x['keys'])) . '" data-c="' . h(strtoupper($x['call'])) . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
         echo '<td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
         echo '<td>' . ($x['hand'] ? '<span class="via">' . h($x['via']) . '</span>' : h($x['via'])) . '</td>';
         echo '<td>' . (!empty($x['waiting']) ? '' : h(nl_time($x['in']))) . '</td><td>' . ($x['on'] ? '<b>on now</b>' : (!empty($x['waiting']) ? '<span class="dim">not in yet</span>' : h(nl_time($x['out'])))) . '</td>';
@@ -357,6 +357,8 @@ if (!$in) {
     $byName = nl_sort_mode() === 'name';
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="sort"><input type="hidden" name="by" value="' . ($byName ? 'time' : 'name') . '">';
     echo 'Sort: <b>' . ($byName ? 'by first name (A to Z)' : 'order they came in') . '</b> <button class="small">' . ($byName ? 'Sort by time in' : 'Sort by first name') . '</button></form>';
+    // 0.8.18: "just connected" notice (AllStar / EchoLink only), shown 3 seconds in the blank space at the right
+    echo '<p id="joined" class="joined" role="status" hidden></p>';
     echo '</div>';
     $live = live_table($net);
     // 0.8.3: RF check-in, Search call sign (half as wide) and Trivia leaders side by side (one under the other on a phone)
@@ -473,13 +475,32 @@ if ($net) { ?>
     } catch (e) {}
   }
   function justIn() {
-    var now = {}, fresh = false;
+    var now = {}, fresh = false, who = [];
     document.querySelectorAll('#live tr.justin').forEach(function (tr) {
       var k = tr.getAttribute('data-k'); now[k] = 1;
-      if (seen && !seen[k]) { fresh = true; tr.classList.add('flash'); }
+      if (seen && !seen[k]) { fresh = true; tr.classList.add('flash'); who.push(tr); }
     });
     if (fresh && snd) beep();
+    if (who.length) joined(who);
     seen = now;   // someone who leaves and links in again later beeps again
+  }
+  // 0.8.18: a station that just connected over the internet (AllStar or EchoLink, never RF) is named for 3 seconds
+  // in the blank space under End Net. Their line still waits for net control to tap Check in, as before.
+  var joinT = 0;
+  function joined(rows) {
+    var j = document.getElementById('joined'); if (!j) return;
+    var h2 = document.querySelector('.box.running h2'), net = h2 ? h2.textContent : 'the net';
+    j.textContent = '';
+    rows.forEach(function (tr) {
+      var d = document.createElement('span'), b = document.createElement('b');
+      b.textContent = tr.getAttribute('data-c') || '';
+      d.appendChild(b);
+      var n = tr.getAttribute('data-n') || '', v = tr.getAttribute('data-v') || '';
+      d.appendChild(document.createTextNode((n ? ' ' + n : '') + ' just connected to the ' + net + (v ? ' (' + v + ')' : '')));
+      j.appendChild(d);
+    });
+    j.hidden = false;
+    clearTimeout(joinT); joinT = setTimeout(function () { j.hidden = true; }, 3000);
   }
   // 0.8.3: after an RF Add the page goes down to that station's line and lights it up for 2 seconds.
   // The cursor still waits in the RF box (without scrolling back up), ready for the next call sign.

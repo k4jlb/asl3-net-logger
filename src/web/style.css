@@ -175,3 +175,12 @@ button.tv.recent, button.tv.has.recent { background: #1565c0; border-color: #156
 .list tr td.endc small { display: block; max-width: 11em; overflow: hidden; text-overflow: ellipsis; font-size: .72em; font-weight: 600; color: #4a5568; line-height: 1.15; letter-spacing: 0; }   /* 0.8.12: name above the call sign */
 .regrow { margin-top: .2em; }   /* 0.8.14: Add to My regulars in the Edit box */
 button.addreg { background: #fff8e1; color: #1d2330; border: 1px solid #c9a227; font-weight: 700; }
+/* 0.8.18: "just connected" notice (AllStar / EchoLink), 3 seconds, in the blank space right of the settings */
+.settings { position: relative; }
+.joined { grid-column: 1 / -1; order: -1; margin: 0 0 .3em; padding: .55em .9em; border-radius: 10px; background: #e6f0ff; border: 2px solid #2f6fdb; color: #123a80; font-size: 1.15rem; font-weight: 600; }
+.joined[hidden] { display: none; }
+.joined span { display: block; }
+.joined b { font-size: 1.1em; }
+@media (min-width: 1100px) {
+  .joined { position: absolute; grid-column: auto; grid-row: auto; right: 1rem; top: 50%; transform: translateY(-50%); margin: 0; width: max-content; max-width: calc(100% - 32rem); }
+}
