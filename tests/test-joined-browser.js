@@ -99,6 +99,28 @@ async function waitShown(p) { for (let i = 0; i < 60; i++) { const t = await sho
     fs.appendFileSync(ev, `${Math.floor(Date.now() / 1000)} J 7777\n`);
     const t3 = await waitShown(q);
     ok(/^A station just connected to the 2 CENT NET \(AllStar 7777\)$/.test(t3), 'no call sign known: says "A station" and the node (' + t3 + ')');
+
+    // 0.8.20: a station that connects just before the page reloads (Add, Check in, Out) still gets its notice
+    // after the reload, once. This screen's own 10-second refresh is switched off, so only the reload can see it.
+    const ctx2 = await browser.newContext({ viewport: { width: 1440, height: 800 } });
+    await ctx2.addInitScript(() => { const si = window.setInterval; window.setInterval = (f, ms, ...a) => ms === 10000 ? 0 : si(f, ms, ...a); });
+    const r = await ctx2.newPage();
+    await r.goto(url); await r.fill('input[name=pw]', 'test-pw');
+    await Promise.all([r.waitForNavigation(), r.click('button:has-text("Log in")')]);
+    await r.waitForTimeout(6000);   // the earlier notices are over
+    ok(await shown(r) === '', 'page opened fresh: no notice for stations that connected before');
+    fs.appendFileSync(ev, `${Math.floor(Date.now() / 1000)} J 3555666\n`); fs.appendFileSync(nm, '3555666|KK4RLD\n');
+    await r.fill('form.box.rf input[name=call]', 'n4aa');
+    await Promise.all([r.waitForNavigation(), r.click('form.box.rf button')]);   // RF Add reloads the page
+    await r.waitForTimeout(400);
+    ok(/KK4RLD just connected/.test(await shown(r)), 'connected just before an RF Add: notice shows after the reload');
+    await r.waitForTimeout(5300);
+    await r.reload(); await r.waitForTimeout(400);
+    ok(await shown(r) === '', 'reload again: not announced a second time');
+    fs.appendFileSync(ev, `${Math.floor(Date.now() / 1000)} J 2468\n`); fs.appendFileSync(nm, '2468|W4CHK\n');
+    await Promise.all([r.waitForNavigation(), r.click('#live tr[data-c="N4AA"] button.ci')]);   // tap Out on a line
+    await r.waitForTimeout(400);
+    ok(/W4CHK just connected/.test(await shown(r)), 'connected just before a tap on Out: notice shows after the reload');
   } catch (e) { console.log('FAIL ' + e.message); fail = 1; }
   await browser.close(); srv.kill(); fs.rmSync(T, { recursive: true, force: true });
   console.log(fail ? '\nSome notice tests FAILED.' : '\nAll notice tests passed.');

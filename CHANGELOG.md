@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.20 (2026-12-17)
+
+- **The "just connected" notice and beep are no longer missed.** The page reloads after every
+  Add, Check in or Out. Before, a station that connected in the few seconds just before that
+  reload got its yellow "Just in" but no notice and no beep. Now the page remembers which
+  stations it already announced, so that station still gets its notice and beep right after
+  the reload, once.
+- Nothing else changed from 0.8.19.
+
 ## 0.8.19 (2026-12-16)
 
 - **The "just connected" notice now stays up 5 seconds** (3 was too short).
