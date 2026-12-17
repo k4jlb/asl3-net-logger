@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.8.19"
+VERSION="0.8.20"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -514,7 +514,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.8.19';
+const NL_VERSION = '0.8.20';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -1725,6 +1725,14 @@ if ($net) { ?>
   });
   // a short beep and a flash when a station links in after the net started (sound can be turned off; kept on this phone/computer)
   var seen = null, snd = localStorage.getItem('nlSound') !== 'off', ac = null;
+  // 0.8.20: the page reloads after every Add, Check in or Out. The stations already announced are kept
+  // for this tab (with the time), so one that connected just before the reload still gets its notice and
+  // beep after it. Only a list saved in the last 60 seconds is used (a page opened fresh announces nobody).
+  var seenKey = 'nlSeen' + ((document.getElementById('live') || { getAttribute: function () { return ''; } }).getAttribute('data-net') || '');
+  try {
+    var sv = JSON.parse(sessionStorage.getItem(seenKey) || 'null');
+    if (sv && typeof sv.t === 'number' && Date.now() - sv.t < 60000 && sv.k && typeof sv.k === 'object') seen = sv.k;
+  } catch (e) {}
   function showSnd() { document.getElementById('sndstate').textContent = snd ? 'On' : 'Off'; document.getElementById('sndbtn').textContent = snd ? 'Turn off' : 'Turn on'; }
   document.getElementById('sndbtn').addEventListener('click', function () { snd = !snd; localStorage.setItem('nlSound', snd ? 'on' : 'off'); showSnd(); if (snd) beep(); });
   function beep() {
@@ -1744,6 +1752,7 @@ if ($net) { ?>
     if (fresh && snd) beep();
     if (who.length) joined(who);
     seen = now;   // someone who leaves and links in again later beeps again
+    try { sessionStorage.setItem(seenKey, JSON.stringify({ t: Date.now(), k: now })); } catch (e) {}
   }
   // 0.8.18: a station that just connected over the internet (AllStar or EchoLink, never RF) is named for 5 seconds
   // in the blank space under End Net. Their line still waits for net control to tap Check in, as before.

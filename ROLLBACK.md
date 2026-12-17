@@ -40,6 +40,20 @@ ls -l /var/backups/net-logger/
 Each box below downloads that older version from GitHub and installs it over the one you
 have. Your saved nets, password and settings are kept.
 
+**Go back to 0.8.19** (a station that connects just before you tap Add, Check in or Out may
+get no notice or beep again), if you tried 0.8.20 and do not want it. Your saved nets, password
+and settings are kept. Paste this on the node:
+
+> [!CAUTION]
+> **🛑 DO NOT RUN NOW. Only to undo 0.8.20.**
+>
+> ```
+> read -rp "Node number: " N; cd /tmp && curl -fL -o install-net-logger.sh https://raw.githubusercontent.com/k4jlb/asl3-net-logger/3e29bde/install-net-logger.sh && sha256sum install-net-logger.sh && sudo bash install-net-logger.sh $N
+> ```
+
+It should print `73368ab1554d0c7f87d025e3d5ae44761a32016dc867b3232f11d3b0819e512e`
+(the 0.8.19 fingerprint).
+
 **Go back to 0.8.18** (the "just connected" notice stays up 3 seconds again, and a newer station replaces an older one in it), if you tried
 0.8.19 and do not want it. Your saved nets, password and settings are kept. Paste this on the node:
 
