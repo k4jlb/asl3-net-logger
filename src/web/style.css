@@ -62,8 +62,11 @@ form.inl { display: inline; }
 .list tr.isnew td:first-child { box-shadow: inset 5px 0 0 #1565c0; }   /* New: blue tag and a blue bar */
 .justtag { display: inline-block; background: #f2b705; color: #3d2e00; font-size: .7em; font-weight: 700; padding: .1em .45em; border-radius: 4px; vertical-align: middle; }
 .list tr.justin td { background: #fff6c2; }
-.list tr.justin.flash td { animation: nlflash 1s ease-in-out 3; }
-@keyframes nlflash { 50% { background: #ffd84d; } }
+.list tr.justin td:first-child { box-shadow: inset 6px 0 0 #f2b705; }
+/* 0.8.21: the first 5 seconds: bright yellow with a gold edge all around, then pale yellow until Check in */
+.list tr.justin.flash td { background: #ffd84d; border-top: 3px solid #c99700; border-bottom: 3px solid #c99700; }
+.list tr.justin.flash td:first-child { border-left: 3px solid #c99700; }
+.list tr.justin.flash td:last-child { border-right: 3px solid #c99700; }
 .newc { color: #1565c0; }
 .search { display: flex; gap: .5em; align-items: center; margin-bottom: .6em; }
 h2.sec { margin-top: 1.2em; }

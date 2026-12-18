@@ -310,11 +310,11 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
     foreach ($rows as &$x) { $c = nl_callsign($x['call']); $x['new'] = $prev && $c !== '' && !isset($prev[$c]); } unset($x);
     if ($merge === null) $merge = !isset($net['merge']) || $net['merge'];   // one line per call sign unless switched off
     if ($merge) $rows = nl_merge_rows($rows);
-    // "Just in": linked AFTER the net started (not there at Start Net), in the last 2 minutes, still linked,
-    // and not checked in yet. Only while the net runs.
+    // "Just in": linked AFTER the net started (not there at Start Net), still linked, and not checked in yet.
+    // Only while the net runs. 0.8.21: no time limit any more: the line stays pale yellow at the top of the
+    // list until net control taps Check in (or the station unlinks).
     foreach ($rows as &$x)
-        $x['justin'] = !$end && !$x['hand'] && $x['on'] && !$x['ci'] && $x['lastin'] > $start + NL_EVERY_GRACE
-                       && time() - $x['lastin'] <= NL_JUSTIN_SECS;
+        $x['justin'] = !$end && !$x['hand'] && $x['on'] && !$x['ci'] && $x['lastin'] > $start + NL_EVERY_GRACE;
     unset($x);
     return ['rows' => $rows, 'gaps' => $gaps];
 }

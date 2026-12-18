@@ -251,6 +251,13 @@ function live_table(array $net) {
     $myRegs = nl_my_regulars();   // 0.8.14: the Edit box shows whether a station is on My regulars
     $tv = nl_trivia_on();
     if (nl_sort_mode() === 'name') $rows = nl_sort_by_name($rows);
+    // 0.8.21: stations that linked in after the net started and are not checked in yet go to the top of the
+    // list (newest first), so net control sees who it is. Tapping Check in puts the line back in its place.
+    $ji = array_values(array_filter($rows, function ($x) { return !empty($x['justin']); }));
+    if ($ji) {
+        usort($ji, function ($a, $b) { return $b['lastin'] <=> $a['lastin']; });
+        $rows = array_merge($ji, array_values(array_filter($rows, function ($x) { return empty($x['justin']); })));
+    }
     $on = 0; $ci = 0; $nw = 0; foreach ($rows as $x) { if ($x['on'] || !empty($x['linked'])) $on++; if ($x['ci']) $ci++; if (!empty($x['new'])) $nw++; }
     ob_start();
     echo '<p class="count"><b>' . $ci . '</b> checked in, <b>' . $on . '</b> linked now, <b>' . count($rows) . '</b> stations in all' . ($nw ? ', <b class="newc">' . $nw . ' new</b>' : '') . '. Updated ' . h(date('g:i:s A')) . '.</p>';
@@ -275,7 +282,7 @@ function live_table(array $net) {
         elseif ($x['ci']) $cib = '<form method="post">' . $rfa . '<input type="hidden" name="out" value="1"><button class="ci yes" title="Checked in. Tap to check out">&#10003; In<small>tap = out</small></button></form>';
         else $cib = '<form method="post">' . $tok . '<input type="hidden" name="on" value="1"><button class="ci">Check in</button></form>';
         if (!empty($x['new'])) $call .= ' <span class="newtag">New</span>';
-        if (!empty($x['justin'])) $call .= ' <span class="justtag">Just in</span>';
+        if (!empty($x['justin'])) $call .= ' <span class="justtag">Just in: tap Check in</span>';
         // a typed-in line with no name or town that was not asked about yet: the page looks it up in the background
         $lkk = ($x['hand'] && empty($x['lk']) && nl_callsign($x['call']) !== '' && ($x['name'] === '' || $x['loc'] === '')) ? implode(',', array_filter($x['keys'], function ($k) { return $k[0] === 'w'; })) : '';
         echo '<tr' . ($lkk !== '' ? ' data-lk="' . h($lkk) . '"' : '') . ' class="' . $cls . ($x['ci'] ? ' isci' : '') . (!empty($x['new']) ? ' isnew' : '') . (!empty($x['justin']) ? ' justin" data-n="' . h($x['name']) . '" data-v="' . h($x['echolink'] ? 'EchoLink' : (ctype_digit((string)$x['node']) && $x['node'] !== '' ? 'AllStar ' . $x['node'] : $x['via'])) : '') . '" data-k="' . h(implode(',', $x['keys'])) . '" data-c="' . h(strtoupper($x['call'])) . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
@@ -482,11 +489,15 @@ if ($net) { ?>
       o.start(); o.stop(ac.currentTime + 0.25);
     } catch (e) {}
   }
+  // 0.8.21: a station that just linked in is bright yellow for 5 seconds (kept through the list's redraws),
+  // then pale yellow at the top of the list until Check in
+  var brightUntil = {};
   function justIn() {
-    var now = {}, fresh = false, who = [];
+    var now = {}, fresh = false, who = [], t = Date.now();
     document.querySelectorAll('#live tr.justin').forEach(function (tr) {
       var k = tr.getAttribute('data-k'); now[k] = 1;
-      if (seen && !seen[k]) { fresh = true; tr.classList.add('flash'); who.push(tr); }
+      if (seen && !seen[k]) { fresh = true; who.push(tr); brightUntil[k] = t + 5000; setTimeout(justIn, 5100); }
+      tr.classList.toggle('flash', (brightUntil[k] || 0) > t);
     });
     if (fresh && snd) beep();
     if (who.length) joined(who);
