@@ -51,22 +51,22 @@ const ok = (good, what) => { console.log((good ? 'ok   ' : 'FAIL ') + what); if 
     ok(!(await inView('ZZ9LNK')), 'their line is off the screen to start with');
     talkNow('612345');
     await p.waitForTimeout(2200);
-    const b = await bar(), no = await p.evaluate(() => document.querySelector('#live tr[data-c="ZZ9LNK"]').cells[0].textContent.trim());
-    ok(new RegExp('Talking now: Line ' + no + ' ZZ9LNK').test(b), 'green bar names them with their line number (' + b + ')');
-    ok(/\(AllStar 612345\)/.test(b), 'AllStar node shown as "AllStar 612345"');
     ok(/talking.*TAG/.test(await row('ZZ9LNK')), 'their line is green with a Talking tag');
     ok(await inView('ZZ9LNK'), 'page went to their line (nobody touching it)');
     ok(!/talking/.test(await row('KD4HZN')), 'another linked station not talking: no mark');
-    ok(await p.evaluate(() => !!document.getElementById('talknow').closest('.box.running')), 'bar is in the net box');
+    ok(await bar() === '', '0.8.23: no green bar at the top');
+    const keep1 = setInterval(() => talkNow('612345'), 1000);
+    await p.waitForTimeout(4500); clearInterval(keep1);
+    ok(/talking/.test(await row('ZZ9LNK')), 'still talking after 5 seconds: still green (until they stop)');
 
     // unkeys: marks go away
     talkNow(); await p.waitForTimeout(2200);
-    ok(await bar() === '' && !/talking/.test(await row('ZZ9LNK')), 'unkeyed: bar and green line gone');
+    ok(!/talking/.test(await row('ZZ9LNK')), 'unkeyed: no green line');
 
     // the page was just touched: mark shown, but the page does not move
     await p.evaluate(() => scrollTo(0, 0)); await p.mouse.click(5, 300);
     talkNow('3999111'); await p.waitForTimeout(2000);
-    ok(/KD4HZN/.test(await bar()), 'EchoLink station talking: named in the bar');
+    ok(/talking/.test(await row('KD4HZN')), 'EchoLink station talking: their line is green');
     ok(await p.evaluate(() => scrollY) === 0, 'page touched in the last 5 seconds: it does not move');
 
     // the list redraws every 10 seconds: the mark stays on
@@ -77,14 +77,14 @@ const ok = (good, what) => { console.log((good ? 'ok   ' : 'FAIL ') + what); if 
 
     // the logger stopped (old answer): nobody shown
     fs.writeFileSync(tk, `${Math.floor(Date.now() / 1000) - 60} 0 3999111\n`); await p.waitForTimeout(2200);
-    ok(await bar() === '', 'old answer (logger stopped): nobody shown');
+    ok(!/talking/.test(await row('KD4HZN')), 'old answer (logger stopped): nobody shown');
 
     // switched off: marks still shown, no jump
     await p.click('#tgobtn');
     ok(/Go to who is talking: Off/.test(await p.textContent('.box.settings')), 'switch turns off');
     talkNow(); await p.waitForTimeout(1500); await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(5500);
     talkNow('612345'); await p.waitForTimeout(2200);
-    ok(/ZZ9LNK/.test(await bar()) && await p.evaluate(() => scrollY) === 0, 'switched off: bar shown, page does not move');
+    ok(/talking/.test(await row('ZZ9LNK')) && await p.evaluate(() => scrollY) === 0, 'switched off: line green, page does not move');
     await p.reload(); await p.waitForTimeout(300);
     ok(/Go to who is talking: Off/.test(await p.textContent('.box.settings')), 'switch kept after reload');
 

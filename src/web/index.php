@@ -375,8 +375,6 @@ if (!$in) {
     // and this box stays on the screen with RF check-in, Search and Trivia leaders
     echo '<div class="notes">';
     echo '<div id="syncnote" class="syncnote" role="status" aria-live="polite" hidden></div>';
-    // 0.8.22: who is talking right now (stations linked straight to the node only), green, in the same white space
-    echo '<div id="talknow" class="talknow" hidden></div>';
     // 0.8.18: "just connected" notice (AllStar / EchoLink only), 5 seconds, yellow since 0.8.21
     echo '<p id="joined" class="joined" role="status" hidden></p>';
     echo '</div>';
@@ -557,13 +555,11 @@ if ($net) { ?>
     j.classList.toggle('float', s.getBoundingClientRect().bottom < 0);
     var r = document.querySelector('.box.running'), n = document.getElementById('syncnote');   // the blue note: in the net box, or floating when it is off the screen
     if (r && n) n.classList.toggle('float', r.getBoundingClientRect().bottom < 0);
-    var tk = document.getElementById('talknow');   // 0.8.22: the green "Talking now" bar too
-    if (r && tk) tk.classList.toggle('float', r.getBoundingClientRect().bottom < 0);
   }
   addEventListener('scroll', floatJoined, { passive: true });
   // 0.8.22: who is talking. About once a second the page asks which stations linked STRAIGHT to the node are
   // keyed up (never a hub or anyone behind one: the node cannot tell who that is). Their line turns green with
-  // a "Talking" tag, and a green bar next to End Net names them with their line number. When someone starts
+  // a "Talking" tag until they unkey (0.8.23: the green bar at the top is gone). When someone starts
   // talking, the page goes to their line, but only if nobody touched the page in the last 5 seconds (so it
   // never moves while you type or tap). "Go to who is talking" turns that off on this phone/computer.
   var talkK = [], talkGo = localStorage.getItem('nlTalkGo') !== 'off', lastTouch = 0, talkBusy = false;
@@ -571,32 +567,19 @@ if ($net) { ?>
   function showTgo() { document.getElementById('tgostate').textContent = talkGo ? 'On' : 'Off'; document.getElementById('tgobtn').textContent = talkGo ? 'Turn off' : 'Turn on'; }
   document.getElementById('tgobtn').addEventListener('click', function () { talkGo = !talkGo; localStorage.setItem('nlTalkGo', talkGo ? 'on' : 'off'); showTgo(); });
   showTgo();
+  // 0.8.23 (Jerry's pick): no bar at the top. Their line is green with the Talking tag until they stop
+  // talking, and the page goes there as before.
   function applyTalk(fresh) {
-    var bar = document.getElementById('talknow'); if (!bar) return;
-    var who = [], jump = null;
+    var t = Date.now(), jump = null;
     document.querySelectorAll('#live tr[data-k]').forEach(function (tr) {
       var ks = (tr.getAttribute('data-k') || '').split(','), on = ks.some(function (k) { return talkK.indexOf(k) >= 0; });
       tr.classList.toggle('talking', on);
       var tag = tr.querySelector('.talktag');
       if (on && !tag) { tag = document.createElement('span'); tag.className = 'talktag'; tag.textContent = '\uD83C\uDF99 Talking'; tr.cells[2].appendChild(tag); }
       if (!on && tag) tag.remove();
-      if (!on) return;
-      who.push(tr);
-      if (!jump && ks.some(function (k) { return fresh.indexOf(k) >= 0; })) jump = tr;
+      if (on && !jump && ks.some(function (k) { return fresh.indexOf(k) >= 0; })) jump = tr;
     });
-    bar.textContent = '';
-    who.slice(0, 3).forEach(function (tr) {
-      var d = document.createElement('span'), ln = document.createElement('b'), sm = tr.querySelector('td.endc small');
-      d.appendChild(document.createTextNode('\uD83C\uDF99 Talking now: '));
-      ln.className = 'ln'; ln.textContent = 'Line ' + tr.cells[0].textContent.trim(); d.appendChild(ln);
-      var via = tr.cells[5] ? tr.cells[5].textContent.trim() : '';
-      if (/^[0-9]+$/.test(via)) via = 'AllStar ' + via;
-      d.appendChild(document.createTextNode(' ' + (tr.getAttribute('data-c') || 'A station') + (sm ? ' ' + sm.textContent : '') + (via ? ' (' + via + ')' : '')));
-      bar.appendChild(d);
-    });
-    bar.hidden = !who.length;
-    floatJoined();
-    if (jump && fresh.length && talkGo && Date.now() - lastTouch > 5000 && !ed.open) jump.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (jump && talkGo && t - lastTouch > 5000 && !ed.open) jump.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
   function talk() {
     if (talkBusy || document.hidden) return;

@@ -192,16 +192,10 @@ button.addreg { background: #fff8e1; color: #1d2330; border: 1px solid #c9a227; 
 .joined .ln { display: inline-block; background: #1d2330; color: #ffe680; font-size: .85em; font-weight: 700; padding: .05em .5em; border-radius: 6px; vertical-align: .1em; }   /* 0.8.21: the line number */
 .joined button.go { font-size: .8rem; padding: .35em .8em; background: #1d2330; color: #fff; }
 .joined.float { position: fixed !important; z-index: 60; top: .5rem !important; left: 50% !important; right: auto !important; transform: translateX(-50%) !important; max-width: calc(100% - 1rem) !important; width: max-content; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
-/* 0.8.22: who is talking (stations linked straight to the node only): green line with a tag, green bar next to End Net */
+/* 0.8.22: who is talking (stations linked straight to the node only): green line with a tag (0.8.23: about 5 seconds, no bar) */
 .list tr.talking td { background: #d4f5df !important; }
 .list tr.talking td:first-child { box-shadow: inset 7px 0 0 #1e8e4e; }
 .talktag { display: inline-block; background: #1e8e4e; color: #fff; font-size: .72em; font-weight: 700; padding: .12em .5em; border-radius: 10px; vertical-align: middle; margin-left: .3em; }
-.talknow { flex: 1 1 18em; background: #1e8e4e; color: #fff; font-weight: 700; font-size: 1.05rem; padding: .45em 1em; border-radius: 8px; text-align: center; }
-.talknow[hidden] { display: none; }
-.talknow span { display: block; }
-.talknow .ln { display: inline-block; background: #fff; color: #1e8e4e; padding: .02em .45em; border-radius: 6px; }
-.box.running:has(.talknow:not([hidden])) > p:first-of-type { flex: 0 1 auto; }
-.talknow.float { position: fixed; top: 3.2em; left: 50%; transform: translateX(-50%); z-index: 49; max-width: 94vw; width: max-content; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
 
 /* ======================================================================
    0.8.23: the net box stays on the screen (with RF check-in, Search and Trivia leaders),
@@ -235,3 +229,4 @@ header h1 { letter-spacing: .01em; }
   .stick { position: static; margin: 0; padding: 0; background: none; border: 0; box-shadow: none; }   /* phone: as before, only Search stays at the top */
 }
 @media print { .stick { position: static; box-shadow: none; border: 0; } .settings { display: none; } }
+
