@@ -540,10 +540,10 @@ function nl_trivia_move(array &$net, $from, $to) {
     $net['trivia'][$t] = min(999, nl_trivia_score($net, $t) + nl_trivia_score($net, $f));
     unset($net['trivia'][$f]);
 }
-// Leaders, best first: [[place, call, name, score], ...] for the top 3 places. Ties share a place
-// (two at 5 are both 1st, the next is 3rd) and a tie at 3rd place shows everyone in it.
+// Leaders, best first: [[place, call, name, score], ...] for the top 4 places (3 before 0.8.21). Ties share a place
+// (two at 5 are both 1st, the next is 3rd) and a tie at the last place shows everyone in it.
 // $rows (the net's roster lines) gives names and leaves out call signs deleted from the list.
-function nl_trivia_leaders(array $net, ?array $rows = null, $places = 3) {
+function nl_trivia_leaders(array $net, ?array $rows = null, $places = 4) {
     $names = []; $on = null;
     if ($rows !== null) { $on = []; foreach ($rows as $x) if (($c = nl_callsign($x['call'] ?? '')) !== '') { $on[$c] = 1; if (($x['name'] ?? '') !== '' && !isset($names[$c])) $names[$c] = $x['name']; } }
     $s = [];
@@ -569,7 +569,7 @@ function nl_trivia_box(array $net, array $rows) {
     $pts = function ($n) { return $n . ' correct'; };
     $o .= '<p class="trivia-win">' . ($ended ? (count($win) > 1 ? 'Tie! Winners: ' : 'Winner: ') : (count($win) > 1 ? 'Tied for the lead: ' : 'Winning now: '))
         . implode(', ', array_map($who, $win)) . ' with ' . $pts($win[0][3]) . '</p><ol class="trivia-top">';
-    $ord = [1 => '1st', 2 => '2nd', 3 => '3rd'];
+    $ord = [1 => '1st', 2 => '2nd', 3 => '3rd', 4 => '4th'];
     foreach ($l as $x) $o .= '<li><span class="pl">' . $ord[$x[0]] . '</span> ' . $who($x) . ' <span class="sc">' . $pts($x[3]) . '</span></li>';
     return $o . '</ol></div>';
 }
