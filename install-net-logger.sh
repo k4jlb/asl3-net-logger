@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.8.21"
+VERSION="0.8.22"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -117,8 +117,8 @@ emit_poll() { cat <<'NL_EOF_POLL'
 #  When no net is started it only looks for that one file and sleeps;
 #  it does not talk to Asterisk at all.
 #
-#  It only READS from Asterisk ("rpt nodes", "rpt lstats", "echolink
-#  dbdump"). It never changes a setting, never connects or disconnects
+#  It only READS from Asterisk ("rpt nodes", "rpt lstats", "rpt xnode",
+#  "echolink dbdump"). It never changes a setting, never connects or disconnects
 #  anything, and never writes outside /var/lib/net-logger/live and
 #  /var/lib/net-logger/lookup.
 #
@@ -143,6 +143,14 @@ emit_poll() { cat <<'NL_EOF_POLL'
 #    <epoch> L <station>      a station was no longer linked (left)
 #    <epoch> GAP <epoch2>     nothing was logged from epoch2 until now
 #                             (the node or this service was restarted)
+#
+#  Who is talking (0.8.22): while a net runs it also asks "rpt xnode" about
+#  once a second and writes /var/lib/net-logger/live/<net id>.talk, one line:
+#    <epoch> <rf 0|1> <node> <node> ...
+#  the stations linked STRAIGHT to the node that are keyed up right now. A
+#  link with other nodes behind it (a hub) is never listed: the node cannot
+#  tell who behind it is talking. rf is 1 while the node's own receiver
+#  (the repeater) hears someone; who that is cannot be known.
 # ======================================================================
 set -u
 umask 027
@@ -150,6 +158,7 @@ umask 027
 BASE=${NL_BASE:-/var/lib/net-logger}
 AST=${NL_ASTERISK:-/usr/sbin/asterisk}
 EVERY=${NL_EVERY:-5}          # seconds between rounds while a net runs
+TALK=${NL_TALK:-1}            # 0.8.22: seconds between looks at who is talking (0 = do not look)
 IDLE=${NL_IDLE:-5}            # seconds between looks when no net runs
 ONCE=${NL_ONCE:-0}            # tests only: do one round, then stop
 ACTIVE=$BASE/nets/active
@@ -415,11 +424,59 @@ tidy() {
     [[ $id =~ ^[0-9]{8}-[0-9]{6}$ ]] || continue
     [ -e "$BASE/nets/$id.json" ] && continue
     [ -n "$(find "$f" -mmin +60 2>/dev/null)" ] || continue   # never a net that is just starting
-    rm -f "$LIVE/$id.events" "$LIVE/$id.names" "$LIVE/$id.now"
+    rm -f "$LIVE/$id.events" "$LIVE/$id.names" "$LIVE/$id.now" "$LIVE/$id.talk"
   done
 }
 
 nap() { [ "$ONCE" = 1 ] && exit 0; sleep "$1"; }
+
+# 0.8.22: who is keyed up right now, from "rpt xnode": RPT_ALINKS lists the links straight to this node
+# as NAME + mode (T/R/C) + K (keyed) or U, and RPT_LINKS lists every node in the network, each straight
+# link followed by the nodes behind it. A straight link with nodes behind it is a hub: left out.
+talk_step() {
+  local node=$1 f=$2 raw l al="" ln="" rf=0 e x cur="" out=""
+  local -a parts
+  local -A adj=() hub=() key=()
+  raw=$("$AST" -rx "rpt xnode $node" 2>/dev/null) || { rm -f "$f"; return 0; }
+  while IFS= read -r l; do
+    l=${l//$'\r'/}
+    case "$l" in
+      RPT_ALINKS=*) al=${l#RPT_ALINKS=} ;;
+      RPT_LINKS=*) ln=${l#RPT_LINKS=} ;;
+      RPT_RXKEYED=1) rf=1 ;;
+    esac
+  done <<< "$raw"
+  IFS=',' read -r -a parts <<< "$al"
+  for e in "${parts[@]:1}"; do
+    e=${e//[[:space:]]/}
+    [[ $e =~ ^([0-9A-Za-z-]{1,20})([TRC])([KU])$ ]] || continue
+    x=${BASH_REMATCH[1]}
+    [ "$x" = "$node" ] && continue
+    adj[$x]=1
+    [ "${BASH_REMATCH[2]}" != C ] && [ "${BASH_REMATCH[3]}" = K ] && key[$x]=1
+  done
+  IFS=',' read -r -a parts <<< "$ln"
+  for e in "${parts[@]:1}"; do
+    e=${e//[[:space:]]/}
+    [[ $e =~ ^[TRC]([0-9A-Za-z-]{1,20})$ ]] || continue
+    x=${BASH_REMATCH[1]}
+    if [ -n "${adj[$x]:-}" ]; then cur=$x
+    elif [ -n "$cur" ] && [ "$x" != "$node" ]; then hub[$cur]=1
+    fi
+  done
+  for x in "${!key[@]}"; do [ -z "${hub[$x]:-}" ] && out+=" $x"; done
+  printf '%s %s%s\n' "$(date +%s)" "$rf" "$out" > "$f.tmp" && mv -f "$f.tmp" "$f"
+}
+# the wait between rounds while a net runs: a look at who is talking about every second
+net_nap() {
+  local node=$1 f=$2 i
+  if [ "$TALK" = 0 ]; then rm -f "$f"; nap "$EVERY"; return; fi
+  for ((i = 0; i < EVERY; i += TALK)); do
+    talk_step "$node" "$f"
+    [ "$ONCE" = 1 ] && exit 0
+    sleep "$TALK"
+  done
+}
 
 want_past
 
@@ -480,7 +537,7 @@ while :; do
   lookup_step
   nodelist_step
   vercheck_step
-  nap "$EVERY"
+  net_nap "$node" "$LIVE/$id.talk"
 done
 NL_EOF_POLL
 }
@@ -514,7 +571,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.8.21';
+const NL_VERSION = '0.8.22';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -1081,6 +1138,22 @@ function nl_trivia_box(array $net, array $rows) {
     return $o . '</ol></div>';
 }
 
+// ---------------------------------------------------------------- who is talking (0.8.22)
+// The background logger writes live/<net id>.talk about once a second: "<epoch> <rf 0|1> <node> ...", the
+// stations linked straight to the node that are keyed up now (never a hub, never someone behind a hub).
+// An answer older than a few seconds (the logger stopped) means nobody.
+const NL_TALK_STALE = 5;
+function nl_talk(array $net) {
+    $none = ['k' => []];
+    $id = (string)($net['id'] ?? '');
+    if (!preg_match('/^[0-9]{8}-[0-9]{6}$/', $id)) return $none;
+    $ln = @file_get_contents(NL_LIVE . "/$id.talk");
+    if ($ln === false) return $none;
+    $p = preg_split('/\s+/', trim($ln));
+    if (count($p) < 2 || !ctype_digit($p[0]) || abs(time() - (int)$p[0]) > NL_TALK_STALE) return $none;
+    return ['k' => array_values(array_filter(array_slice($p, 2, 20), function ($x) { return (bool)preg_match('/^[0-9A-Za-z-]{1,20}$/', $x); }))];
+}
+
 // ---------------------------------------------------------------- helper sync (0.8.0)
 // A helper in another town can log in with the same password and use the same page. Each change
 // to a line (added, checked in, checked out, taken back, deleted) is noted in the net's own file
@@ -1575,6 +1648,13 @@ function regulars_html(array $rows) {
     return '';
 }
 
+// 0.8.22: who is talking right now (asked about once a second by the page)
+if ($in && $net && ($_GET['part'] ?? '') === 'talk') {
+    if (session_status() === PHP_SESSION_ACTIVE) session_write_close();   // never hold up the other requests
+    header('Content-Type: application/json'); header('Cache-Control: no-store');
+    echo json_encode(nl_talk($net));
+    exit;
+}
 if ($in && $net && ($_GET['part'] ?? '') === 'table') {
     header('Content-Type: application/json');
     $t = live_table($net);
@@ -1605,6 +1685,8 @@ if (!$in) {
     // 0.8.0 blue note (a helper's change, a trivia point already given): 0.8.21 shows it here, in the white space
     // between "Net control" and End Net (Jerry's pick). Scrolled down, it floats at the top of the screen as before.
     echo '<div id="syncnote" class="syncnote" role="status" aria-live="polite" hidden></div>';
+    // 0.8.22: who is talking right now (stations linked straight to the node only), green, in the same white space
+    echo '<div id="talknow" class="talknow" hidden></div>';
     echo '<form method="post" onsubmit="return confirm(\'End the net now?\')">' . $tok . '<button name="do" value="end" class="end">End Net</button></form></section>';
     // the page settings, right under the net's name: one neat list, label / On or Off / button
     echo '<div class="box settings">';
@@ -1612,6 +1694,8 @@ if (!$in) {
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="merge"><input type="hidden" name="on" value="' . ($merge ? '' : '1') . '">';
     echo 'One line per call sign: <b>' . ($merge ? 'On' : 'Off') . '</b> <button class="small">' . ($merge ? 'Show every node' : 'Turn on') . '</button></form>';
     echo '<p class="switch">Sound when someone links in: <b id="sndstate">On</b> <button type="button" class="small" id="sndbtn">Turn off</button></p>';
+    // 0.8.22: go to the line of who is talking (kept on this phone/computer, like the sound)
+    echo '<p class="switch">Go to who is talking: <b id="tgostate">On</b> <button type="button" class="small" id="tgobtn">Turn off</button></p>';
     $tvOn = nl_trivia_on();
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="trivia_set"><input type="hidden" name="on" value="' . ($tvOn ? '' : '1') . '">';
     echo 'Trivia scores: <b>' . ($tvOn ? 'On' : 'Off') . '</b> <button class="small">' . ($tvOn ? 'Turn off' : 'Turn on') . '</button>' . ($tvOn ? '' : ' <span class="dim">(scores already given are kept)</span>') . '</form>';
@@ -1799,8 +1883,61 @@ if ($net) { ?>
     j.classList.toggle('float', s.getBoundingClientRect().bottom < 0);
     var r = document.querySelector('.box.running'), n = document.getElementById('syncnote');   // the blue note: in the net box, or floating when it is off the screen
     if (r && n) n.classList.toggle('float', r.getBoundingClientRect().bottom < 0);
+    var tk = document.getElementById('talknow');   // 0.8.22: the green "Talking now" bar too
+    if (r && tk) tk.classList.toggle('float', r.getBoundingClientRect().bottom < 0);
   }
   addEventListener('scroll', floatJoined, { passive: true });
+  // 0.8.22: who is talking. About once a second the page asks which stations linked STRAIGHT to the node are
+  // keyed up (never a hub or anyone behind one: the node cannot tell who that is). Their line turns green with
+  // a "Talking" tag, and a green bar next to End Net names them with their line number. When someone starts
+  // talking, the page goes to their line, but only if nobody touched the page in the last 5 seconds (so it
+  // never moves while you type or tap). "Go to who is talking" turns that off on this phone/computer.
+  var talkK = [], talkGo = localStorage.getItem('nlTalkGo') !== 'off', lastTouch = 0, talkBusy = false;
+  ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(function (ev) { addEventListener(ev, function () { lastTouch = Date.now(); }, { passive: true, capture: true }); });
+  function showTgo() { document.getElementById('tgostate').textContent = talkGo ? 'On' : 'Off'; document.getElementById('tgobtn').textContent = talkGo ? 'Turn off' : 'Turn on'; }
+  document.getElementById('tgobtn').addEventListener('click', function () { talkGo = !talkGo; localStorage.setItem('nlTalkGo', talkGo ? 'on' : 'off'); showTgo(); });
+  showTgo();
+  function applyTalk(fresh) {
+    var bar = document.getElementById('talknow'); if (!bar) return;
+    var who = [], jump = null;
+    document.querySelectorAll('#live tr[data-k]').forEach(function (tr) {
+      var ks = (tr.getAttribute('data-k') || '').split(','), on = ks.some(function (k) { return talkK.indexOf(k) >= 0; });
+      tr.classList.toggle('talking', on);
+      var tag = tr.querySelector('.talktag');
+      if (on && !tag) { tag = document.createElement('span'); tag.className = 'talktag'; tag.textContent = '\uD83C\uDF99 Talking'; tr.cells[2].appendChild(tag); }
+      if (!on && tag) tag.remove();
+      if (!on) return;
+      who.push(tr);
+      if (!jump && ks.some(function (k) { return fresh.indexOf(k) >= 0; })) jump = tr;
+    });
+    bar.textContent = '';
+    who.slice(0, 3).forEach(function (tr) {
+      var d = document.createElement('span'), ln = document.createElement('b'), sm = tr.querySelector('td.endc small');
+      d.appendChild(document.createTextNode('\uD83C\uDF99 Talking now: '));
+      ln.className = 'ln'; ln.textContent = 'Line ' + tr.cells[0].textContent.trim(); d.appendChild(ln);
+      var via = tr.cells[5] ? tr.cells[5].textContent.trim() : '';
+      if (/^[0-9]+$/.test(via)) via = 'AllStar ' + via;
+      d.appendChild(document.createTextNode(' ' + (tr.getAttribute('data-c') || 'A station') + (sm ? ' ' + sm.textContent : '') + (via ? ' (' + via + ')' : '')));
+      bar.appendChild(d);
+    });
+    bar.hidden = !who.length;
+    floatJoined();
+    if (jump && fresh.length && talkGo && Date.now() - lastTouch > 5000 && !ed.open) jump.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  function talk() {
+    if (talkBusy || document.hidden) return;
+    talkBusy = true;
+    fetch('./?part=talk', { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        talkBusy = false;
+        var k = d && Array.isArray(d.k) ? d.k.map(String) : [];
+        var fresh = k.filter(function (x) { return talkK.indexOf(x) < 0; });
+        talkK = k; applyTalk(fresh);
+      })
+      .catch(function () { talkBusy = false; });
+  }
+  setInterval(talk, 1000);
   // 0.8.3: after an RF Add the page goes down to that station's line and lights it up for 2 seconds.
   // The cursor still waits in the RF box (without scrolling back up), ready for the next call sign.
   var goCall = '', goUntil = 0;
@@ -1872,7 +2009,7 @@ if ($net) { ?>
         document.getElementById('live').innerHTML = d.table;
         document.getElementById('regin').innerHTML = d.regs;
         document.getElementById('trivbox').innerHTML = d.trivia || '';
-        find(); justIn(); lookups(); sync(d.sync); relight(); tvBlue();
+        find(); justIn(); lookups(); sync(d.sync); relight(); tvBlue(); applyTalk([]);
       })
       .catch(function () {});
   }
@@ -2362,6 +2499,16 @@ button.addreg { background: #fff8e1; color: #1d2330; border: 1px solid #c9a227; 
 @media (min-width: 1100px) {
   .joined { position: absolute; grid-column: auto; grid-row: auto; right: 1rem; top: 50%; transform: translateY(-50%); margin: 0; width: max-content; max-width: calc(100% - 32rem); }
 }
+/* 0.8.22: who is talking (stations linked straight to the node only): green line with a tag, green bar next to End Net */
+.list tr.talking td { background: #d4f5df !important; }
+.list tr.talking td:first-child { box-shadow: inset 7px 0 0 #1e8e4e; }
+.talktag { display: inline-block; background: #1e8e4e; color: #fff; font-size: .72em; font-weight: 700; padding: .12em .5em; border-radius: 10px; vertical-align: middle; margin-left: .3em; }
+.talknow { flex: 1 1 18em; background: #1e8e4e; color: #fff; font-weight: 700; font-size: 1.05rem; padding: .45em 1em; border-radius: 8px; text-align: center; }
+.talknow[hidden] { display: none; }
+.talknow span { display: block; }
+.talknow .ln { display: inline-block; background: #fff; color: #1e8e4e; padding: .02em .45em; border-radius: 6px; }
+.box.running:has(.talknow:not([hidden])) > p:first-of-type { flex: 0 1 auto; }
+.talknow.float { position: fixed; top: 3.2em; left: 50%; transform: translateX(-50%); z-index: 49; max-width: 94vw; width: max-content; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
 NL_EOF_CSS
 }
 

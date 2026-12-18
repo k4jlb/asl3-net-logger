@@ -28,10 +28,10 @@ What it does, in order:
 5. The installer asks once more, then asks for **your call sign** (shown as net control;
    press Enter to skip) and a **password for the page** (typed twice, not shown).
 
-Fingerprint (sha256) of `install-net-logger.sh` 0.8.21:
+Fingerprint (sha256) of `install-net-logger.sh` 0.8.22:
 
 ```
-5b5a01df9e5156e56a93deac453c74345ec3efcdfa35ab57d936bf136756f1fe
+ff879fe8e0f9b6ec706f7d0e76d76ca8e56b58233205c6684cb1c88a2e6585d8
 ```
 
 When it is done it prints the address of the page, for example
@@ -84,6 +84,12 @@ your secure address with `/net-logger/` on the end.
   seconds with a **Show line** button, and a short beep you can turn off. Their line stays in
   its place: bright yellow for 5 seconds, then pale yellow with a **Just in: tap Check in**
   tag until you tap Check in. Blue **New** means first time ever; yellow **Just in** means they just arrived.
+- **Who is talking**: when a station linked straight to your node (AllStar or EchoLink) keys
+  up, its line turns green with a **Talking** tag, a green bar next to End Net names them with
+  their line number, and the page goes to their line if you have not touched the page for 5
+  seconds (**Go to who is talking** turns that off). Stations behind another hub, and the hub
+  itself, are never marked: the node cannot tell who behind a hub is talking. RF through the
+  repeater is never marked either.
 - **Sorted by first name** (A to Z) to start with. One tap on **Sort by time in** shows them
   in the order they came in, and one tap on **Sort by first name** goes back. Stations with no
   name yet go at the bottom, by call sign, and move into place when their name comes in. The
@@ -326,8 +332,8 @@ This also removes the names it looked up online. Saved nets are kept in
 
 The background logger runs as the `asterisk` user. When no net is started it does not talk
 to Asterisk at all; it only checks once every 5 seconds whether a net was started. During a
-net it asks Asterisk which nodes are linked (`rpt nodes`, `rpt lstats`), the same read-only
-questions Allmon and Supermon ask. It also needs `curl` for the online name lookup (the
+net it asks Asterisk which nodes are linked (`rpt nodes`, `rpt lstats`), and about once a
+second who is keyed up (`rpt xnode`), the same read-only questions Allmon and Supermon ask. It also needs `curl` for the online name lookup (the
 installer adds it if it is missing). Once a day it also reads the newest version number from GitHub (one short line) for
 the red "newer version" notice on the page.
 

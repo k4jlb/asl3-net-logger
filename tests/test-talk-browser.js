@@ -1,0 +1,99 @@
+// Tests the 0.8.22 "who is talking" marks in a real browser against a temp copy of the pages.
+// Needs php and Playwright (Chromium). Never goes online, changes nothing on the machine.
+//   node tests/test-talk-browser.js
+const { chromium } = require('playwright');
+const { execFileSync, spawn } = require('child_process');
+const fs = require('fs'), os = require('os'), path = require('path');
+
+const T = fs.mkdtempSync(path.join(os.tmpdir(), 'nltalk-'));
+const web = path.join(T, 'root', 'net-logger'), base = path.join(T, 'base');
+for (const d of [web, base + '/nets', base + '/live', base + '/lookup', T + '/sess']) fs.mkdirSync(d, { recursive: true });
+const src = path.join(__dirname, '..', 'src', 'web');
+for (const f of fs.readdirSync(src)) fs.copyFileSync(path.join(src, f), path.join(web, f));
+fs.writeFileSync(web + '/common.php', fs.readFileSync(web + '/common.php', 'utf8')
+  .replace("const NL_BASE  = '/var/lib/net-logger';", `const NL_BASE  = '${base}';`)
+  .replace("const NL_CONF  = '/etc/net-logger.conf';", `const NL_CONF  = '${T}/net-logger.conf';`)
+  .replace('@VERSION@', '9.9.9'));
+fs.writeFileSync(T + '/net-logger.conf', 'NODES="684973"\n');
+fs.writeFileSync(base + '/access.hash', execFileSync('php', ['-r', 'echo password_hash("test-pw", PASSWORD_DEFAULT);']));
+const ID = '20261218-190000', now = Math.floor(Date.now() / 1000);
+const walk = [];
+for (let i = 0; i < 25; i++) walk.push({ call: 'W' + (i + 1) + 'AA', name: 'Al' + String.fromCharCode(65 + i), loc: '', note: '', via: 'RF', time: now - 500 + i, lk: 1 });
+fs.writeFileSync(`${base}/nets/${ID}.json`, JSON.stringify({ id: ID, name: '2 CENT NET', node: '684973', netcontrol: 'K4JLB', start: now - 600, edits: {}, walkins: walk }));
+fs.writeFileSync(`${base}/nets/active`, `${ID} 684973\n`);
+fs.writeFileSync(`${base}/live/${ID}.events`, `${now - 300} J 612345\n${now - 300} J 3999111\n`);
+fs.writeFileSync(`${base}/live/${ID}.names`, '612345|ZZ9LNK\n3999111|KD4HZN\n');
+const tk = `${base}/live/${ID}.talk`;
+const talkNow = (...k) => fs.writeFileSync(tk, `${Math.floor(Date.now() / 1000)} 0${k.map(x => ' ' + x).join('')}\n`);
+
+const port = 18000 + Math.floor(Math.random() * 2000);
+const srv = spawn('php', ['-d', `session.save_path=${T}/sess`, '-S', `127.0.0.1:${port}`, '-t', path.join(T, 'root')], { stdio: 'ignore' });
+const url = `http://127.0.0.1:${port}/net-logger/`;
+let fail = 0;
+const ok = (good, what) => { console.log((good ? 'ok   ' : 'FAIL ') + what); if (!good) fail = 1; };
+
+(async () => {
+  await new Promise(r => setTimeout(r, 600));
+  const browser = await chromium.launch();
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 700 } });
+    const p = await ctx.newPage();
+    await p.goto(url); await p.fill('input[name=pw]', 'test-pw');
+    await Promise.all([p.waitForNavigation(), p.click('button:has-text("Log in")')]);
+    const bar = () => p.evaluate(() => { const b = document.getElementById('talknow'); return b && !b.hidden ? b.textContent : ''; });
+    const row = c => p.evaluate(c => { const tr = document.querySelector(`#live tr[data-c="${c}"]`); return tr ? tr.className + (tr.querySelector('.talktag') ? ' TAG' : '') : ''; }, c);
+    const inView = c => p.evaluate(c => { const r = document.querySelector(`#live tr[data-c="${c}"]`).getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }, c);
+    await p.waitForTimeout(1500);
+    ok(await bar() === '', 'nobody talking: no bar');
+
+    // a station linked straight to the node keys up; nobody touched the page for 5 seconds
+    await p.waitForTimeout(4000);
+    ok(!(await inView('ZZ9LNK')), 'their line is off the screen to start with');
+    talkNow('612345');
+    await p.waitForTimeout(2200);
+    const b = await bar(), no = await p.evaluate(() => document.querySelector('#live tr[data-c="ZZ9LNK"]').cells[0].textContent.trim());
+    ok(new RegExp('Talking now: Line ' + no + ' ZZ9LNK').test(b), 'green bar names them with their line number (' + b + ')');
+    ok(/\(AllStar 612345\)/.test(b), 'AllStar node shown as "AllStar 612345"');
+    ok(/talking.*TAG/.test(await row('ZZ9LNK')), 'their line is green with a Talking tag');
+    ok(await inView('ZZ9LNK'), 'page went to their line (nobody touching it)');
+    ok(!/talking/.test(await row('KD4HZN')), 'another linked station not talking: no mark');
+    ok(await p.evaluate(() => !!document.getElementById('talknow').closest('.box.running')), 'bar is in the net box');
+
+    // unkeys: marks go away
+    talkNow(); await p.waitForTimeout(2200);
+    ok(await bar() === '' && !/talking/.test(await row('ZZ9LNK')), 'unkeyed: bar and green line gone');
+
+    // the page was just touched: mark shown, but the page does not move
+    await p.evaluate(() => scrollTo(0, 0)); await p.mouse.click(5, 300);
+    talkNow('3999111'); await p.waitForTimeout(2000);
+    ok(/KD4HZN/.test(await bar()), 'EchoLink station talking: named in the bar');
+    ok(await p.evaluate(() => scrollY) === 0, 'page touched in the last 5 seconds: it does not move');
+
+    // the list redraws every 10 seconds: the mark stays on
+    const keep = setInterval(() => talkNow('3999111'), 1000);
+    await p.waitForResponse(r => r.url().includes('part=table'), { timeout: 15000 }); await p.waitForTimeout(300);
+    clearInterval(keep);
+    ok(/talking.*TAG/.test(await row('KD4HZN')), 'mark kept after the list redraws');
+
+    // the logger stopped (old answer): nobody shown
+    fs.writeFileSync(tk, `${Math.floor(Date.now() / 1000) - 60} 0 3999111\n`); await p.waitForTimeout(2200);
+    ok(await bar() === '', 'old answer (logger stopped): nobody shown');
+
+    // switched off: marks still shown, no jump
+    await p.click('#tgobtn');
+    ok(/Go to who is talking: Off/.test(await p.textContent('.box.settings')), 'switch turns off');
+    talkNow(); await p.waitForTimeout(1500); await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(5500);
+    talkNow('612345'); await p.waitForTimeout(2200);
+    ok(/ZZ9LNK/.test(await bar()) && await p.evaluate(() => scrollY) === 0, 'switched off: bar shown, page does not move');
+    await p.reload(); await p.waitForTimeout(300);
+    ok(/Go to who is talking: Off/.test(await p.textContent('.box.settings')), 'switch kept after reload');
+
+    // not logged in: the talk answer is not given
+    const ctx2 = await browser.newContext(); const q = await ctx2.newPage();
+    const res = await q.goto(url + '?part=talk');
+    ok(!/"k"/.test(await res.text()), 'not logged in: nothing about who is talking');
+  } catch (e) { console.log('FAIL ' + e.message); fail = 1; }
+  await browser.close(); srv.kill(); fs.rmSync(T, { recursive: true, force: true });
+  console.log(fail ? '\nSome talking tests FAILED.' : '\nAll talking tests passed.');
+  process.exit(fail);
+})();
