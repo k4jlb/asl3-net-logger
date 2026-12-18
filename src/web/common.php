@@ -22,8 +22,7 @@ define('NL_QRZ_URL', getenv('NL_TEST_QRZ_URL') ?: 'https://xmldata.qrz.com/xml/c
 define('NL_HAMDB_URL', getenv('NL_TEST_HAMDB_URL') ?: 'https://api.hamdb.org');
 const NL_LOOKUP_SECS = 4;                          // each online question is given up after this many seconds
 const NL_ID_RE = '/^[0-9]{8}-[0-9]{6}$/';
-const NL_JUSTIN_SECS = 30;    // how long a station that just linked stays highlighted (0.8.11: was 120)
-const NL_TRIVIA_GAP = 20;     // 0.8.6 (20 s since 0.8.17): a second +1 for the same call sign within 20 seconds (from any screen) is not counted
+const NL_TRIVIA_GAP = 15;     // 0.8.6 (20 s in 0.8.17, 15 s since 0.8.21): a second +1 for the same call sign within 15 seconds (from any screen) is not counted
 const NL_EVERY_GRACE = 15;    // stations seen in the first 15 seconds were already there at Start Net
 
 // ---------------------------------------------------------------- time zone
@@ -310,11 +309,11 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
     foreach ($rows as &$x) { $c = nl_callsign($x['call']); $x['new'] = $prev && $c !== '' && !isset($prev[$c]); } unset($x);
     if ($merge === null) $merge = !isset($net['merge']) || $net['merge'];   // one line per call sign unless switched off
     if ($merge) $rows = nl_merge_rows($rows);
-    // "Just in": linked AFTER the net started (not there at Start Net), in the last 2 minutes, still linked,
-    // and not checked in yet. Only while the net runs.
+    // "Just in": linked AFTER the net started (not there at Start Net), still linked, and not checked in yet.
+    // Only while the net runs. 0.8.21: no time limit any more: the line stays pale yellow at the top of the
+    // list until net control taps Check in (or the station unlinks).
     foreach ($rows as &$x)
-        $x['justin'] = !$end && !$x['hand'] && $x['on'] && !$x['ci'] && $x['lastin'] > $start + NL_EVERY_GRACE
-                       && time() - $x['lastin'] <= NL_JUSTIN_SECS;
+        $x['justin'] = !$end && !$x['hand'] && $x['on'] && !$x['ci'] && $x['lastin'] > $start + NL_EVERY_GRACE;
     unset($x);
     return ['rows' => $rows, 'gaps' => $gaps];
 }
@@ -540,10 +539,10 @@ function nl_trivia_move(array &$net, $from, $to) {
     $net['trivia'][$t] = min(999, nl_trivia_score($net, $t) + nl_trivia_score($net, $f));
     unset($net['trivia'][$f]);
 }
-// Leaders, best first: [[place, call, name, score], ...] for the top 3 places. Ties share a place
-// (two at 5 are both 1st, the next is 3rd) and a tie at 3rd place shows everyone in it.
+// Leaders, best first: [[place, call, name, score], ...] for the top 4 places (3 before 0.8.21). Ties share a place
+// (two at 5 are both 1st, the next is 3rd) and a tie at the last place shows everyone in it.
 // $rows (the net's roster lines) gives names and leaves out call signs deleted from the list.
-function nl_trivia_leaders(array $net, ?array $rows = null, $places = 3) {
+function nl_trivia_leaders(array $net, ?array $rows = null, $places = 4) {
     $names = []; $on = null;
     if ($rows !== null) { $on = []; foreach ($rows as $x) if (($c = nl_callsign($x['call'] ?? '')) !== '') { $on[$c] = 1; if (($x['name'] ?? '') !== '' && !isset($names[$c])) $names[$c] = $x['name']; } }
     $s = [];
@@ -569,7 +568,7 @@ function nl_trivia_box(array $net, array $rows) {
     $pts = function ($n) { return $n . ' correct'; };
     $o .= '<p class="trivia-win">' . ($ended ? (count($win) > 1 ? 'Tie! Winners: ' : 'Winner: ') : (count($win) > 1 ? 'Tied for the lead: ' : 'Winning now: '))
         . implode(', ', array_map($who, $win)) . ' with ' . $pts($win[0][3]) . '</p><ol class="trivia-top">';
-    $ord = [1 => '1st', 2 => '2nd', 3 => '3rd'];
+    $ord = [1 => '1st', 2 => '2nd', 3 => '3rd', 4 => '4th'];
     foreach ($l as $x) $o .= '<li><span class="pl">' . $ord[$x[0]] . '</span> ' . $who($x) . ' <span class="sc">' . $pts($x[3]) . '</span></li>';
     return $o . '</ol></div>';
 }

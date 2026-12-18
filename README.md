@@ -28,10 +28,10 @@ What it does, in order:
 5. The installer asks once more, then asks for **your call sign** (shown as net control;
    press Enter to skip) and a **password for the page** (typed twice, not shown).
 
-Fingerprint (sha256) of `install-net-logger.sh` 0.8.20:
+Fingerprint (sha256) of `install-net-logger.sh` 0.8.21:
 
 ```
-a2570d7f98f4d6aa2ee8870509e524299f6c530ef769f00f310ae51cc69d2aa0
+5b5a01df9e5156e56a93deac453c74345ec3efcdfa35ab57d936bf136756f1fe
 ```
 
 When it is done it prints the address of the page, for example
@@ -80,9 +80,10 @@ your secure address with `/net-logger/` on the end.
   their name and place are filled in.
 - **One line per call sign:** a station on two nodes (or on a node and on RF) shows once.
   Switch it off on the net page, or on the roster with *Show every node on its own line*.
-- **Just in**: anyone who links in after the net started flashes and gets a yellow line and
-  a **Just in** tag for 30 seconds (or until you tap Check in), with a short beep you can turn
-  off. Blue **New** means first time ever; yellow **Just in** means they just arrived.
+- **Just in**: anyone who links in after the net started gets a big yellow notice for 5
+  seconds with a **Show line** button, and a short beep you can turn off. Their line stays in
+  its place: bright yellow for 5 seconds, then pale yellow with a **Just in: tap Check in**
+  tag until you tap Check in. Blue **New** means first time ever; yellow **Just in** means they just arrived.
 - **Sorted by first name** (A to Z) to start with. One tap on **Sort by time in** shows them
   in the order they came in, and one tap on **Sort by first name** goes back. Stations with no
   name yet go at the bottom, by call sign, and move into place when their name comes in. The

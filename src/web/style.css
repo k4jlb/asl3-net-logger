@@ -61,9 +61,12 @@ form.inl { display: inline; }
 .newtag { display: inline-block; background: #1565c0; color: #fff; font-size: .7em; font-weight: 700; padding: .1em .45em; border-radius: 4px; vertical-align: middle; }
 .list tr.isnew td:first-child { box-shadow: inset 5px 0 0 #1565c0; }   /* New: blue tag and a blue bar */
 .justtag { display: inline-block; background: #f2b705; color: #3d2e00; font-size: .7em; font-weight: 700; padding: .1em .45em; border-radius: 4px; vertical-align: middle; }
-.list tr.justin td { background: #fff6c2; }
-.list tr.justin.flash td { animation: nlflash 1s ease-in-out 3; }
-@keyframes nlflash { 50% { background: #ffd84d; } }
+.list tr.justin td { background: #fffae0; }   /* 0.8.21: paler (was #fff6c2), noticeable but not standing out */
+.list tr.justin td:first-child { box-shadow: inset 6px 0 0 #f2b705; }
+/* 0.8.21: the first 5 seconds: bright yellow with a gold edge all around, then pale yellow until Check in */
+.list tr.justin.flash td { background: #ffd84d; border-top: 3px solid #c99700; border-bottom: 3px solid #c99700; }
+.list tr.justin.flash td:first-child { border-left: 3px solid #c99700; }
+.list tr.justin.flash td:last-child { border-right: 3px solid #c99700; }
 .newc { color: #1565c0; }
 .search { display: flex; gap: .5em; align-items: center; margin-bottom: .6em; }
 h2.sec { margin-top: 1.2em; }
@@ -119,8 +122,12 @@ button.tvm:disabled { opacity: .35; cursor: default; }
 .list tr.synced td { animation: nlsync 2s ease-in-out 1; }
 .list tr.synced { outline: 3px solid #1565c0; outline-offset: -3px; }
 @keyframes nlsync { 0%, 60% { background: #bbdefb; } }
-.syncnote { position: fixed; top: .5em; left: 50%; transform: translateX(-50%); z-index: 50; max-width: 94vw; background: #1565c0; color: #fff; font-weight: 700; padding: .5em 1em; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.3); text-align: center; }
+.syncnote { flex: 1 1 18em; background: #1565c0; color: #fff; font-weight: 700; padding: .5em 1em; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.3); text-align: center; }
 .syncnote[hidden] { display: none; }
+/* 0.8.21: in the net box between "Net control" and End Net; floats at the top of the screen when the net box is scrolled off */
+.box.running:has(.syncnote:not([hidden])) > p:first-of-type { flex: 0 1 auto; }
+.box.running .syncnote:not(.float) { font-size: 1.05rem; padding: .45em 1em; box-shadow: none; }
+.syncnote.float { position: fixed; top: .5em; left: 50%; transform: translateX(-50%); z-index: 50; max-width: 94vw; width: max-content; }
 /* the Start page button on the roster (the screen after End Net) */
 a.home { display: inline-block; background: #1f3a5f; color: #fff; padding: .55em 1.1em; border-radius: 6px; text-decoration: none; font-weight: 700; }
 /* 0.8.2: the net's box at the top is one short line; the settings sit right under it in neat columns; RF check-in has gold all around */
@@ -166,7 +173,7 @@ main:has(table.live) { max-width: 1440px; }
 .list.live tr td:nth-child(4) { font-weight: 650; color: #1d2330; }
 /* 0.8.6: a trivia point given on another screen: the score button flashes blue with the line */
 .list tr.synced button.tv { background: #1565c0; border-color: #1565c0; color: #fff; }
-/* 0.8.7: the trivia button is blue for 20 seconds (30 before 0.8.17) after a point (any screen); the blue note at the top is a bit bigger */
+/* 0.8.7: the trivia button is blue for 15 seconds (30 before 0.8.17, 20 before 0.8.21) after a point (any screen); the blue note at the top is a bit bigger */
 button.tv.recent, button.tv.has.recent { background: #1565c0; border-color: #1565c0; color: #fff; }
 .syncnote { font-size: 1.2em; padding: .6em 1.2em; }
 /* 0.8.11: the call sign again at the right end of each line (plain text, not a link) */
@@ -177,10 +184,14 @@ button.tv.recent, button.tv.has.recent { background: #1565c0; border-color: #156
 button.addreg { background: #fff8e1; color: #1d2330; border: 1px solid #c9a227; font-weight: 700; }
 /* 0.8.18: "just connected" notice (AllStar / EchoLink), 5 seconds, in the blank space right of the settings */
 .settings { position: relative; }
-.joined { grid-column: 1 / -1; order: -1; margin: 0 0 .3em; padding: .55em .9em; border-radius: 10px; background: #e6f0ff; border: 2px solid #2f6fdb; color: #123a80; font-size: 1.15rem; font-weight: 600; }
+/* 0.8.21: yellow like their line, bigger, with a "Show line" button; floats at the top of the screen when scrolled down */
+.joined { grid-column: 1 / -1; order: -1; margin: 0 0 .3em; padding: .55em .9em; border-radius: 10px; background: #ffe680; border: 3px solid #c99700; color: #3d2e00; font-size: 1.3rem; font-weight: 600; }
 .joined[hidden] { display: none; }
-.joined span { display: block; }
-.joined b { font-size: 1.1em; }
+.joined span { display: flex; align-items: center; gap: .6em; flex-wrap: wrap; padding: .15em 0; }
+.joined b { font-size: 1.15em; }
+.joined .ln { display: inline-block; background: #1d2330; color: #ffe680; font-size: .85em; font-weight: 700; padding: .05em .5em; border-radius: 6px; vertical-align: .1em; }   /* 0.8.21: the line number */
+.joined button.go { font-size: .8rem; padding: .35em .8em; background: #1d2330; color: #fff; }
+.joined.float { position: fixed !important; z-index: 60; top: .5rem !important; left: 50% !important; right: auto !important; transform: translateX(-50%) !important; max-width: calc(100% - 1rem) !important; width: max-content; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
 @media (min-width: 1100px) {
   .joined { position: absolute; grid-column: auto; grid-row: auto; right: 1rem; top: 50%; transform: translateY(-50%); margin: 0; width: max-content; max-width: calc(100% - 32rem); }
 }

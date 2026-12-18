@@ -275,7 +275,7 @@ function live_table(array $net) {
         elseif ($x['ci']) $cib = '<form method="post">' . $rfa . '<input type="hidden" name="out" value="1"><button class="ci yes" title="Checked in. Tap to check out">&#10003; In<small>tap = out</small></button></form>';
         else $cib = '<form method="post">' . $tok . '<input type="hidden" name="on" value="1"><button class="ci">Check in</button></form>';
         if (!empty($x['new'])) $call .= ' <span class="newtag">New</span>';
-        if (!empty($x['justin'])) $call .= ' <span class="justtag">Just in</span>';
+        if (!empty($x['justin'])) $call .= ' <span class="justtag">Just in: tap Check in</span>';
         // a typed-in line with no name or town that was not asked about yet: the page looks it up in the background
         $lkk = ($x['hand'] && empty($x['lk']) && nl_callsign($x['call']) !== '' && ($x['name'] === '' || $x['loc'] === '')) ? implode(',', array_filter($x['keys'], function ($k) { return $k[0] === 'w'; })) : '';
         echo '<tr' . ($lkk !== '' ? ' data-lk="' . h($lkk) . '"' : '') . ' class="' . $cls . ($x['ci'] ? ' isci' : '') . (!empty($x['new']) ? ' isnew' : '') . (!empty($x['justin']) ? ' justin" data-n="' . h($x['name']) . '" data-v="' . h($x['echolink'] ? 'EchoLink' : (ctype_digit((string)$x['node']) && $x['node'] !== '' ? 'AllStar ' . $x['node'] : $x['via'])) : '') . '" data-k="' . h(implode(',', $x['keys'])) . '" data-c="' . h(strtoupper($x['call'])) . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
@@ -290,7 +290,7 @@ function live_table(array $net) {
             if ($tc === '' || !empty($x['waiting']) || !$x['ci'] || !empty($x['rfout'])) echo '<td class="tvc"></td>';   // 0.8.4: only after Check in, never just for being linked; 0.8.17: none once checked out (points kept)
             else {
                 $sc = nl_trivia_score($net, $tc);
-                $tvl = NL_TRIVIA_GAP - (time() - (int)($net['tvlast'][$tc] ?? 0));   // 0.8.7: seconds left in the 20 that the button stays blue
+                $tvl = NL_TRIVIA_GAP - (time() - (int)($net['tvlast'][$tc] ?? 0));   // 0.8.7: seconds left in the 15 that the button stays blue
                 echo '<td class="tvc"><form method="post" class="tvf">' . '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="trivia"><input type="hidden" name="call" value="' . h($tc) . '">'
                    . '<button class="tv' . ($sc ? ' has' : '') . ($tvl > 0 ? ' recent" data-left="' . $tvl : '') . '" name="d" value="1" title="Correct answer: tap to add 1 for ' . h($tc) . '">&#10003; <b>' . $sc . '</b></button>'
                    . '<button class="tvm" name="d" value="-1" title="Take 1 back (tapped by mistake)" aria-label="Take one trivia point back from ' . h($tc) . '"' . ($sc ? '' : ' disabled') . '>&minus;</button></form></td>';
@@ -341,7 +341,11 @@ if (!$in) {
     echo '<section class="box running"><h2>' . h($net['name']) . '</h2>';
     echo '<p>Started ' . h(date('D M j, g:i A', $net['start'])) . ' on node ' . h($net['node']) . ' (' . $mins . ' min ago)';
     if (!empty($net['netcontrol'])) echo '. Net control: <b>' . h($net['netcontrol']) . '</b>';
-    echo '.</p><form method="post" onsubmit="return confirm(\'End the net now?\')">' . $tok . '<button name="do" value="end" class="end">End Net</button></form></section>';
+    echo '.</p>';
+    // 0.8.0 blue note (a helper's change, a trivia point already given): 0.8.21 shows it here, in the white space
+    // between "Net control" and End Net (Jerry's pick). Scrolled down, it floats at the top of the screen as before.
+    echo '<div id="syncnote" class="syncnote" role="status" aria-live="polite" hidden></div>';
+    echo '<form method="post" onsubmit="return confirm(\'End the net now?\')">' . $tok . '<button name="do" value="end" class="end">End Net</button></form></section>';
     // the page settings, right under the net's name: one neat list, label / On or Off / button
     echo '<div class="box settings">';
     $merge = !isset($net['merge']) || $net['merge'];
@@ -375,7 +379,6 @@ if (!$in) {
     echo '</div>';
     echo '<form method="post" class="box regbox" id="regs">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF"><div id="regin">' . regulars_html($ROWS) . '</div></form>';
     echo '<section id="live" data-net="' . h($net['id']) . '" data-sync="' . h(json_encode(nl_sync_info($net))) . '">' . $live . '</section>';
-    echo '<div id="syncnote" class="syncnote" role="status" aria-live="polite" hidden></div>';
     // fill-in list for the call sign boxes: everyone seen in earlier nets
     echo '<datalist id="calls">';
     foreach (nl_known() as $c => $v) echo '<option value="' . h($c) . '">' . h(trim($v['name'] . ', ' . $v['loc'], ', ')) . '</option>';
@@ -482,11 +485,15 @@ if ($net) { ?>
       o.start(); o.stop(ac.currentTime + 0.25);
     } catch (e) {}
   }
+  // 0.8.21: a station that just linked in is bright yellow for 5 seconds (kept through the list's redraws),
+  // then pale yellow at the top of the list until Check in
+  var brightUntil = {};
   function justIn() {
-    var now = {}, fresh = false, who = [];
+    var now = {}, fresh = false, who = [], t = Date.now();
     document.querySelectorAll('#live tr.justin').forEach(function (tr) {
       var k = tr.getAttribute('data-k'); now[k] = 1;
-      if (seen && !seen[k]) { fresh = true; tr.classList.add('flash'); who.push(tr); }
+      if (seen && !seen[k]) { fresh = true; who.push(tr); brightUntil[k] = t + 5000; setTimeout(justIn, 5100); }
+      tr.classList.toggle('flash', (brightUntil[k] || 0) > t);
     });
     if (fresh && snd) beep();
     if (who.length) joined(who);
@@ -503,15 +510,37 @@ if ($net) { ?>
     rows.forEach(function (tr) {
       var d = document.createElement('span'), b = document.createElement('b');
       b.textContent = tr.getAttribute('data-c') || 'A station';   // no call sign known yet: the node number shows in ( )
-      d.appendChild(b);
       var n = tr.getAttribute('data-n') || '', v = tr.getAttribute('data-v') || '';
-      d.appendChild(document.createTextNode((n ? ' ' + n : '') + ' just connected to the ' + net + (v ? ' (' + v + ')' : '')));
+      var tx = document.createElement('span'); tx.style.display = 'inline';
+      // 0.8.21: the line number they are on in the list (Jerry's ask), beside the call sign
+      var no = tr.cells && tr.cells[0] ? tr.cells[0].textContent.trim() : '';
+      if (/^[0-9]+$/.test(no)) { var ln = document.createElement('span'); ln.className = 'ln'; ln.textContent = 'Line ' + no; tx.appendChild(ln); tx.appendChild(document.createTextNode(' ')); }
+      tx.appendChild(b);
+      tx.appendChild(document.createTextNode((n ? ' ' + n : '') + ' just connected to the ' + net + (v ? ' (' + v + ')' : '')));
+      d.appendChild(tx);
+      // 0.8.21: "Show line" takes the page to their line (it stays in its place in the list) and lights it up
+      var k = tr.getAttribute('data-k'), go = document.createElement('button');
+      go.type = 'button'; go.className = 'go'; go.textContent = 'Show line';
+      go.addEventListener('click', function () {
+        var r = null; document.querySelectorAll('#live tr.justin, #live tr[data-k]').forEach(function (x) { if (!r && x.getAttribute('data-k') === k) r = x; });
+        if (r) { r.scrollIntoView({ block: 'center', behavior: 'smooth' }); brightUntil[k] = Date.now() + 3000; justIn(); setTimeout(justIn, 3100); }
+      });
+      d.appendChild(go);
       j.appendChild(d);
       while (j.children.length > 4) j.removeChild(j.firstChild);   // more than 4 at once: the newest 4 (the notice stays in its space)
       setTimeout(function () { d.remove(); if (!j.firstChild) j.hidden = true; }, 5000);
     });
     j.hidden = !j.firstChild;
+    floatJoined();
   }
+  // 0.8.21: scrolled down so the space under End Net is off the screen: the notice floats at the top of the screen
+  function floatJoined() {
+    var j = document.getElementById('joined'), s = document.querySelector('.box.settings'); if (!j || !s) return;
+    j.classList.toggle('float', s.getBoundingClientRect().bottom < 0);
+    var r = document.querySelector('.box.running'), n = document.getElementById('syncnote');   // the blue note: in the net box, or floating when it is off the screen
+    if (r && n) n.classList.toggle('float', r.getBoundingClientRect().bottom < 0);
+  }
+  addEventListener('scroll', floatJoined, { passive: true });
   // 0.8.3: after an RF Add the page goes down to that station's line and lights it up for 2 seconds.
   // The cursor still waits in the RF box (without scrolling back up), ready for the next call sign.
   var goCall = '', goUntil = 0;
@@ -598,7 +627,7 @@ if ($net) { ?>
     if (d < 0 && n === (parseInt(b.textContent, 10) || 0)) return;   // already 0
     b.textContent = n; f.querySelector('button.tv').classList.toggle('has', n > 0); m.disabled = n === 0;
     f.querySelector('button.tv').classList.remove('pop'); void f.offsetWidth; if (d > 0) f.querySelector('button.tv').classList.add('pop');
-    if (d > 0) { var tb = f.querySelector('button.tv'); if (!tb.classList.contains('recent')) { tb.classList.add('recent'); tb.setAttribute('data-left', '20'); tvBlue(); } }
+    if (d > 0) { var tb = f.querySelector('button.tv'); if (!tb.classList.contains('recent')) { tb.classList.add('recent'); tb.setAttribute('data-left', '15'); tvBlue(); } }
     else f.querySelector('button.tv').classList.remove('recent');
     var p = new URLSearchParams(new FormData(f)); p.set('d', d); p.set('ajax', '1');
     tvBusy++; tvGen++;
@@ -609,15 +638,15 @@ if ($net) { ?>
         if (j.out) {   // 0.8.17: that station was checked out (on another screen): no point, the button goes at the next refresh
           b.textContent = j.score; f.querySelector('button.tv').classList.toggle('has', j.score > 0); f.querySelector('button.tv').classList.remove('recent'); m.disabled = !j.score;
           tvNote(f.querySelector('input[name=call]').value + ' is checked out, so no more trivia points. The points they have are kept.');
-        } else if (j.dup) {   // 0.8.6: someone (here or on another screen) already gave this point in the last 20 seconds
+        } else if (j.dup) {   // 0.8.6: someone (here or on another screen) already gave this point in the last 15 seconds
           b.textContent = j.score; f.querySelector('button.tv').classList.toggle('has', j.score > 0); m.disabled = !j.score;
-          tvNote(f.querySelector('input[name=call]').value + ' already got that point (tapped in the last 20 seconds). Counted once. Wait 20 seconds for the next answer.');
+          tvNote(f.querySelector('input[name=call]').value + ' already got that point (tapped in the last 15 seconds). Counted once. Wait 15 seconds for the next answer.');
         }
       })
       .catch(function () { alertTv(); })
       .then(function () { tvBusy--; if (!tvBusy) refresh(); });
   });
-  // 0.8.7: a trivia button stays blue for the 20 seconds after a point (given here or on another screen),
+  // 0.8.7: a trivia button stays blue for the 15 seconds after a point (given here or on another screen),
   // so everyone sees that answer already counted. The node says how many seconds are left (data-left).
   function tvBlue() {
     live.querySelectorAll('button.tv.recent[data-left]').forEach(function (bt) {
@@ -627,7 +656,7 @@ if ($net) { ?>
     });
   }
   function tvNote(t) {
-    var n = document.getElementById('syncnote'); n.textContent = t; n.hidden = false;
+    var n = document.getElementById('syncnote'); n.textContent = t; n.hidden = false; floatJoined();
     clearTimeout(noteT); noteT = setTimeout(function () { n.hidden = true; }, 4000);
   }
   function alertTv() {
@@ -656,7 +685,15 @@ if ($net) { ?>
     s.value = me;
   }, true);
   try { var st = sessionStorage.getItem(revKey); if (st !== null && /^[0-9]+$/.test(st)) lastRev = parseInt(st, 10); } catch (e) {}
-  var WHAT = { add: 'Added', 'in': 'Checked in', out: 'Checked out', undo: 'Check-in taken back', del: 'Deleted', trivia: 'Trivia point given', untrivia: 'Trivia point taken back' };
+  // 0.8.21: the note says plainly what happened to whom, with the station's name and (trivia) the new score,
+  // like "KD4ABC Alan was given a trivia point (now 5)" (Jerry's wording)
+  var WHAT = { add: 'was added', 'in': 'was checked in', out: 'was checked out', undo: 'check-in was taken back', del: 'was deleted', trivia: 'was given a trivia point', untrivia: 'had a trivia point taken back' };
+  function who(c, what) {
+    var tr = null; live.querySelectorAll('tr[data-c]').forEach(function (r) { if (!tr && plain(r.getAttribute('data-c')) === c) tr = r; });
+    var nm = tr && tr.querySelector('td.endc small') ? ' ' + tr.querySelector('td.endc small').textContent : '';
+    var sc = (what === 'trivia' || what === 'untrivia') && tr && tr.querySelector('button.tv b') ? ' (now ' + tr.querySelector('button.tv b').textContent + ')' : '';
+    return [c + nm, sc];
+  }
   function plain(c) { return String(c || '').toUpperCase().split(/[\s\/,]/)[0].replace(/-[A-Z0-9]{1,2}$/, ''); }
   function applyFlash() {
     var now = Date.now();
@@ -672,7 +709,8 @@ if ($net) { ?>
     if (s.on) (s.chg || []).forEach(function (c) {
       if (!c || c[0] <= mine || c[1] === me) return;
       if (c[3] !== 'del') flashUntil[c[2]] = Date.now() + 2200;
-      said.push((WHAT[c[3]] || 'Changed') + ' by another controller: ' + c[2]);
+      var w = who(c[2], c[3]);
+      said.push(w[0] + ' ' + (WHAT[c[3]] || 'was changed') + w[1]);
     });
     lastRev = s.rev;
     try { sessionStorage.setItem(revKey, String(lastRev)); } catch (e) {}
@@ -680,8 +718,8 @@ if ($net) { ?>
     if (said.length) {
       var n = document.getElementById('syncnote');
       n.textContent = said.slice(-3).join(' \u00b7 ') + (said.length > 3 ? ' (and ' + (said.length - 3) + ' more)' : '');
-      n.hidden = false; clearTimeout(noteT);
-      noteT = setTimeout(function () { n.hidden = true; }, 4000);
+      n.hidden = false; floatJoined(); clearTimeout(noteT);
+      noteT = setTimeout(function () { n.hidden = true; }, 6000);   // 0.8.21: 6 seconds (was 4)
       setTimeout(applyFlash, 2300);   // take the outline off again
     }
   }
