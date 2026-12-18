@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.8.20"
+VERSION="0.8.21"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -514,7 +514,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.8.20';
+const NL_VERSION = '0.8.21';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -530,7 +530,6 @@ define('NL_QRZ_URL', getenv('NL_TEST_QRZ_URL') ?: 'https://xmldata.qrz.com/xml/c
 define('NL_HAMDB_URL', getenv('NL_TEST_HAMDB_URL') ?: 'https://api.hamdb.org');
 const NL_LOOKUP_SECS = 4;                          // each online question is given up after this many seconds
 const NL_ID_RE = '/^[0-9]{8}-[0-9]{6}$/';
-const NL_JUSTIN_SECS = 30;    // how long a station that just linked stays highlighted (0.8.11: was 120)
 const NL_TRIVIA_GAP = 20;     // 0.8.6 (20 s since 0.8.17): a second +1 for the same call sign within 20 seconds (from any screen) is not counted
 const NL_EVERY_GRACE = 15;    // stations seen in the first 15 seconds were already there at Start Net
 
@@ -818,11 +817,11 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
     foreach ($rows as &$x) { $c = nl_callsign($x['call']); $x['new'] = $prev && $c !== '' && !isset($prev[$c]); } unset($x);
     if ($merge === null) $merge = !isset($net['merge']) || $net['merge'];   // one line per call sign unless switched off
     if ($merge) $rows = nl_merge_rows($rows);
-    // "Just in": linked AFTER the net started (not there at Start Net), in the last 2 minutes, still linked,
-    // and not checked in yet. Only while the net runs.
+    // "Just in": linked AFTER the net started (not there at Start Net), still linked, and not checked in yet.
+    // Only while the net runs. 0.8.21: no time limit any more: the line stays pale yellow at the top of the
+    // list until net control taps Check in (or the station unlinks).
     foreach ($rows as &$x)
-        $x['justin'] = !$end && !$x['hand'] && $x['on'] && !$x['ci'] && $x['lastin'] > $start + NL_EVERY_GRACE
-                       && time() - $x['lastin'] <= NL_JUSTIN_SECS;
+        $x['justin'] = !$end && !$x['hand'] && $x['on'] && !$x['ci'] && $x['lastin'] > $start + NL_EVERY_GRACE;
     unset($x);
     return ['rows' => $rows, 'gaps' => $gaps];
 }
@@ -1048,10 +1047,10 @@ function nl_trivia_move(array &$net, $from, $to) {
     $net['trivia'][$t] = min(999, nl_trivia_score($net, $t) + nl_trivia_score($net, $f));
     unset($net['trivia'][$f]);
 }
-// Leaders, best first: [[place, call, name, score], ...] for the top 3 places. Ties share a place
-// (two at 5 are both 1st, the next is 3rd) and a tie at 3rd place shows everyone in it.
+// Leaders, best first: [[place, call, name, score], ...] for the top 4 places (3 before 0.8.21). Ties share a place
+// (two at 5 are both 1st, the next is 3rd) and a tie at the last place shows everyone in it.
 // $rows (the net's roster lines) gives names and leaves out call signs deleted from the list.
-function nl_trivia_leaders(array $net, ?array $rows = null, $places = 3) {
+function nl_trivia_leaders(array $net, ?array $rows = null, $places = 4) {
     $names = []; $on = null;
     if ($rows !== null) { $on = []; foreach ($rows as $x) if (($c = nl_callsign($x['call'] ?? '')) !== '') { $on[$c] = 1; if (($x['name'] ?? '') !== '' && !isset($names[$c])) $names[$c] = $x['name']; } }
     $s = [];
@@ -1077,7 +1076,7 @@ function nl_trivia_box(array $net, array $rows) {
     $pts = function ($n) { return $n . ' correct'; };
     $o .= '<p class="trivia-win">' . ($ended ? (count($win) > 1 ? 'Tie! Winners: ' : 'Winner: ') : (count($win) > 1 ? 'Tied for the lead: ' : 'Winning now: '))
         . implode(', ', array_map($who, $win)) . ' with ' . $pts($win[0][3]) . '</p><ol class="trivia-top">';
-    $ord = [1 => '1st', 2 => '2nd', 3 => '3rd'];
+    $ord = [1 => '1st', 2 => '2nd', 3 => '3rd', 4 => '4th'];
     foreach ($l as $x) $o .= '<li><span class="pl">' . $ord[$x[0]] . '</span> ' . $who($x) . ' <span class="sc">' . $pts($x[3]) . '</span></li>';
     return $o . '</ol></div>';
 }
@@ -1512,6 +1511,13 @@ function live_table(array $net) {
     $myRegs = nl_my_regulars();   // 0.8.14: the Edit box shows whether a station is on My regulars
     $tv = nl_trivia_on();
     if (nl_sort_mode() === 'name') $rows = nl_sort_by_name($rows);
+    // 0.8.21: stations that linked in after the net started and are not checked in yet go to the top of the
+    // list (newest first), so net control sees who it is. Tapping Check in puts the line back in its place.
+    $ji = array_values(array_filter($rows, function ($x) { return !empty($x['justin']); }));
+    if ($ji) {
+        usort($ji, function ($a, $b) { return $b['lastin'] <=> $a['lastin']; });
+        $rows = array_merge($ji, array_values(array_filter($rows, function ($x) { return empty($x['justin']); })));
+    }
     $on = 0; $ci = 0; $nw = 0; foreach ($rows as $x) { if ($x['on'] || !empty($x['linked'])) $on++; if ($x['ci']) $ci++; if (!empty($x['new'])) $nw++; }
     ob_start();
     echo '<p class="count"><b>' . $ci . '</b> checked in, <b>' . $on . '</b> linked now, <b>' . count($rows) . '</b> stations in all' . ($nw ? ', <b class="newc">' . $nw . ' new</b>' : '') . '. Updated ' . h(date('g:i:s A')) . '.</p>';
@@ -1536,7 +1542,7 @@ function live_table(array $net) {
         elseif ($x['ci']) $cib = '<form method="post">' . $rfa . '<input type="hidden" name="out" value="1"><button class="ci yes" title="Checked in. Tap to check out">&#10003; In<small>tap = out</small></button></form>';
         else $cib = '<form method="post">' . $tok . '<input type="hidden" name="on" value="1"><button class="ci">Check in</button></form>';
         if (!empty($x['new'])) $call .= ' <span class="newtag">New</span>';
-        if (!empty($x['justin'])) $call .= ' <span class="justtag">Just in</span>';
+        if (!empty($x['justin'])) $call .= ' <span class="justtag">Just in: tap Check in</span>';
         // a typed-in line with no name or town that was not asked about yet: the page looks it up in the background
         $lkk = ($x['hand'] && empty($x['lk']) && nl_callsign($x['call']) !== '' && ($x['name'] === '' || $x['loc'] === '')) ? implode(',', array_filter($x['keys'], function ($k) { return $k[0] === 'w'; })) : '';
         echo '<tr' . ($lkk !== '' ? ' data-lk="' . h($lkk) . '"' : '') . ' class="' . $cls . ($x['ci'] ? ' isci' : '') . (!empty($x['new']) ? ' isnew' : '') . (!empty($x['justin']) ? ' justin" data-n="' . h($x['name']) . '" data-v="' . h($x['echolink'] ? 'EchoLink' : (ctype_digit((string)$x['node']) && $x['node'] !== '' ? 'AllStar ' . $x['node'] : $x['via'])) : '') . '" data-k="' . h(implode(',', $x['keys'])) . '" data-c="' . h(strtoupper($x['call'])) . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
@@ -1743,11 +1749,15 @@ if ($net) { ?>
       o.start(); o.stop(ac.currentTime + 0.25);
     } catch (e) {}
   }
+  // 0.8.21: a station that just linked in is bright yellow for 5 seconds (kept through the list's redraws),
+  // then pale yellow at the top of the list until Check in
+  var brightUntil = {};
   function justIn() {
-    var now = {}, fresh = false, who = [];
+    var now = {}, fresh = false, who = [], t = Date.now();
     document.querySelectorAll('#live tr.justin').forEach(function (tr) {
       var k = tr.getAttribute('data-k'); now[k] = 1;
-      if (seen && !seen[k]) { fresh = true; tr.classList.add('flash'); who.push(tr); }
+      if (seen && !seen[k]) { fresh = true; who.push(tr); brightUntil[k] = t + 5000; setTimeout(justIn, 5100); }
+      tr.classList.toggle('flash', (brightUntil[k] || 0) > t);
     });
     if (fresh && snd) beep();
     if (who.length) joined(who);
@@ -2192,8 +2202,11 @@ form.inl { display: inline; }
 .list tr.isnew td:first-child { box-shadow: inset 5px 0 0 #1565c0; }   /* New: blue tag and a blue bar */
 .justtag { display: inline-block; background: #f2b705; color: #3d2e00; font-size: .7em; font-weight: 700; padding: .1em .45em; border-radius: 4px; vertical-align: middle; }
 .list tr.justin td { background: #fff6c2; }
-.list tr.justin.flash td { animation: nlflash 1s ease-in-out 3; }
-@keyframes nlflash { 50% { background: #ffd84d; } }
+.list tr.justin td:first-child { box-shadow: inset 6px 0 0 #f2b705; }
+/* 0.8.21: the first 5 seconds: bright yellow with a gold edge all around, then pale yellow until Check in */
+.list tr.justin.flash td { background: #ffd84d; border-top: 3px solid #c99700; border-bottom: 3px solid #c99700; }
+.list tr.justin.flash td:first-child { border-left: 3px solid #c99700; }
+.list tr.justin.flash td:last-child { border-right: 3px solid #c99700; }
 .newc { color: #1565c0; }
 .search { display: flex; gap: .5em; align-items: center; margin-bottom: .6em; }
 h2.sec { margin-top: 1.2em; }

@@ -66,11 +66,23 @@ async function waitShown(p) { for (let i = 0; i < 60; i++) { const t = await sho
       return j.top >= s.top && j.bottom <= s.bottom && j.left > s.left + s.width / 3 && j.top > e.bottom ? true : JSON.stringify([j, s, e].map(r => [r.left, r.top, r.right, r.bottom].map(Math.round))); });
     ok(pos === true, 'computer: notice sits in the blank space under End Net' + (pos === true ? '' : ' ' + pos));
     ok(await p.evaluate(() => { const tr = document.querySelector('#live tr[data-c="KD4HZN"]'); return !!tr && !tr.classList.contains('isci'); }), 'their line is on the list, not checked in (Check in still needed)');
+    // 0.8.21: their line is at the top of the list, bright for 5 seconds, then pale yellow until Check in
+    const top = () => p.evaluate(() => { const tr = document.querySelector('#live tbody tr'); return tr ? tr.getAttribute('data-c') + ' ' + tr.className : ''; });
+    ok(/^KD4HZN .*justin.*flash/.test(await top()), 'new station: first line of the list, bright yellow (' + await top() + ')');
     await p.waitForTimeout(3300); ok(await shown(p) !== '', 'notice still up after 3 seconds'); await p.waitForTimeout(2000);
     ok(await shown(p) === '', 'notice gone after 5 seconds');
+    await p.waitForTimeout(500);
+    const t2 = await top();
+    ok(/^KD4HZN .*justin/.test(t2) && !/flash/.test(t2), 'after 5 seconds: still on top, pale yellow (' + t2 + ')');
+    ok(await p.evaluate(() => /Just in: tap Check in/.test(document.querySelector('#live tbody tr').textContent)), 'tag says Just in: tap Check in');
 
     ok(/KD4HZN/.test(tp), 'phone: notice shows too');
     ok(await ph.evaluate(() => { const j = document.getElementById('joined').getBoundingClientRect(); return j.right <= innerWidth + 1 && j.left >= 0; }), 'phone: notice fits the screen');
+
+    // tapping Check in puts the line back in its place (no longer yellow)
+    await Promise.all([p.waitForNavigation(), p.click('#live tr[data-c="KD4HZN"] button.ci')]);
+    await p.waitForTimeout(300);
+    ok(await p.evaluate(() => { const tr = document.querySelector('#live tr[data-c="KD4HZN"]'); return !!tr && !tr.classList.contains('justin') && tr.classList.contains('isci'); }), 'after Check in: line no longer yellow, checked in');
 
     // 0.8.19: two stations close together: stacked, each keeps its own 5 seconds (this screen refreshes every second)
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 800 } });

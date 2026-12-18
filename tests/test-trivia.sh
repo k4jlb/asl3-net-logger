@@ -102,6 +102,12 @@ tap W1AW >/dev/null
 v=$(php -r '$d = json_decode($argv[1], true); echo $d["trivia"];' "$(page index.php 'part=table')")
 [[ $v == *'Winning now: <b>W1AW</b> Hiram Maxim with 3 correct'* ]] && ok "leaders: one clear leader" || bad "leaders: one clear leader ($v)"
 
+# 0.8.21: 4 places (5 scores: the 5th is left out; a tie at 4th shows both)
+v=$(php -r 'require $argv[1]; $t = ["AA1A" => 5, "BB2B" => 4, "CC3C" => 3, "DD4D" => 2, "EE5E" => 1]; echo nl_trivia_box(["trivia" => $t], array_map(function ($c) { return ["call" => $c]; }, array_keys($t)));' "$T/web/common.php")
+[[ $v == *'3rd</span> <b>CC3C</b>'*'4th</span> <b>DD4D</b>'* && $v != *'EE5E'* ]] && ok "leaders: 4 places, 5th left out" || bad "leaders: 4 places ($v)"
+v=$(php -r 'require $argv[1]; $t = ["AA1A" => 5, "BB2B" => 4, "CC3C" => 3, "DD4D" => 2, "EE5E" => 2]; echo nl_trivia_box(["trivia" => $t], array_map(function ($c) { return ["call" => $c]; }, array_keys($t)));' "$T/web/common.php")
+[[ $v == *'4th</span> <b>DD4D</b>'*'4th</span> <b>EE5E</b>'* ]] && ok "leaders: tie at 4th shows both" || bad "leaders: tie at 4th ($v)"
+
 # 3. the full page has the leaders box near the top and the on/off switch
 o=$(page index.php '')
 [[ $o == *'id="trivbox"><div class="trivia-box">'* ]] && ok "leaders box on the page" || bad "leaders box on the page"
