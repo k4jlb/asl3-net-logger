@@ -345,18 +345,9 @@ if (!$in) {
     echo '<label>Password <input type="password" name="pw" autofocus autocomplete="current-password"></label> <button>Log in</button></form>';
 } elseif ($net) {
     $mins = (int)floor((time() - $net['start']) / 60);
-    echo '<section class="box running"><h2>' . h($net['name']) . '</h2>';
-    echo '<p>Started ' . h(date('D M j, g:i A', $net['start'])) . ' on node ' . h($net['node']) . ' (' . $mins . ' min ago)';
-    if (!empty($net['netcontrol'])) echo '. Net control: <b>' . h($net['netcontrol']) . '</b>';
-    echo '.</p>';
-    // 0.8.0 blue note (a helper's change, a trivia point already given): 0.8.21 shows it here, in the white space
-    // between "Net control" and End Net (Jerry's pick). Scrolled down, it floats at the top of the screen as before.
-    echo '<div id="syncnote" class="syncnote" role="status" aria-live="polite" hidden></div>';
-    // 0.8.22: who is talking right now (stations linked straight to the node only), green, in the same white space
-    echo '<div id="talknow" class="talknow" hidden></div>';
-    echo '<form method="post" onsubmit="return confirm(\'End the net now?\')">' . $tok . '<button name="do" value="end" class="end">End Net</button></form></section>';
-    // the page settings, right under the net's name: one neat list, label / On or Off / button
-    echo '<div class="box settings">';
+    // the page settings. 0.8.23: one thin line in small print at the very top (Jerry's pick), so the net box,
+    // RF check-in, Search and Trivia leaders under it can all stay on the screen
+    echo '<div class="box settings" aria-label="Settings">';
     $merge = !isset($net['merge']) || $net['merge'];
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="merge"><input type="hidden" name="on" value="' . ($merge ? '' : '1') . '">';
     echo 'One line per call sign: <b>' . ($merge ? 'On' : 'Off') . '</b> <button class="small">' . ($merge ? 'Show every node' : 'Turn on') . '</button></form>';
@@ -372,9 +363,22 @@ if (!$in) {
     $byName = nl_sort_mode() === 'name';
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="sort"><input type="hidden" name="by" value="' . ($byName ? 'time' : 'name') . '">';
     echo 'Sort: <b>' . ($byName ? 'by first name (A to Z)' : 'order they came in') . '</b> <button class="small">' . ($byName ? 'Sort by time in' : 'Sort by first name') . '</button></form>';
-    // 0.8.18: "just connected" notice (AllStar / EchoLink only), shown 5 seconds (3 in 0.8.18) in the blank space at the right
+    echo '</div>';
+    echo '<div class="stick">';
+    echo '<section class="box running"><h2>' . h($net['name']) . '</h2>';
+    echo '<p>Started ' . h(date('D M j, g:i A', $net['start'])) . ' on node ' . h($net['node']) . ' (' . $mins . ' min ago)';
+    if (!empty($net['netcontrol'])) echo '. Net control: <b>' . h($net['netcontrol']) . '</b>';
+    echo '.</p>';
+    // 0.8.0 blue note (a helper's change, a trivia point already given): 0.8.21 shows it here, in the white space
+    // between "Net control" and End Net (Jerry's pick). Scrolled down, it floats at the top of the screen as before.
+    // 0.8.23: all the notes (blue, green, yellow) sit together in the white space between "Net control" and End Net,
+    // and this box stays on the screen with RF check-in, Search and Trivia leaders
+    echo '<div class="notes">';
+    echo '<div id="syncnote" class="syncnote" role="status" aria-live="polite" hidden></div>';
+    // 0.8.18: "just connected" notice (AllStar / EchoLink only), 5 seconds, yellow since 0.8.21
     echo '<p id="joined" class="joined" role="status" hidden></p>';
     echo '</div>';
+    echo '<form method="post" onsubmit="return confirm(\'End the net now?\')">' . $tok . '<button name="do" value="end" class="end">End Net</button></form></section>';
     $live = live_table($net);
     // 0.8.3: RF check-in, Search call sign (half as wide) and Trivia leaders side by side (one under the other on a phone)
     echo '<div class="pair">';
@@ -388,6 +392,7 @@ if (!$in) {
     // who is winning the trivia (refreshed with the list)
     echo '<section class="box trivia" id="trivbox">' . (nl_trivia_on() ? nl_trivia_box($net, $ROWS) : '') . '</section>';
     echo '</div>';
+    echo '</div>';   // .stick
     echo '<form method="post" class="box regbox" id="regs">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF"><div id="regin">' . regulars_html($ROWS) . '</div></form>';
     echo '<section id="live" data-net="' . h($net['id']) . '" data-sync="' . h(json_encode(nl_sync_info($net))) . '">' . $live . '</section>';
     // fill-in list for the call sign boxes: everyone seen in earlier nets
@@ -546,17 +551,15 @@ if ($net) { ?>
   }
   // 0.8.21: scrolled down so the space under End Net is off the screen: the notice floats at the top of the screen
   function floatJoined() {
-    var j = document.getElementById('joined'), s = document.querySelector('.box.settings'); if (!j || !s) return;
+    var j = document.getElementById('joined'), s = document.querySelector('.box.running'); if (!j || !s) return;   // 0.8.23: the notes live in the net box now
     j.classList.toggle('float', s.getBoundingClientRect().bottom < 0);
     var r = document.querySelector('.box.running'), n = document.getElementById('syncnote');   // the blue note: in the net box, or floating when it is off the screen
     if (r && n) n.classList.toggle('float', r.getBoundingClientRect().bottom < 0);
-    var tk = document.getElementById('talknow');   // 0.8.22: the green "Talking now" bar too
-    if (r && tk) tk.classList.toggle('float', r.getBoundingClientRect().bottom < 0);
   }
   addEventListener('scroll', floatJoined, { passive: true });
   // 0.8.22: who is talking. About once a second the page asks which stations linked STRAIGHT to the node are
   // keyed up (never a hub or anyone behind one: the node cannot tell who that is). Their line turns green with
-  // a "Talking" tag, and a green bar next to End Net names them with their line number. When someone starts
+  // a "Talking" tag for 5 seconds, then fades (0.8.23: the green bar at the top is gone). When someone starts
   // talking, the page goes to their line, but only if nobody touched the page in the last 5 seconds (so it
   // never moves while you type or tap). "Go to who is talking" turns that off on this phone/computer.
   var talkK = [], talkGo = localStorage.getItem('nlTalkGo') !== 'off', lastTouch = 0, talkBusy = false;
@@ -564,32 +567,26 @@ if ($net) { ?>
   function showTgo() { document.getElementById('tgostate').textContent = talkGo ? 'On' : 'Off'; document.getElementById('tgobtn').textContent = talkGo ? 'Turn off' : 'Turn on'; }
   document.getElementById('tgobtn').addEventListener('click', function () { talkGo = !talkGo; localStorage.setItem('nlTalkGo', talkGo ? 'on' : 'off'); showTgo(); });
   showTgo();
+  // 0.8.23 (Jerry's pick): no bar at the top. When someone keys up, their line is green with the Talking tag
+  // for 5 seconds, then the green fades out (in about 1.5 seconds) even if they are still talking. Each new
+  // key-up starts it again. The page goes to their line as before.
+  var talkFrom = {}, TALK_MS = 6500;
   function applyTalk(fresh) {
-    var bar = document.getElementById('talknow'); if (!bar) return;
-    var who = [], jump = null;
+    var t = Date.now(), jump = null;
+    fresh.forEach(function (k) { talkFrom[k] = t; });
+    Object.keys(talkFrom).forEach(function (k) { if (talkK.indexOf(k) < 0) delete talkFrom[k]; });
     document.querySelectorAll('#live tr[data-k]').forEach(function (tr) {
-      var ks = (tr.getAttribute('data-k') || '').split(','), on = ks.some(function (k) { return talkK.indexOf(k) >= 0; });
+      var ks = (tr.getAttribute('data-k') || '').split(','), from = 0;
+      ks.forEach(function (k) { if (talkFrom[k] && t - talkFrom[k] < TALK_MS) from = Math.max(from, talkFrom[k]); });
+      var on = from > 0;
+      if (on && !tr.classList.contains('talking')) tr.style.setProperty('--tk', -(t - from) + 'ms');   // a redrawn line picks up where it was
       tr.classList.toggle('talking', on);
       var tag = tr.querySelector('.talktag');
       if (on && !tag) { tag = document.createElement('span'); tag.className = 'talktag'; tag.textContent = '\uD83C\uDF99 Talking'; tr.cells[2].appendChild(tag); }
       if (!on && tag) tag.remove();
-      if (!on) return;
-      who.push(tr);
-      if (!jump && ks.some(function (k) { return fresh.indexOf(k) >= 0; })) jump = tr;
+      if (on && !jump && ks.some(function (k) { return fresh.indexOf(k) >= 0; })) jump = tr;
     });
-    bar.textContent = '';
-    who.slice(0, 3).forEach(function (tr) {
-      var d = document.createElement('span'), ln = document.createElement('b'), sm = tr.querySelector('td.endc small');
-      d.appendChild(document.createTextNode('\uD83C\uDF99 Talking now: '));
-      ln.className = 'ln'; ln.textContent = 'Line ' + tr.cells[0].textContent.trim(); d.appendChild(ln);
-      var via = tr.cells[5] ? tr.cells[5].textContent.trim() : '';
-      if (/^[0-9]+$/.test(via)) via = 'AllStar ' + via;
-      d.appendChild(document.createTextNode(' ' + (tr.getAttribute('data-c') || 'A station') + (sm ? ' ' + sm.textContent : '') + (via ? ' (' + via + ')' : '')));
-      bar.appendChild(d);
-    });
-    bar.hidden = !who.length;
-    floatJoined();
-    if (jump && fresh.length && talkGo && Date.now() - lastTouch > 5000 && !ed.open) jump.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (jump && talkGo && t - lastTouch > 5000 && !ed.open) jump.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
   function talk() {
     if (talkBusy || document.hidden) return;

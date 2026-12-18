@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.8.22"
+VERSION="0.8.23"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -571,7 +571,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.8.22';
+const NL_VERSION = '0.8.23';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -1678,18 +1678,9 @@ if (!$in) {
     echo '<label>Password <input type="password" name="pw" autofocus autocomplete="current-password"></label> <button>Log in</button></form>';
 } elseif ($net) {
     $mins = (int)floor((time() - $net['start']) / 60);
-    echo '<section class="box running"><h2>' . h($net['name']) . '</h2>';
-    echo '<p>Started ' . h(date('D M j, g:i A', $net['start'])) . ' on node ' . h($net['node']) . ' (' . $mins . ' min ago)';
-    if (!empty($net['netcontrol'])) echo '. Net control: <b>' . h($net['netcontrol']) . '</b>';
-    echo '.</p>';
-    // 0.8.0 blue note (a helper's change, a trivia point already given): 0.8.21 shows it here, in the white space
-    // between "Net control" and End Net (Jerry's pick). Scrolled down, it floats at the top of the screen as before.
-    echo '<div id="syncnote" class="syncnote" role="status" aria-live="polite" hidden></div>';
-    // 0.8.22: who is talking right now (stations linked straight to the node only), green, in the same white space
-    echo '<div id="talknow" class="talknow" hidden></div>';
-    echo '<form method="post" onsubmit="return confirm(\'End the net now?\')">' . $tok . '<button name="do" value="end" class="end">End Net</button></form></section>';
-    // the page settings, right under the net's name: one neat list, label / On or Off / button
-    echo '<div class="box settings">';
+    // the page settings. 0.8.23: one thin line in small print at the very top (Jerry's pick), so the net box,
+    // RF check-in, Search and Trivia leaders under it can all stay on the screen
+    echo '<div class="box settings" aria-label="Settings">';
     $merge = !isset($net['merge']) || $net['merge'];
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="merge"><input type="hidden" name="on" value="' . ($merge ? '' : '1') . '">';
     echo 'One line per call sign: <b>' . ($merge ? 'On' : 'Off') . '</b> <button class="small">' . ($merge ? 'Show every node' : 'Turn on') . '</button></form>';
@@ -1705,9 +1696,22 @@ if (!$in) {
     $byName = nl_sort_mode() === 'name';
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="sort"><input type="hidden" name="by" value="' . ($byName ? 'time' : 'name') . '">';
     echo 'Sort: <b>' . ($byName ? 'by first name (A to Z)' : 'order they came in') . '</b> <button class="small">' . ($byName ? 'Sort by time in' : 'Sort by first name') . '</button></form>';
-    // 0.8.18: "just connected" notice (AllStar / EchoLink only), shown 5 seconds (3 in 0.8.18) in the blank space at the right
+    echo '</div>';
+    echo '<div class="stick">';
+    echo '<section class="box running"><h2>' . h($net['name']) . '</h2>';
+    echo '<p>Started ' . h(date('D M j, g:i A', $net['start'])) . ' on node ' . h($net['node']) . ' (' . $mins . ' min ago)';
+    if (!empty($net['netcontrol'])) echo '. Net control: <b>' . h($net['netcontrol']) . '</b>';
+    echo '.</p>';
+    // 0.8.0 blue note (a helper's change, a trivia point already given): 0.8.21 shows it here, in the white space
+    // between "Net control" and End Net (Jerry's pick). Scrolled down, it floats at the top of the screen as before.
+    // 0.8.23: all the notes (blue, green, yellow) sit together in the white space between "Net control" and End Net,
+    // and this box stays on the screen with RF check-in, Search and Trivia leaders
+    echo '<div class="notes">';
+    echo '<div id="syncnote" class="syncnote" role="status" aria-live="polite" hidden></div>';
+    // 0.8.18: "just connected" notice (AllStar / EchoLink only), 5 seconds, yellow since 0.8.21
     echo '<p id="joined" class="joined" role="status" hidden></p>';
     echo '</div>';
+    echo '<form method="post" onsubmit="return confirm(\'End the net now?\')">' . $tok . '<button name="do" value="end" class="end">End Net</button></form></section>';
     $live = live_table($net);
     // 0.8.3: RF check-in, Search call sign (half as wide) and Trivia leaders side by side (one under the other on a phone)
     echo '<div class="pair">';
@@ -1721,6 +1725,7 @@ if (!$in) {
     // who is winning the trivia (refreshed with the list)
     echo '<section class="box trivia" id="trivbox">' . (nl_trivia_on() ? nl_trivia_box($net, $ROWS) : '') . '</section>';
     echo '</div>';
+    echo '</div>';   // .stick
     echo '<form method="post" class="box regbox" id="regs">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF"><div id="regin">' . regulars_html($ROWS) . '</div></form>';
     echo '<section id="live" data-net="' . h($net['id']) . '" data-sync="' . h(json_encode(nl_sync_info($net))) . '">' . $live . '</section>';
     // fill-in list for the call sign boxes: everyone seen in earlier nets
@@ -1879,17 +1884,15 @@ if ($net) { ?>
   }
   // 0.8.21: scrolled down so the space under End Net is off the screen: the notice floats at the top of the screen
   function floatJoined() {
-    var j = document.getElementById('joined'), s = document.querySelector('.box.settings'); if (!j || !s) return;
+    var j = document.getElementById('joined'), s = document.querySelector('.box.running'); if (!j || !s) return;   // 0.8.23: the notes live in the net box now
     j.classList.toggle('float', s.getBoundingClientRect().bottom < 0);
     var r = document.querySelector('.box.running'), n = document.getElementById('syncnote');   // the blue note: in the net box, or floating when it is off the screen
     if (r && n) n.classList.toggle('float', r.getBoundingClientRect().bottom < 0);
-    var tk = document.getElementById('talknow');   // 0.8.22: the green "Talking now" bar too
-    if (r && tk) tk.classList.toggle('float', r.getBoundingClientRect().bottom < 0);
   }
   addEventListener('scroll', floatJoined, { passive: true });
   // 0.8.22: who is talking. About once a second the page asks which stations linked STRAIGHT to the node are
   // keyed up (never a hub or anyone behind one: the node cannot tell who that is). Their line turns green with
-  // a "Talking" tag, and a green bar next to End Net names them with their line number. When someone starts
+  // a "Talking" tag for 5 seconds, then fades (0.8.23: the green bar at the top is gone). When someone starts
   // talking, the page goes to their line, but only if nobody touched the page in the last 5 seconds (so it
   // never moves while you type or tap). "Go to who is talking" turns that off on this phone/computer.
   var talkK = [], talkGo = localStorage.getItem('nlTalkGo') !== 'off', lastTouch = 0, talkBusy = false;
@@ -1897,32 +1900,26 @@ if ($net) { ?>
   function showTgo() { document.getElementById('tgostate').textContent = talkGo ? 'On' : 'Off'; document.getElementById('tgobtn').textContent = talkGo ? 'Turn off' : 'Turn on'; }
   document.getElementById('tgobtn').addEventListener('click', function () { talkGo = !talkGo; localStorage.setItem('nlTalkGo', talkGo ? 'on' : 'off'); showTgo(); });
   showTgo();
+  // 0.8.23 (Jerry's pick): no bar at the top. When someone keys up, their line is green with the Talking tag
+  // for 5 seconds, then the green fades out (in about 1.5 seconds) even if they are still talking. Each new
+  // key-up starts it again. The page goes to their line as before.
+  var talkFrom = {}, TALK_MS = 6500;
   function applyTalk(fresh) {
-    var bar = document.getElementById('talknow'); if (!bar) return;
-    var who = [], jump = null;
+    var t = Date.now(), jump = null;
+    fresh.forEach(function (k) { talkFrom[k] = t; });
+    Object.keys(talkFrom).forEach(function (k) { if (talkK.indexOf(k) < 0) delete talkFrom[k]; });
     document.querySelectorAll('#live tr[data-k]').forEach(function (tr) {
-      var ks = (tr.getAttribute('data-k') || '').split(','), on = ks.some(function (k) { return talkK.indexOf(k) >= 0; });
+      var ks = (tr.getAttribute('data-k') || '').split(','), from = 0;
+      ks.forEach(function (k) { if (talkFrom[k] && t - talkFrom[k] < TALK_MS) from = Math.max(from, talkFrom[k]); });
+      var on = from > 0;
+      if (on && !tr.classList.contains('talking')) tr.style.setProperty('--tk', -(t - from) + 'ms');   // a redrawn line picks up where it was
       tr.classList.toggle('talking', on);
       var tag = tr.querySelector('.talktag');
       if (on && !tag) { tag = document.createElement('span'); tag.className = 'talktag'; tag.textContent = '\uD83C\uDF99 Talking'; tr.cells[2].appendChild(tag); }
       if (!on && tag) tag.remove();
-      if (!on) return;
-      who.push(tr);
-      if (!jump && ks.some(function (k) { return fresh.indexOf(k) >= 0; })) jump = tr;
+      if (on && !jump && ks.some(function (k) { return fresh.indexOf(k) >= 0; })) jump = tr;
     });
-    bar.textContent = '';
-    who.slice(0, 3).forEach(function (tr) {
-      var d = document.createElement('span'), ln = document.createElement('b'), sm = tr.querySelector('td.endc small');
-      d.appendChild(document.createTextNode('\uD83C\uDF99 Talking now: '));
-      ln.className = 'ln'; ln.textContent = 'Line ' + tr.cells[0].textContent.trim(); d.appendChild(ln);
-      var via = tr.cells[5] ? tr.cells[5].textContent.trim() : '';
-      if (/^[0-9]+$/.test(via)) via = 'AllStar ' + via;
-      d.appendChild(document.createTextNode(' ' + (tr.getAttribute('data-c') || 'A station') + (sm ? ' ' + sm.textContent : '') + (via ? ' (' + via + ')' : '')));
-      bar.appendChild(d);
-    });
-    bar.hidden = !who.length;
-    floatJoined();
-    if (jump && fresh.length && talkGo && Date.now() - lastTouch > 5000 && !ed.open) jump.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (jump && talkGo && t - lastTouch > 5000 && !ed.open) jump.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
   function talk() {
     if (talkBusy || document.hidden) return;
@@ -2489,26 +2486,53 @@ button.addreg { background: #fff8e1; color: #1d2330; border: 1px solid #c9a227; 
 /* 0.8.18: "just connected" notice (AllStar / EchoLink), 5 seconds, in the blank space right of the settings */
 .settings { position: relative; }
 /* 0.8.21: yellow like their line, bigger, with a "Show line" button; floats at the top of the screen when scrolled down */
-.joined { grid-column: 1 / -1; order: -1; margin: 0 0 .3em; padding: .55em .9em; border-radius: 10px; background: #ffe680; border: 3px solid #c99700; color: #3d2e00; font-size: 1.3rem; font-weight: 600; }
+.joined { margin: 0; padding: .4em .9em; border-radius: 10px; background: #ffe680; border: 3px solid #c99700; color: #3d2e00; font-size: 1.15rem; font-weight: 600; }
 .joined[hidden] { display: none; }
 .joined span { display: flex; align-items: center; gap: .6em; flex-wrap: wrap; padding: .15em 0; }
 .joined b { font-size: 1.15em; }
 .joined .ln { display: inline-block; background: #1d2330; color: #ffe680; font-size: .85em; font-weight: 700; padding: .05em .5em; border-radius: 6px; vertical-align: .1em; }   /* 0.8.21: the line number */
 .joined button.go { font-size: .8rem; padding: .35em .8em; background: #1d2330; color: #fff; }
 .joined.float { position: fixed !important; z-index: 60; top: .5rem !important; left: 50% !important; right: auto !important; transform: translateX(-50%) !important; max-width: calc(100% - 1rem) !important; width: max-content; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
-@media (min-width: 1100px) {
-  .joined { position: absolute; grid-column: auto; grid-row: auto; right: 1rem; top: 50%; transform: translateY(-50%); margin: 0; width: max-content; max-width: calc(100% - 32rem); }
-}
-/* 0.8.22: who is talking (stations linked straight to the node only): green line with a tag, green bar next to End Net */
-.list tr.talking td { background: #d4f5df !important; }
-.list tr.talking td:first-child { box-shadow: inset 7px 0 0 #1e8e4e; }
+/* 0.8.22: who is talking (stations linked straight to the node only): green line with a tag (0.8.23: about 5 seconds, no bar) */
+/* 0.8.23: green 5 seconds, then it fades out in 1.5 seconds (the line goes back to its own color) */
+.list tr.talking td { animation: nltalk 6.5s linear var(--tk, 0ms) 1 both; }
+@keyframes nltalk { 0%, 77% { background-color: #bdeccc; box-shadow: inset 0 0 0 9999px #bdeccc; } 100% { background-color: transparent; box-shadow: inset 0 0 0 9999px transparent; } }
+.list tr.talking td:first-child { animation-name: nltalk1; }
+@keyframes nltalk1 { 0%, 77% { box-shadow: inset 7px 0 0 #1e8e4e, inset 0 0 0 9999px #bdeccc; } 100% { box-shadow: inset 7px 0 0 transparent, inset 0 0 0 9999px transparent; } }
 .talktag { display: inline-block; background: #1e8e4e; color: #fff; font-size: .72em; font-weight: 700; padding: .12em .5em; border-radius: 10px; vertical-align: middle; margin-left: .3em; }
-.talknow { flex: 1 1 18em; background: #1e8e4e; color: #fff; font-weight: 700; font-size: 1.05rem; padding: .45em 1em; border-radius: 8px; text-align: center; }
-.talknow[hidden] { display: none; }
-.talknow span { display: block; }
-.talknow .ln { display: inline-block; background: #fff; color: #1e8e4e; padding: .02em .45em; border-radius: 6px; }
-.box.running:has(.talknow:not([hidden])) > p:first-of-type { flex: 0 1 auto; }
-.talknow.float { position: fixed; top: 3.2em; left: 50%; transform: translateX(-50%); z-index: 49; max-width: 94vw; width: max-content; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
+
+/* ======================================================================
+   0.8.23: the net box stays on the screen (with RF check-in, Search and Trivia leaders),
+   the settings are one thin line in small print at the very top, and a cleaner look.
+   ====================================================================== */
+.box { border-radius: 10px; box-shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .05); }
+header { box-shadow: 0 2px 6px rgba(16, 24, 40, .25); padding: .55em 1.2em; }
+header h1 { letter-spacing: .01em; }
+/* settings: one thin line, small print */
+.settings { display: flex; flex-wrap: wrap; align-items: center; gap: .3em 1.4em; font-size: .78em; padding: .35em .9em; margin: 0 0 .6em; background: #eef1f5; box-shadow: none; color: #4a5568; }
+.settings .switch { display: inline-flex; align-items: center; gap: .35em; margin: 0; }
+.settings .switch b { color: #1d2330; }
+.settings button.small { font-size: .9em; padding: .15em .6em; }
+/* the part that stays on the screen */
+.stick { position: sticky; top: 0; z-index: 3; background: #e4e8ee; margin: 0 -1em 1em; padding: .4em 1em .5em; border-bottom: 1px solid #d5dbe5; box-shadow: 0 6px 10px -8px rgba(16, 24, 40, .35); }
+.stick .pair { position: static; margin: 0; padding: 0; background: none; }
+.box.running { margin-bottom: .6em; padding: .5em .9em; }
+.box.running > p:first-of-type { flex: 0 1 auto; }
+.box.running .notes { flex: 1 1 20em; display: flex; flex-direction: column; gap: .3em; min-width: 0; }
+.box.running .notes > * { flex: 0 0 auto; }
+.box.running .notes > [hidden] { display: none !important; }
+/* the boxes' titles: small, even, quiet */
+.pair label, .pair .trivia h2 { font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #4a5568; }
+.pair label .row { text-transform: none; letter-spacing: 0; font-size: 1rem; }
+/* the list: a clean header row */
+.list.live { border-radius: 10px; overflow: hidden; box-shadow: 0 1px 2px rgba(16, 24, 40, .06); }
+.list.live th { background: #eef1f5; font-size: .74em; text-transform: uppercase; letter-spacing: .05em; color: #4a5568; }
+.count { font-size: .95em; }
+#live > p.dim { font-size: .85em; }
+@media (max-width: 700px) {
+  .stick { position: static; margin: 0; padding: 0; background: none; border: 0; box-shadow: none; }   /* phone: as before, only Search stays at the top */
+}
+@media print { .stick { position: static; box-shadow: none; border: 0; } .settings { display: none; } }
 NL_EOF_CSS
 }
 

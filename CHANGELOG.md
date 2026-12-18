@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.8.23 (2026-12-18)
+
+- **The top part stays on the screen.** When you scroll down the list, the net box (with End
+  Net and the blue and yellow notes) stays at the top together with RF check-in, Search and
+  Trivia leaders, so you never miss a note. On a phone only Search stays, as before.
+- **Settings are one thin line in small print** at the very top of the page.
+- **All the notes sit in the net box**, between *Net control* and **End Net**: the blue note
+  (what was done on another screen) and the yellow "just connected" notice.
+- **Who is talking: no green bar at the top any more.** Their line is green with a
+  **Talking** tag for 5 seconds, then the green fades out, even if they keep talking. The
+  page still goes to their line as before.
+- **A cleaner look**: small, even titles on the boxes, a neat header row on the list, soft
+  shadows. Same layout and colors.
+
 ## 0.8.22 (2026-12-18)
 
 - **Who is talking.** When a station linked straight to your node (AllStar or EchoLink) keys

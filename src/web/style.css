@@ -185,23 +185,51 @@ button.addreg { background: #fff8e1; color: #1d2330; border: 1px solid #c9a227; 
 /* 0.8.18: "just connected" notice (AllStar / EchoLink), 5 seconds, in the blank space right of the settings */
 .settings { position: relative; }
 /* 0.8.21: yellow like their line, bigger, with a "Show line" button; floats at the top of the screen when scrolled down */
-.joined { grid-column: 1 / -1; order: -1; margin: 0 0 .3em; padding: .55em .9em; border-radius: 10px; background: #ffe680; border: 3px solid #c99700; color: #3d2e00; font-size: 1.3rem; font-weight: 600; }
+.joined { margin: 0; padding: .4em .9em; border-radius: 10px; background: #ffe680; border: 3px solid #c99700; color: #3d2e00; font-size: 1.15rem; font-weight: 600; }
 .joined[hidden] { display: none; }
 .joined span { display: flex; align-items: center; gap: .6em; flex-wrap: wrap; padding: .15em 0; }
 .joined b { font-size: 1.15em; }
 .joined .ln { display: inline-block; background: #1d2330; color: #ffe680; font-size: .85em; font-weight: 700; padding: .05em .5em; border-radius: 6px; vertical-align: .1em; }   /* 0.8.21: the line number */
 .joined button.go { font-size: .8rem; padding: .35em .8em; background: #1d2330; color: #fff; }
 .joined.float { position: fixed !important; z-index: 60; top: .5rem !important; left: 50% !important; right: auto !important; transform: translateX(-50%) !important; max-width: calc(100% - 1rem) !important; width: max-content; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
-@media (min-width: 1100px) {
-  .joined { position: absolute; grid-column: auto; grid-row: auto; right: 1rem; top: 50%; transform: translateY(-50%); margin: 0; width: max-content; max-width: calc(100% - 32rem); }
-}
-/* 0.8.22: who is talking (stations linked straight to the node only): green line with a tag, green bar next to End Net */
-.list tr.talking td { background: #d4f5df !important; }
-.list tr.talking td:first-child { box-shadow: inset 7px 0 0 #1e8e4e; }
+/* 0.8.22: who is talking (stations linked straight to the node only): green line with a tag (0.8.23: about 5 seconds, no bar) */
+/* 0.8.23: green 5 seconds, then it fades out in 1.5 seconds (the line goes back to its own color) */
+.list tr.talking td { animation: nltalk 6.5s linear var(--tk, 0ms) 1 both; }
+@keyframes nltalk { 0%, 77% { background-color: #bdeccc; box-shadow: inset 0 0 0 9999px #bdeccc; } 100% { background-color: transparent; box-shadow: inset 0 0 0 9999px transparent; } }
+.list tr.talking td:first-child { animation-name: nltalk1; }
+@keyframes nltalk1 { 0%, 77% { box-shadow: inset 7px 0 0 #1e8e4e, inset 0 0 0 9999px #bdeccc; } 100% { box-shadow: inset 7px 0 0 transparent, inset 0 0 0 9999px transparent; } }
 .talktag { display: inline-block; background: #1e8e4e; color: #fff; font-size: .72em; font-weight: 700; padding: .12em .5em; border-radius: 10px; vertical-align: middle; margin-left: .3em; }
-.talknow { flex: 1 1 18em; background: #1e8e4e; color: #fff; font-weight: 700; font-size: 1.05rem; padding: .45em 1em; border-radius: 8px; text-align: center; }
-.talknow[hidden] { display: none; }
-.talknow span { display: block; }
-.talknow .ln { display: inline-block; background: #fff; color: #1e8e4e; padding: .02em .45em; border-radius: 6px; }
-.box.running:has(.talknow:not([hidden])) > p:first-of-type { flex: 0 1 auto; }
-.talknow.float { position: fixed; top: 3.2em; left: 50%; transform: translateX(-50%); z-index: 49; max-width: 94vw; width: max-content; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
+
+/* ======================================================================
+   0.8.23: the net box stays on the screen (with RF check-in, Search and Trivia leaders),
+   the settings are one thin line in small print at the very top, and a cleaner look.
+   ====================================================================== */
+.box { border-radius: 10px; box-shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .05); }
+header { box-shadow: 0 2px 6px rgba(16, 24, 40, .25); padding: .55em 1.2em; }
+header h1 { letter-spacing: .01em; }
+/* settings: one thin line, small print */
+.settings { display: flex; flex-wrap: wrap; align-items: center; gap: .3em 1.4em; font-size: .78em; padding: .35em .9em; margin: 0 0 .6em; background: #eef1f5; box-shadow: none; color: #4a5568; }
+.settings .switch { display: inline-flex; align-items: center; gap: .35em; margin: 0; }
+.settings .switch b { color: #1d2330; }
+.settings button.small { font-size: .9em; padding: .15em .6em; }
+/* the part that stays on the screen */
+.stick { position: sticky; top: 0; z-index: 3; background: #e4e8ee; margin: 0 -1em 1em; padding: .4em 1em .5em; border-bottom: 1px solid #d5dbe5; box-shadow: 0 6px 10px -8px rgba(16, 24, 40, .35); }
+.stick .pair { position: static; margin: 0; padding: 0; background: none; }
+.box.running { margin-bottom: .6em; padding: .5em .9em; }
+.box.running > p:first-of-type { flex: 0 1 auto; }
+.box.running .notes { flex: 1 1 20em; display: flex; flex-direction: column; gap: .3em; min-width: 0; }
+.box.running .notes > * { flex: 0 0 auto; }
+.box.running .notes > [hidden] { display: none !important; }
+/* the boxes' titles: small, even, quiet */
+.pair label, .pair .trivia h2 { font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #4a5568; }
+.pair label .row { text-transform: none; letter-spacing: 0; font-size: 1rem; }
+/* the list: a clean header row */
+.list.live { border-radius: 10px; overflow: hidden; box-shadow: 0 1px 2px rgba(16, 24, 40, .06); }
+.list.live th { background: #eef1f5; font-size: .74em; text-transform: uppercase; letter-spacing: .05em; color: #4a5568; }
+.count { font-size: .95em; }
+#live > p.dim { font-size: .85em; }
+@media (max-width: 700px) {
+  .stick { position: static; margin: 0; padding: 0; background: none; border: 0; box-shadow: none; }   /* phone: as before, only Search stays at the top */
+}
+@media print { .stick { position: static; box-shadow: none; border: 0; } .settings { display: none; } }
+
