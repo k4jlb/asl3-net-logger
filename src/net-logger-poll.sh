@@ -11,8 +11,8 @@
 #  When no net is started it only looks for that one file and sleeps;
 #  it does not talk to Asterisk at all.
 #
-#  It only READS from Asterisk ("rpt nodes", "rpt lstats", "echolink
-#  dbdump"). It never changes a setting, never connects or disconnects
+#  It only READS from Asterisk ("rpt nodes", "rpt lstats", "rpt xnode",
+#  "echolink dbdump"). It never changes a setting, never connects or disconnects
 #  anything, and never writes outside /var/lib/net-logger/live and
 #  /var/lib/net-logger/lookup.
 #
@@ -37,6 +37,14 @@
 #    <epoch> L <station>      a station was no longer linked (left)
 #    <epoch> GAP <epoch2>     nothing was logged from epoch2 until now
 #                             (the node or this service was restarted)
+#
+#  Who is talking (0.8.22): while a net runs it also asks "rpt xnode" about
+#  once a second and writes /var/lib/net-logger/live/<net id>.talk, one line:
+#    <epoch> <rf 0|1> <node> <node> ...
+#  the stations linked STRAIGHT to the node that are keyed up right now. A
+#  link with other nodes behind it (a hub) is never listed: the node cannot
+#  tell who behind it is talking. rf is 1 while the node's own receiver
+#  (the repeater) hears someone; who that is cannot be known.
 # ======================================================================
 set -u
 umask 027
@@ -44,6 +52,7 @@ umask 027
 BASE=${NL_BASE:-/var/lib/net-logger}
 AST=${NL_ASTERISK:-/usr/sbin/asterisk}
 EVERY=${NL_EVERY:-5}          # seconds between rounds while a net runs
+TALK=${NL_TALK:-1}            # 0.8.22: seconds between looks at who is talking (0 = do not look)
 IDLE=${NL_IDLE:-5}            # seconds between looks when no net runs
 ONCE=${NL_ONCE:-0}            # tests only: do one round, then stop
 ACTIVE=$BASE/nets/active
@@ -309,11 +318,59 @@ tidy() {
     [[ $id =~ ^[0-9]{8}-[0-9]{6}$ ]] || continue
     [ -e "$BASE/nets/$id.json" ] && continue
     [ -n "$(find "$f" -mmin +60 2>/dev/null)" ] || continue   # never a net that is just starting
-    rm -f "$LIVE/$id.events" "$LIVE/$id.names" "$LIVE/$id.now"
+    rm -f "$LIVE/$id.events" "$LIVE/$id.names" "$LIVE/$id.now" "$LIVE/$id.talk"
   done
 }
 
 nap() { [ "$ONCE" = 1 ] && exit 0; sleep "$1"; }
+
+# 0.8.22: who is keyed up right now, from "rpt xnode": RPT_ALINKS lists the links straight to this node
+# as NAME + mode (T/R/C) + K (keyed) or U, and RPT_LINKS lists every node in the network, each straight
+# link followed by the nodes behind it. A straight link with nodes behind it is a hub: left out.
+talk_step() {
+  local node=$1 f=$2 raw l al="" ln="" rf=0 e x cur="" out=""
+  local -a parts
+  local -A adj=() hub=() key=()
+  raw=$("$AST" -rx "rpt xnode $node" 2>/dev/null) || { rm -f "$f"; return 0; }
+  while IFS= read -r l; do
+    l=${l//$'\r'/}
+    case "$l" in
+      RPT_ALINKS=*) al=${l#RPT_ALINKS=} ;;
+      RPT_LINKS=*) ln=${l#RPT_LINKS=} ;;
+      RPT_RXKEYED=1) rf=1 ;;
+    esac
+  done <<< "$raw"
+  IFS=',' read -r -a parts <<< "$al"
+  for e in "${parts[@]:1}"; do
+    e=${e//[[:space:]]/}
+    [[ $e =~ ^([0-9A-Za-z-]{1,20})([TRC])([KU])$ ]] || continue
+    x=${BASH_REMATCH[1]}
+    [ "$x" = "$node" ] && continue
+    adj[$x]=1
+    [ "${BASH_REMATCH[2]}" != C ] && [ "${BASH_REMATCH[3]}" = K ] && key[$x]=1
+  done
+  IFS=',' read -r -a parts <<< "$ln"
+  for e in "${parts[@]:1}"; do
+    e=${e//[[:space:]]/}
+    [[ $e =~ ^[TRC]([0-9A-Za-z-]{1,20})$ ]] || continue
+    x=${BASH_REMATCH[1]}
+    if [ -n "${adj[$x]:-}" ]; then cur=$x
+    elif [ -n "$cur" ] && [ "$x" != "$node" ]; then hub[$cur]=1
+    fi
+  done
+  for x in "${!key[@]}"; do [ -z "${hub[$x]:-}" ] && out+=" $x"; done
+  printf '%s %s%s\n' "$(date +%s)" "$rf" "$out" > "$f.tmp" && mv -f "$f.tmp" "$f"
+}
+# the wait between rounds while a net runs: a look at who is talking about every second
+net_nap() {
+  local node=$1 f=$2 i
+  if [ "$TALK" = 0 ]; then rm -f "$f"; nap "$EVERY"; return; fi
+  for ((i = 0; i < EVERY; i += TALK)); do
+    talk_step "$node" "$f"
+    [ "$ONCE" = 1 ] && exit 0
+    sleep "$TALK"
+  done
+}
 
 want_past
 
@@ -374,5 +431,5 @@ while :; do
   lookup_step
   nodelist_step
   vercheck_step
-  nap "$EVERY"
+  net_nap "$node" "$LIVE/$id.talk"
 done

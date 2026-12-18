@@ -573,6 +573,22 @@ function nl_trivia_box(array $net, array $rows) {
     return $o . '</ol></div>';
 }
 
+// ---------------------------------------------------------------- who is talking (0.8.22)
+// The background logger writes live/<net id>.talk about once a second: "<epoch> <rf 0|1> <node> ...", the
+// stations linked straight to the node that are keyed up now (never a hub, never someone behind a hub).
+// An answer older than a few seconds (the logger stopped) means nobody.
+const NL_TALK_STALE = 5;
+function nl_talk(array $net) {
+    $none = ['k' => []];
+    $id = (string)($net['id'] ?? '');
+    if (!preg_match('/^[0-9]{8}-[0-9]{6}$/', $id)) return $none;
+    $ln = @file_get_contents(NL_LIVE . "/$id.talk");
+    if ($ln === false) return $none;
+    $p = preg_split('/\s+/', trim($ln));
+    if (count($p) < 2 || !ctype_digit($p[0]) || abs(time() - (int)$p[0]) > NL_TALK_STALE) return $none;
+    return ['k' => array_values(array_filter(array_slice($p, 2, 20), function ($x) { return (bool)preg_match('/^[0-9A-Za-z-]{1,20}$/', $x); }))];
+}
+
 // ---------------------------------------------------------------- helper sync (0.8.0)
 // A helper in another town can log in with the same password and use the same page. Each change
 // to a line (added, checked in, checked out, taken back, deleted) is noted in the net's own file

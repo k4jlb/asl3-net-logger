@@ -315,6 +315,13 @@ function regulars_html(array $rows) {
     return '';
 }
 
+// 0.8.22: who is talking right now (asked about once a second by the page)
+if ($in && $net && ($_GET['part'] ?? '') === 'talk') {
+    if (session_status() === PHP_SESSION_ACTIVE) session_write_close();   // never hold up the other requests
+    header('Content-Type: application/json'); header('Cache-Control: no-store');
+    echo json_encode(nl_talk($net));
+    exit;
+}
 if ($in && $net && ($_GET['part'] ?? '') === 'table') {
     header('Content-Type: application/json');
     $t = live_table($net);
@@ -345,6 +352,8 @@ if (!$in) {
     // 0.8.0 blue note (a helper's change, a trivia point already given): 0.8.21 shows it here, in the white space
     // between "Net control" and End Net (Jerry's pick). Scrolled down, it floats at the top of the screen as before.
     echo '<div id="syncnote" class="syncnote" role="status" aria-live="polite" hidden></div>';
+    // 0.8.22: who is talking right now (stations linked straight to the node only), green, in the same white space
+    echo '<div id="talknow" class="talknow" hidden></div>';
     echo '<form method="post" onsubmit="return confirm(\'End the net now?\')">' . $tok . '<button name="do" value="end" class="end">End Net</button></form></section>';
     // the page settings, right under the net's name: one neat list, label / On or Off / button
     echo '<div class="box settings">';
@@ -352,6 +361,8 @@ if (!$in) {
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="merge"><input type="hidden" name="on" value="' . ($merge ? '' : '1') . '">';
     echo 'One line per call sign: <b>' . ($merge ? 'On' : 'Off') . '</b> <button class="small">' . ($merge ? 'Show every node' : 'Turn on') . '</button></form>';
     echo '<p class="switch">Sound when someone links in: <b id="sndstate">On</b> <button type="button" class="small" id="sndbtn">Turn off</button></p>';
+    // 0.8.22: go to the line of who is talking (kept on this phone/computer, like the sound)
+    echo '<p class="switch">Go to who is talking: <b id="tgostate">On</b> <button type="button" class="small" id="tgobtn">Turn off</button></p>';
     $tvOn = nl_trivia_on();
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="trivia_set"><input type="hidden" name="on" value="' . ($tvOn ? '' : '1') . '">';
     echo 'Trivia scores: <b>' . ($tvOn ? 'On' : 'Off') . '</b> <button class="small">' . ($tvOn ? 'Turn off' : 'Turn on') . '</button>' . ($tvOn ? '' : ' <span class="dim">(scores already given are kept)</span>') . '</form>';
@@ -539,8 +550,61 @@ if ($net) { ?>
     j.classList.toggle('float', s.getBoundingClientRect().bottom < 0);
     var r = document.querySelector('.box.running'), n = document.getElementById('syncnote');   // the blue note: in the net box, or floating when it is off the screen
     if (r && n) n.classList.toggle('float', r.getBoundingClientRect().bottom < 0);
+    var tk = document.getElementById('talknow');   // 0.8.22: the green "Talking now" bar too
+    if (r && tk) tk.classList.toggle('float', r.getBoundingClientRect().bottom < 0);
   }
   addEventListener('scroll', floatJoined, { passive: true });
+  // 0.8.22: who is talking. About once a second the page asks which stations linked STRAIGHT to the node are
+  // keyed up (never a hub or anyone behind one: the node cannot tell who that is). Their line turns green with
+  // a "Talking" tag, and a green bar next to End Net names them with their line number. When someone starts
+  // talking, the page goes to their line, but only if nobody touched the page in the last 5 seconds (so it
+  // never moves while you type or tap). "Go to who is talking" turns that off on this phone/computer.
+  var talkK = [], talkGo = localStorage.getItem('nlTalkGo') !== 'off', lastTouch = 0, talkBusy = false;
+  ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(function (ev) { addEventListener(ev, function () { lastTouch = Date.now(); }, { passive: true, capture: true }); });
+  function showTgo() { document.getElementById('tgostate').textContent = talkGo ? 'On' : 'Off'; document.getElementById('tgobtn').textContent = talkGo ? 'Turn off' : 'Turn on'; }
+  document.getElementById('tgobtn').addEventListener('click', function () { talkGo = !talkGo; localStorage.setItem('nlTalkGo', talkGo ? 'on' : 'off'); showTgo(); });
+  showTgo();
+  function applyTalk(fresh) {
+    var bar = document.getElementById('talknow'); if (!bar) return;
+    var who = [], jump = null;
+    document.querySelectorAll('#live tr[data-k]').forEach(function (tr) {
+      var ks = (tr.getAttribute('data-k') || '').split(','), on = ks.some(function (k) { return talkK.indexOf(k) >= 0; });
+      tr.classList.toggle('talking', on);
+      var tag = tr.querySelector('.talktag');
+      if (on && !tag) { tag = document.createElement('span'); tag.className = 'talktag'; tag.textContent = '\uD83C\uDF99 Talking'; tr.cells[2].appendChild(tag); }
+      if (!on && tag) tag.remove();
+      if (!on) return;
+      who.push(tr);
+      if (!jump && ks.some(function (k) { return fresh.indexOf(k) >= 0; })) jump = tr;
+    });
+    bar.textContent = '';
+    who.slice(0, 3).forEach(function (tr) {
+      var d = document.createElement('span'), ln = document.createElement('b'), sm = tr.querySelector('td.endc small');
+      d.appendChild(document.createTextNode('\uD83C\uDF99 Talking now: '));
+      ln.className = 'ln'; ln.textContent = 'Line ' + tr.cells[0].textContent.trim(); d.appendChild(ln);
+      var via = tr.cells[5] ? tr.cells[5].textContent.trim() : '';
+      if (/^[0-9]+$/.test(via)) via = 'AllStar ' + via;
+      d.appendChild(document.createTextNode(' ' + (tr.getAttribute('data-c') || 'A station') + (sm ? ' ' + sm.textContent : '') + (via ? ' (' + via + ')' : '')));
+      bar.appendChild(d);
+    });
+    bar.hidden = !who.length;
+    floatJoined();
+    if (jump && fresh.length && talkGo && Date.now() - lastTouch > 5000 && !ed.open) jump.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  function talk() {
+    if (talkBusy || document.hidden) return;
+    talkBusy = true;
+    fetch('./?part=talk', { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        talkBusy = false;
+        var k = d && Array.isArray(d.k) ? d.k.map(String) : [];
+        var fresh = k.filter(function (x) { return talkK.indexOf(x) < 0; });
+        talkK = k; applyTalk(fresh);
+      })
+      .catch(function () { talkBusy = false; });
+  }
+  setInterval(talk, 1000);
   // 0.8.3: after an RF Add the page goes down to that station's line and lights it up for 2 seconds.
   // The cursor still waits in the RF box (without scrolling back up), ready for the next call sign.
   var goCall = '', goUntil = 0;
@@ -612,7 +676,7 @@ if ($net) { ?>
         document.getElementById('live').innerHTML = d.table;
         document.getElementById('regin').innerHTML = d.regs;
         document.getElementById('trivbox').innerHTML = d.trivia || '';
-        find(); justIn(); lookups(); sync(d.sync); relight(); tvBlue();
+        find(); justIn(); lookups(); sync(d.sync); relight(); tvBlue(); applyTalk([]);
       })
       .catch(function () {});
   }

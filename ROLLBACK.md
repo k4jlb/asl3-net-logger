@@ -40,6 +40,20 @@ ls -l /var/backups/net-logger/
 Each box below downloads that older version from GitHub and installs it over the one you
 have. Your saved nets, password and settings are kept.
 
+**Go back to 0.8.21** (no green "Talking" marks and the page never goes to who is talking), if
+you tried 0.8.22 and do not want it. Your saved nets, password and settings are kept. Paste this
+on the node:
+
+> [!CAUTION]
+> **🛑 DO NOT RUN NOW. Only to undo 0.8.22.**
+>
+> ```
+> read -rp "Node number: " N; cd /tmp && curl -fL -o install-net-logger.sh https://raw.githubusercontent.com/k4jlb/asl3-net-logger/bf61a09/install-net-logger.sh && sha256sum install-net-logger.sh && sudo bash install-net-logger.sh $N
+> ```
+
+It should print `5b5a01df9e5156e56a93deac453c74345ec3efcdfa35ab57d936bf136756f1fe`
+(the 0.8.21 fingerprint).
+
 **Go back to 0.8.20** (the small blue "just connected" notice with no Show line button, the blue
 other-screen note back at the top of the screen, the yellow on a new station's line only 30 seconds, Trivia leaders 3 places, and the trivia double-tap time 20 seconds again), if you tried 0.8.21 and do not want it. Your saved
 nets, password and settings are kept. Paste this on the node:

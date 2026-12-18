@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.8.22 (2026-12-18)
+
+- **Who is talking.** When a station linked straight to your node (AllStar or EchoLink) keys
+  up, its line turns light green with a **Talking** tag, and a green bar next to **End Net**
+  says *Talking now: Line 9 WB4TOP Sam (EchoLink)*. When they unkey, it goes away. The logger
+  asks the node about once a second.
+- **The page goes to their line** when they start talking, but only if you have not touched
+  the page (typed, tapped, clicked or scrolled with the wheel) in the last 5 seconds, so it
+  never moves under your finger. **Go to who is talking** in the settings turns that off on
+  that phone or computer.
+- **Only straight connects.** A hub linked to your node, and the stations behind it, are never
+  marked (the node only knows that the hub is keyed, not who). RF through the repeater is never
+  marked either (the node cannot tell who it is).
+- Nothing else changed from 0.8.21.
+
 ## 0.8.21 (2026-12-18)
 
 - **The "just connected" notice is now big and yellow** (the small blue one is gone), like the

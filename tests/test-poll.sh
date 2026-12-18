@@ -203,6 +203,23 @@ case "$o" in skip*) ok "sort default (skipped: real settings file here)";; name\
 [ "${o#* }" = "W1AL,K4JLB,K1BB,N4AA,W9ZZ" ] && ok "sort: no name last, by call sign" || bad "sort: no name last, by call sign ($o)"
 grep -q "'time' ? 'time' : 'name'" "$here/../src/web/common.php" && ok "sort: a saved 'time' choice is kept" || bad "sort: a saved 'time' choice is kept"
 
+# 18. 0.8.22 who is talking: straight links keyed up are listed; a hub (nodes behind it) never is
+echo "$ID 684973" > "$T/base/nets/active"
+printf '*** CONNECTED NODES ***\n\nT612345, T29359, T1234, T3999111\n' > "$T/fake/nodes.txt"; : > "$T/fake/lstats.txt"
+TK=$T/base/live/$ID.talk
+printf 'Variables:\nRPT_RXKEYED=0\nRPT_ALINKS=3,612345TK,29359TK,3999111TU\nRPT_LINKS=4,T612345,T29359,T1234,T3999111\n' > "$T/fake/xnode.txt"
+round; read -r tt rf rest < "$TK" 2>/dev/null
+[[ $tt =~ ^[0-9]+$ && $rf == 0 && $rest == 612345 ]] && ok "talk: straight link keyed listed, hub left out ($(cat "$TK"))" || bad "talk: keyed list ($(cat "$TK" 2>&1))"
+printf 'RPT_RXKEYED=1\nRPT_ALINKS=2,612345TU,3999111TK\nRPT_LINKS=2,T612345,T3999111\n' > "$T/fake/xnode.txt"
+round; read -r tt rf rest < "$TK"
+[[ $rf == 1 && $rest == 3999111 ]] && ok "talk: EchoLink keyed and RF heard ($(cat "$TK"))" || bad "talk: EchoLink + RF ($(cat "$TK"))"
+printf 'RPT_RXKEYED=0\nRPT_ALINKS=1,612345CK\nRPT_LINKS=1,C612345\n' > "$T/fake/xnode.txt"
+round; read -r tt rf rest < "$TK"
+[[ $rf == 0 && -z ${rest:-} ]] && ok "talk: a link still connecting is never listed" || bad "talk: connecting link ($(cat "$TK"))"
+rm -f "$T/fake/xnode.txt"; round
+[ ! -e "$TK" ] && ok "talk: no answer from Asterisk: no talk file (nobody shown)" || bad "talk: no answer ($(cat "$TK"))"
+NL_TALK=0 round; [ ! -e "$TK" ] && ok "talk: NL_TALK=0 does not look" || bad "talk: NL_TALK=0"
+
 # 17. the web pages have no PHP errors
 for f in "$here"/../src/web/*.php; do php -l "$f" >/dev/null 2>&1 && ok "php ok: $(basename "$f")" || bad "php error: $(basename "$f")"; done
 
