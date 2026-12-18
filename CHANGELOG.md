@@ -2,13 +2,19 @@
 
 ## 0.8.21 (2026-12-18)
 
-- **The "just connected" notice is now big and yellow**, like the station's line, with a
-  **Show line** button that takes the page right to their line. If you are scrolled down the
+- **The "just connected" notice is now big and yellow** (the small blue one is gone), like the
+  station's line, with a **Show line** button that takes the page right to their line. Two,
+  three or four stations at once each get their own line in it. If you are scrolled down the
   list, the notice floats at the top of the screen so you still see it. It stays 5 seconds.
 - **Their line stays in its place in the list** (by first name). It is bright yellow for
   the first 5 seconds, then pale yellow with a **Just in: tap Check in** tag until you tap
-  **Check in** (before, the yellow went away after 30 seconds). If they unlink without
+  **Check in** (before, the yellow went away after 30 seconds). The pale yellow is paler
+  than before: easy to notice, without standing out. If they unlink without
   checking in, the yellow goes away.
+- **The blue note from the other screen moved** into the net box, in the white space between
+  *Net control* and **End Net**, and it now says plainly what was done, with the name and the
+  new score, like *Other screen gave a trivia point to KD4ABC Alan (now 5)*. It stays 6
+  seconds (was 4). If you are scrolled down, it shows at the top of the screen as before.
 - **Trivia leaders shows 4 places** (it was 3). Ties for 4th all show.
 - **Trivia double-tap time is now 15 seconds (was 20).** A second point for the same call
   sign within 15 seconds, from any screen, is counted once, and the trivia button stays blue

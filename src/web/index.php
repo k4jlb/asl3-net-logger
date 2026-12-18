@@ -341,7 +341,11 @@ if (!$in) {
     echo '<section class="box running"><h2>' . h($net['name']) . '</h2>';
     echo '<p>Started ' . h(date('D M j, g:i A', $net['start'])) . ' on node ' . h($net['node']) . ' (' . $mins . ' min ago)';
     if (!empty($net['netcontrol'])) echo '. Net control: <b>' . h($net['netcontrol']) . '</b>';
-    echo '.</p><form method="post" onsubmit="return confirm(\'End the net now?\')">' . $tok . '<button name="do" value="end" class="end">End Net</button></form></section>';
+    echo '.</p>';
+    // 0.8.0 blue note (a helper's change, a trivia point already given): 0.8.21 shows it here, in the white space
+    // between "Net control" and End Net (Jerry's pick). Scrolled down, it floats at the top of the screen as before.
+    echo '<div id="syncnote" class="syncnote" role="status" aria-live="polite" hidden></div>';
+    echo '<form method="post" onsubmit="return confirm(\'End the net now?\')">' . $tok . '<button name="do" value="end" class="end">End Net</button></form></section>';
     // the page settings, right under the net's name: one neat list, label / On or Off / button
     echo '<div class="box settings">';
     $merge = !isset($net['merge']) || $net['merge'];
@@ -375,7 +379,6 @@ if (!$in) {
     echo '</div>';
     echo '<form method="post" class="box regbox" id="regs">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF"><div id="regin">' . regulars_html($ROWS) . '</div></form>';
     echo '<section id="live" data-net="' . h($net['id']) . '" data-sync="' . h(json_encode(nl_sync_info($net))) . '">' . $live . '</section>';
-    echo '<div id="syncnote" class="syncnote" role="status" aria-live="polite" hidden></div>';
     // fill-in list for the call sign boxes: everyone seen in earlier nets
     echo '<datalist id="calls">';
     foreach (nl_known() as $c => $v) echo '<option value="' . h($c) . '">' . h(trim($v['name'] . ', ' . $v['loc'], ', ')) . '</option>';
@@ -530,6 +533,8 @@ if ($net) { ?>
   function floatJoined() {
     var j = document.getElementById('joined'), s = document.querySelector('.box.settings'); if (!j || !s) return;
     j.classList.toggle('float', s.getBoundingClientRect().bottom < 0);
+    var r = document.querySelector('.box.running'), n = document.getElementById('syncnote');   // the blue note: in the net box, or floating when it is off the screen
+    if (r && n) n.classList.toggle('float', r.getBoundingClientRect().bottom < 0);
   }
   addEventListener('scroll', floatJoined, { passive: true });
   // 0.8.3: after an RF Add the page goes down to that station's line and lights it up for 2 seconds.
@@ -647,7 +652,7 @@ if ($net) { ?>
     });
   }
   function tvNote(t) {
-    var n = document.getElementById('syncnote'); n.textContent = t; n.hidden = false;
+    var n = document.getElementById('syncnote'); n.textContent = t; n.hidden = false; floatJoined();
     clearTimeout(noteT); noteT = setTimeout(function () { n.hidden = true; }, 4000);
   }
   function alertTv() {
@@ -676,7 +681,14 @@ if ($net) { ?>
     s.value = me;
   }, true);
   try { var st = sessionStorage.getItem(revKey); if (st !== null && /^[0-9]+$/.test(st)) lastRev = parseInt(st, 10); } catch (e) {}
-  var WHAT = { add: 'Added', 'in': 'Checked in', out: 'Checked out', undo: 'Check-in taken back', del: 'Deleted', trivia: 'Trivia point given', untrivia: 'Trivia point taken back' };
+  // 0.8.21: the note says plainly what the other screen (net control or a helper) did, with the station's name and (trivia) the new score
+  var WHAT = { add: 'added', 'in': 'checked in', out: 'checked out', undo: 'took back the check-in of', del: 'deleted', trivia: 'gave a trivia point to', untrivia: 'took a trivia point back from' };
+  function who(c, what) {
+    var tr = null; live.querySelectorAll('tr[data-c]').forEach(function (r) { if (!tr && plain(r.getAttribute('data-c')) === c) tr = r; });
+    var nm = tr && tr.querySelector('td.endc small') ? ' ' + tr.querySelector('td.endc small').textContent : '';
+    var sc = (what === 'trivia' || what === 'untrivia') && tr && tr.querySelector('button.tv b') ? ' (now ' + tr.querySelector('button.tv b').textContent + ')' : '';
+    return c + nm + sc;
+  }
   function plain(c) { return String(c || '').toUpperCase().split(/[\s\/,]/)[0].replace(/-[A-Z0-9]{1,2}$/, ''); }
   function applyFlash() {
     var now = Date.now();
@@ -692,7 +704,7 @@ if ($net) { ?>
     if (s.on) (s.chg || []).forEach(function (c) {
       if (!c || c[0] <= mine || c[1] === me) return;
       if (c[3] !== 'del') flashUntil[c[2]] = Date.now() + 2200;
-      said.push((WHAT[c[3]] || 'Changed') + ' by another controller: ' + c[2]);
+      said.push('Other screen ' + (WHAT[c[3]] || 'changed') + ' ' + who(c[2], c[3]));
     });
     lastRev = s.rev;
     try { sessionStorage.setItem(revKey, String(lastRev)); } catch (e) {}
@@ -700,8 +712,8 @@ if ($net) { ?>
     if (said.length) {
       var n = document.getElementById('syncnote');
       n.textContent = said.slice(-3).join(' \u00b7 ') + (said.length > 3 ? ' (and ' + (said.length - 3) + ' more)' : '');
-      n.hidden = false; clearTimeout(noteT);
-      noteT = setTimeout(function () { n.hidden = true; }, 4000);
+      n.hidden = false; floatJoined(); clearTimeout(noteT);
+      noteT = setTimeout(function () { n.hidden = true; }, 6000);   // 0.8.21: 6 seconds (was 4)
       setTimeout(applyFlash, 2300);   // take the outline off again
     }
   }
