@@ -559,7 +559,7 @@ if ($net) { ?>
   addEventListener('scroll', floatJoined, { passive: true });
   // 0.8.22: who is talking. About once a second the page asks which stations linked STRAIGHT to the node are
   // keyed up (never a hub or anyone behind one: the node cannot tell who that is). Their line turns green with
-  // a "Talking" tag until they unkey (0.8.23: the green bar at the top is gone). When someone starts
+  // a "Talking" tag for 5 seconds, then fades (0.8.23: the green bar at the top is gone). When someone starts
   // talking, the page goes to their line, but only if nobody touched the page in the last 5 seconds (so it
   // never moves while you type or tap). "Go to who is talking" turns that off on this phone/computer.
   var talkK = [], talkGo = localStorage.getItem('nlTalkGo') !== 'off', lastTouch = 0, talkBusy = false;
@@ -567,12 +567,19 @@ if ($net) { ?>
   function showTgo() { document.getElementById('tgostate').textContent = talkGo ? 'On' : 'Off'; document.getElementById('tgobtn').textContent = talkGo ? 'Turn off' : 'Turn on'; }
   document.getElementById('tgobtn').addEventListener('click', function () { talkGo = !talkGo; localStorage.setItem('nlTalkGo', talkGo ? 'on' : 'off'); showTgo(); });
   showTgo();
-  // 0.8.23 (Jerry's pick): no bar at the top. Their line is green with the Talking tag until they stop
-  // talking, and the page goes there as before.
+  // 0.8.23 (Jerry's pick): no bar at the top. When someone keys up, their line is green with the Talking tag
+  // for 5 seconds, then the green fades out (in about 1.5 seconds) even if they are still talking. Each new
+  // key-up starts it again. The page goes to their line as before.
+  var talkFrom = {}, TALK_MS = 6500;
   function applyTalk(fresh) {
     var t = Date.now(), jump = null;
+    fresh.forEach(function (k) { talkFrom[k] = t; });
+    Object.keys(talkFrom).forEach(function (k) { if (talkK.indexOf(k) < 0) delete talkFrom[k]; });
     document.querySelectorAll('#live tr[data-k]').forEach(function (tr) {
-      var ks = (tr.getAttribute('data-k') || '').split(','), on = ks.some(function (k) { return talkK.indexOf(k) >= 0; });
+      var ks = (tr.getAttribute('data-k') || '').split(','), from = 0;
+      ks.forEach(function (k) { if (talkFrom[k] && t - talkFrom[k] < TALK_MS) from = Math.max(from, talkFrom[k]); });
+      var on = from > 0;
+      if (on && !tr.classList.contains('talking')) tr.style.setProperty('--tk', -(t - from) + 'ms');   // a redrawn line picks up where it was
       tr.classList.toggle('talking', on);
       var tag = tr.querySelector('.talktag');
       if (on && !tag) { tag = document.createElement('span'); tag.className = 'talktag'; tag.textContent = '\uD83C\uDF99 Talking'; tr.cells[2].appendChild(tag); }

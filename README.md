@@ -28,10 +28,10 @@ What it does, in order:
 5. The installer asks once more, then asks for **your call sign** (shown as net control;
    press Enter to skip) and a **password for the page** (typed twice, not shown).
 
-Fingerprint (sha256) of `install-net-logger.sh` 0.8.22:
+Fingerprint (sha256) of `install-net-logger.sh` 0.8.23:
 
 ```
-ff879fe8e0f9b6ec706f7d0e76d76ca8e56b58233205c6684cb1c88a2e6585d8
+0827fb5b59af6a531d68be477f26ba422f15a2617459fb7e2d51861d55d5fe6f
 ```
 
 When it is done it prints the address of the page, for example
@@ -85,11 +85,14 @@ your secure address with `/net-logger/` on the end.
   its place: bright yellow for 5 seconds, then pale yellow with a **Just in: tap Check in**
   tag until you tap Check in. Blue **New** means first time ever; yellow **Just in** means they just arrived.
 - **Who is talking**: when a station linked straight to your node (AllStar or EchoLink) keys
-  up, its line turns green with a **Talking** tag, a green bar next to End Net names them with
-  their line number, and the page goes to their line if you have not touched the page for 5
-  seconds (**Go to who is talking** turns that off). Stations behind another hub, and the hub
-  itself, are never marked: the node cannot tell who behind a hub is talking. RF through the
-  repeater is never marked either.
+  up, its line turns green with a **Talking** tag for 5 seconds, then the green fades out, and
+  the page goes to their line if you have not touched the page for 5 seconds (**Go to who is
+  talking** turns that off). Stations behind another hub, and the hub itself, are never marked:
+  the node cannot tell who behind a hub is talking. RF through the repeater is never marked
+  either.
+- **The top of the page stays on the screen** while you scroll the list: the net box (with
+  End Net and the notes) and RF check-in, Search and Trivia leaders. The settings are one thin
+  line in small print at the very top. On a phone only Search stays at the top.
 - **Sorted by first name** (A to Z) to start with. One tap on **Sort by time in** shows them
   in the order they came in, and one tap on **Sort by first name** goes back. Stations with no
   name yet go at the bottom, by call sign, and move into place when their name comes in. The

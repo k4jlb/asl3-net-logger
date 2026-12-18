@@ -56,8 +56,9 @@ const ok = (good, what) => { console.log((good ? 'ok   ' : 'FAIL ') + what); if 
     ok(!/talking/.test(await row('KD4HZN')), 'another linked station not talking: no mark');
     ok(await bar() === '', '0.8.23: no green bar at the top');
     const keep1 = setInterval(() => talkNow('612345'), 1000);
-    await p.waitForTimeout(4500); clearInterval(keep1);
-    ok(/talking/.test(await row('ZZ9LNK')), 'still talking after 5 seconds: still green (until they stop)');
+    ok(await p.evaluate(() => { const td = document.querySelector('#live tr[data-c="ZZ9LNK"] td:nth-child(3)'); return getComputedStyle(td).backgroundColor === 'rgb(189, 236, 204)'; }), 'green at first');
+    await p.waitForTimeout(5500); clearInterval(keep1);
+    ok(!/talking/.test(await row('ZZ9LNK')), 'still talking, but after 5 seconds (and the fade) the green is gone');
 
     // unkeys: marks go away
     talkNow(); await p.waitForTimeout(2200);

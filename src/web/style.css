@@ -193,8 +193,11 @@ button.addreg { background: #fff8e1; color: #1d2330; border: 1px solid #c9a227; 
 .joined button.go { font-size: .8rem; padding: .35em .8em; background: #1d2330; color: #fff; }
 .joined.float { position: fixed !important; z-index: 60; top: .5rem !important; left: 50% !important; right: auto !important; transform: translateX(-50%) !important; max-width: calc(100% - 1rem) !important; width: max-content; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
 /* 0.8.22: who is talking (stations linked straight to the node only): green line with a tag (0.8.23: about 5 seconds, no bar) */
-.list tr.talking td { background: #d4f5df !important; }
-.list tr.talking td:first-child { box-shadow: inset 7px 0 0 #1e8e4e; }
+/* 0.8.23: green 5 seconds, then it fades out in 1.5 seconds (the line goes back to its own color) */
+.list tr.talking td { animation: nltalk 6.5s linear var(--tk, 0ms) 1 both; }
+@keyframes nltalk { 0%, 77% { background-color: #bdeccc; box-shadow: inset 0 0 0 9999px #bdeccc; } 100% { background-color: transparent; box-shadow: inset 0 0 0 9999px transparent; } }
+.list tr.talking td:first-child { animation-name: nltalk1; }
+@keyframes nltalk1 { 0%, 77% { box-shadow: inset 7px 0 0 #1e8e4e, inset 0 0 0 9999px #bdeccc; } 100% { box-shadow: inset 7px 0 0 transparent, inset 0 0 0 9999px transparent; } }
 .talktag { display: inline-block; background: #1e8e4e; color: #fff; font-size: .72em; font-weight: 700; padding: .12em .5em; border-radius: 10px; vertical-align: middle; margin-left: .3em; }
 
 /* ======================================================================
