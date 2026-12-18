@@ -64,7 +64,7 @@ async function addCall(p, call) {
     await addCall(helper, 'K7XYZ');
     const j1 = await afterRefresh(jerry);
     ok(j1.flash.includes('K7XYZ'), 'helper adds K7XYZ: the line flashes on Jerry\'s screen');
-    ok(j1.note.includes('Other screen added K7XYZ'), 'Jerry sees "Other screen added K7XYZ"');
+    ok(j1.note.includes('K7XYZ was added'), 'Jerry sees "K7XYZ was added"');
     const h1 = await afterRefresh(helper);
     ok(!h1.flash.length && !h1.note, 'the helper\'s own screen shows nothing special');
     await jerry.waitForTimeout(2500);
@@ -78,7 +78,7 @@ async function addCall(p, call) {
     // 3. it works both ways: Jerry checks in a waiting line, it flashes on the helper's screen
     await Promise.all([jerry.waitForNavigation(), jerry.click('#live tr[data-c="KB1WAIT"] button.ci')]);
     const h3 = await afterRefresh(helper);
-    ok(h3.flash.includes('KB1WAIT') && h3.note.includes('Other screen checked in KB1WAIT'), 'Jerry checks in KB1WAIT: it flashes on the helper\'s screen');
+    ok(h3.flash.includes('KB1WAIT') && h3.note.includes('KB1WAIT Wade was checked in'), 'Jerry checks in KB1WAIT: it flashes on the helper\'s screen');
     const j3 = await afterRefresh(jerry);
     ok(!j3.flash.length && !j3.note, 'Jerry\'s own screen shows nothing special');
 
@@ -87,7 +87,7 @@ async function addCall(p, call) {
     await helper.reload(); await helper.waitForTimeout(300);
     await helper.click('#live tr[data-c="KB1WAIT"] button.tv');
     const j5 = await afterRefresh(jerry);
-    ok(j5.note.includes('Other screen gave a trivia point to KB1WAIT Wade (now 1)'), 'trivia point from the helper: note says who and the score (' + j5.note + ')');
+    ok(j5.note.includes('KB1WAIT Wade was given a trivia point (now 1)'), 'trivia point from the helper: note says who and the score (' + j5.note + ')');
     ok(await jerry.evaluate(() => { const n = document.getElementById('syncnote'); return !!n.closest('.box.running') && getComputedStyle(n).position !== 'fixed'; }), 'blue note is in the net box');
 
     // 4. Sync notices turned off: changes still show up, but nothing flashes

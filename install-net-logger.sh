@@ -1945,13 +1945,14 @@ if ($net) { ?>
     s.value = me;
   }, true);
   try { var st = sessionStorage.getItem(revKey); if (st !== null && /^[0-9]+$/.test(st)) lastRev = parseInt(st, 10); } catch (e) {}
-  // 0.8.21: the note says plainly what the other screen (net control or a helper) did, with the station's name and (trivia) the new score
-  var WHAT = { add: 'added', 'in': 'checked in', out: 'checked out', undo: 'took back the check-in of', del: 'deleted', trivia: 'gave a trivia point to', untrivia: 'took a trivia point back from' };
+  // 0.8.21: the note says plainly what happened to whom, with the station's name and (trivia) the new score,
+  // like "KD4ABC Alan was given a trivia point (now 5)" (Jerry's wording)
+  var WHAT = { add: 'was added', 'in': 'was checked in', out: 'was checked out', undo: 'check-in was taken back', del: 'was deleted', trivia: 'was given a trivia point', untrivia: 'had a trivia point taken back' };
   function who(c, what) {
     var tr = null; live.querySelectorAll('tr[data-c]').forEach(function (r) { if (!tr && plain(r.getAttribute('data-c')) === c) tr = r; });
     var nm = tr && tr.querySelector('td.endc small') ? ' ' + tr.querySelector('td.endc small').textContent : '';
     var sc = (what === 'trivia' || what === 'untrivia') && tr && tr.querySelector('button.tv b') ? ' (now ' + tr.querySelector('button.tv b').textContent + ')' : '';
-    return c + nm + sc;
+    return [c + nm, sc];
   }
   function plain(c) { return String(c || '').toUpperCase().split(/[\s\/,]/)[0].replace(/-[A-Z0-9]{1,2}$/, ''); }
   function applyFlash() {
@@ -1968,7 +1969,8 @@ if ($net) { ?>
     if (s.on) (s.chg || []).forEach(function (c) {
       if (!c || c[0] <= mine || c[1] === me) return;
       if (c[3] !== 'del') flashUntil[c[2]] = Date.now() + 2200;
-      said.push('Other screen ' + (WHAT[c[3]] || 'changed') + ' ' + who(c[2], c[3]));
+      var w = who(c[2], c[3]);
+      said.push(w[0] + ' ' + (WHAT[c[3]] || 'was changed') + w[1]);
     });
     lastRev = s.rev;
     try { sessionStorage.setItem(revKey, String(lastRev)); } catch (e) {}

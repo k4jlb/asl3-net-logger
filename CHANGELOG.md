@@ -13,7 +13,7 @@
   checking in, the yellow goes away.
 - **The blue note from the other screen moved** into the net box, in the white space between
   *Net control* and **End Net**, and it now says plainly what was done, with the name and the
-  new score, like *Other screen gave a trivia point to KD4ABC Alan (now 5)*. It stays 6
+  new score, like *KD4ABC Alan was given a trivia point (now 5)* or *N4FV Bobby was checked in*. It stays 6
   seconds (was 4). If you are scrolled down, it shows at the top of the screen as before.
 - **Trivia leaders shows 4 places** (it was 3). Ties for 4th all show.
 - **Trivia double-tap time is now 15 seconds (was 20).** A second point for the same call
