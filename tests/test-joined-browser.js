@@ -40,7 +40,7 @@ async function login(browser, width) {
   await Promise.all([p.waitForNavigation(), p.click('button:has-text("Log in")')]);
   return p;
 }
-const shown = p => p.evaluate(() => { const j = document.getElementById('joined'); return j && !j.hidden ? [...j.children].map(s => s.firstChild.textContent).join('') : ''; });
+const shown = p => p.evaluate(() => { const j = document.getElementById('joined'); return j && !j.hidden ? [...j.children].map(s => s.firstChild.textContent.replace(/^Line [0-9]+ /, '')).join('') : ''; });
 // wait (up to 15 s, the page refreshes every 10) until the notice shows
 async function waitShown(p) { for (let i = 0; i < 60; i++) { const t = await shown(p); if (t) return t; await p.waitForTimeout(250); } return ''; }
 
@@ -71,6 +71,7 @@ async function waitShown(p) { for (let i = 0; i < 60; i++) { const t = await sho
     ok(/justin.*flash/.test(await row()), 'new station: their line is bright yellow (' + await row() + ')');
     ok(await p.evaluate(() => document.querySelector('#live tbody tr').getAttribute('data-c') !== 'KD4HZN'), 'their line is not moved to the top (list order kept)');
     ok(await p.evaluate(() => !!document.querySelector('#joined button.go')), 'notice has a Show line button');
+    ok(await p.evaluate(() => { const n = document.querySelector('#joined .ln'), tr = document.querySelector('#live tr[data-c="KD4HZN"]'); return !!n && n.textContent === 'Line ' + tr.cells[0].textContent.trim(); }), 'notice shows the line number they are on');
     await p.evaluate(() => scrollTo(0, 0));
     await p.click('#joined button.go'); await p.waitForTimeout(900);
     ok(await p.evaluate(() => { const r = document.querySelector('#live tr[data-c="KD4HZN"]').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), 'Show line: the page goes to their line');

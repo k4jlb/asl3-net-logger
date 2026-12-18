@@ -3,7 +3,7 @@
 ## 0.8.21 (2026-12-18)
 
 - **The "just connected" notice is now big and yellow** (the small blue one is gone), like the
-  station's line, with a **Show line** button that takes the page right to their line. Two,
+  station's line, with their line number (like **Line 9**) beside the call sign and a **Show line** button that takes the page right to their line. Two,
   three or four stations at once each get their own line in it. If you are scrolled down the
   list, the notice floats at the top of the screen so you still see it. It stays 5 seconds.
 - **Their line stays in its place in the list** (by first name). It is bright yellow for

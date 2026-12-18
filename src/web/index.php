@@ -511,7 +511,11 @@ if ($net) { ?>
       var d = document.createElement('span'), b = document.createElement('b');
       b.textContent = tr.getAttribute('data-c') || 'A station';   // no call sign known yet: the node number shows in ( )
       var n = tr.getAttribute('data-n') || '', v = tr.getAttribute('data-v') || '';
-      var tx = document.createElement('span'); tx.style.display = 'inline'; tx.appendChild(b);
+      var tx = document.createElement('span'); tx.style.display = 'inline';
+      // 0.8.21: the line number they are on in the list (Jerry's ask), beside the call sign
+      var no = tr.cells && tr.cells[0] ? tr.cells[0].textContent.trim() : '';
+      if (/^[0-9]+$/.test(no)) { var ln = document.createElement('span'); ln.className = 'ln'; ln.textContent = 'Line ' + no; tx.appendChild(ln); tx.appendChild(document.createTextNode(' ')); }
+      tx.appendChild(b);
       tx.appendChild(document.createTextNode((n ? ' ' + n : '') + ' just connected to the ' + net + (v ? ' (' + v + ')' : '')));
       d.appendChild(tx);
       // 0.8.21: "Show line" takes the page to their line (it stays in its place in the list) and lights it up
