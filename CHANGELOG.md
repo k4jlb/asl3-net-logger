@@ -10,6 +10,9 @@
   **Check in** (before, the yellow went away after 30 seconds). If they unlink without
   checking in, the yellow goes away.
 - **Trivia leaders shows 4 places** (it was 3). Ties for 4th all show.
+- **Trivia double-tap time is now 15 seconds (was 20).** A second point for the same call
+  sign within 15 seconds, from any screen, is counted once, and the trivia button stays blue
+  for 15 seconds after a point.
 - The beep is the same as before.
 
 ## 0.8.20 (2026-12-17)

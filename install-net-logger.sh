@@ -530,7 +530,7 @@ define('NL_QRZ_URL', getenv('NL_TEST_QRZ_URL') ?: 'https://xmldata.qrz.com/xml/c
 define('NL_HAMDB_URL', getenv('NL_TEST_HAMDB_URL') ?: 'https://api.hamdb.org');
 const NL_LOOKUP_SECS = 4;                          // each online question is given up after this many seconds
 const NL_ID_RE = '/^[0-9]{8}-[0-9]{6}$/';
-const NL_TRIVIA_GAP = 20;     // 0.8.6 (20 s since 0.8.17): a second +1 for the same call sign within 20 seconds (from any screen) is not counted
+const NL_TRIVIA_GAP = 15;     // 0.8.6 (20 s in 0.8.17, 15 s since 0.8.21): a second +1 for the same call sign within 15 seconds (from any screen) is not counted
 const NL_EVERY_GRACE = 15;    // stations seen in the first 15 seconds were already there at Start Net
 
 // ---------------------------------------------------------------- time zone
@@ -1550,7 +1550,7 @@ function live_table(array $net) {
             if ($tc === '' || !empty($x['waiting']) || !$x['ci'] || !empty($x['rfout'])) echo '<td class="tvc"></td>';   // 0.8.4: only after Check in, never just for being linked; 0.8.17: none once checked out (points kept)
             else {
                 $sc = nl_trivia_score($net, $tc);
-                $tvl = NL_TRIVIA_GAP - (time() - (int)($net['tvlast'][$tc] ?? 0));   // 0.8.7: seconds left in the 20 that the button stays blue
+                $tvl = NL_TRIVIA_GAP - (time() - (int)($net['tvlast'][$tc] ?? 0));   // 0.8.7: seconds left in the 15 that the button stays blue
                 echo '<td class="tvc"><form method="post" class="tvf">' . '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="trivia"><input type="hidden" name="call" value="' . h($tc) . '">'
                    . '<button class="tv' . ($sc ? ' has' : '') . ($tvl > 0 ? ' recent" data-left="' . $tvl : '') . '" name="d" value="1" title="Correct answer: tap to add 1 for ' . h($tc) . '">&#10003; <b>' . $sc . '</b></button>'
                    . '<button class="tvm" name="d" value="-1" title="Take 1 back (tapped by mistake)" aria-label="Take one trivia point back from ' . h($tc) . '"' . ($sc ? '' : ' disabled') . '>&minus;</button></form></td>';
@@ -1878,7 +1878,7 @@ if ($net) { ?>
     if (d < 0 && n === (parseInt(b.textContent, 10) || 0)) return;   // already 0
     b.textContent = n; f.querySelector('button.tv').classList.toggle('has', n > 0); m.disabled = n === 0;
     f.querySelector('button.tv').classList.remove('pop'); void f.offsetWidth; if (d > 0) f.querySelector('button.tv').classList.add('pop');
-    if (d > 0) { var tb = f.querySelector('button.tv'); if (!tb.classList.contains('recent')) { tb.classList.add('recent'); tb.setAttribute('data-left', '20'); tvBlue(); } }
+    if (d > 0) { var tb = f.querySelector('button.tv'); if (!tb.classList.contains('recent')) { tb.classList.add('recent'); tb.setAttribute('data-left', '15'); tvBlue(); } }
     else f.querySelector('button.tv').classList.remove('recent');
     var p = new URLSearchParams(new FormData(f)); p.set('d', d); p.set('ajax', '1');
     tvBusy++; tvGen++;
@@ -1889,15 +1889,15 @@ if ($net) { ?>
         if (j.out) {   // 0.8.17: that station was checked out (on another screen): no point, the button goes at the next refresh
           b.textContent = j.score; f.querySelector('button.tv').classList.toggle('has', j.score > 0); f.querySelector('button.tv').classList.remove('recent'); m.disabled = !j.score;
           tvNote(f.querySelector('input[name=call]').value + ' is checked out, so no more trivia points. The points they have are kept.');
-        } else if (j.dup) {   // 0.8.6: someone (here or on another screen) already gave this point in the last 20 seconds
+        } else if (j.dup) {   // 0.8.6: someone (here or on another screen) already gave this point in the last 15 seconds
           b.textContent = j.score; f.querySelector('button.tv').classList.toggle('has', j.score > 0); m.disabled = !j.score;
-          tvNote(f.querySelector('input[name=call]').value + ' already got that point (tapped in the last 20 seconds). Counted once. Wait 20 seconds for the next answer.');
+          tvNote(f.querySelector('input[name=call]').value + ' already got that point (tapped in the last 15 seconds). Counted once. Wait 15 seconds for the next answer.');
         }
       })
       .catch(function () { alertTv(); })
       .then(function () { tvBusy--; if (!tvBusy) refresh(); });
   });
-  // 0.8.7: a trivia button stays blue for the 20 seconds after a point (given here or on another screen),
+  // 0.8.7: a trivia button stays blue for the 15 seconds after a point (given here or on another screen),
   // so everyone sees that answer already counted. The node says how many seconds are left (data-left).
   function tvBlue() {
     live.querySelectorAll('button.tv.recent[data-left]').forEach(function (bt) {
@@ -2318,7 +2318,7 @@ main:has(table.live) { max-width: 1440px; }
 .list.live tr td:nth-child(4) { font-weight: 650; color: #1d2330; }
 /* 0.8.6: a trivia point given on another screen: the score button flashes blue with the line */
 .list tr.synced button.tv { background: #1565c0; border-color: #1565c0; color: #fff; }
-/* 0.8.7: the trivia button is blue for 20 seconds (30 before 0.8.17) after a point (any screen); the blue note at the top is a bit bigger */
+/* 0.8.7: the trivia button is blue for 15 seconds (30 before 0.8.17, 20 before 0.8.21) after a point (any screen); the blue note at the top is a bit bigger */
 button.tv.recent, button.tv.has.recent { background: #1565c0; border-color: #1565c0; color: #fff; }
 .syncnote { font-size: 1.2em; padding: .6em 1.2em; }
 /* 0.8.11: the call sign again at the right end of each line (plain text, not a link) */

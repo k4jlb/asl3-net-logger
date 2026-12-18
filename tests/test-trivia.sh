@@ -41,7 +41,7 @@ page() {
     if ($p) $_POST["csrf"] = $_POST["csrf"] ?? "tok";
     include $f;' "$T/web/$f" "$q" "$@" 2>&1
 }
-# later: as if 20 seconds or more went by since the last trivia point (counts a second tap within 20 s once)
+# later: as if 15 seconds or more went by since the last trivia point (counts a second tap within 15 s once)
 later() { php -r '$f = $argv[1]; $n = json_decode(file_get_contents($f), true); unset($n["tvlast"]); file_put_contents($f, json_encode($n));' "$T/base/nets/$ID.json"; }
 tapnow() { page index.php '' do=trivia call="$1" d="${2:-1}" ajax=1; }
 tap() { later; tapnow "$@"; }
@@ -63,10 +63,10 @@ o=$(tapnow KO4OBY); [[ $o == *'"dup":false'* ]] && ok "another station right aft
 tapnow N4AA -1 >/dev/null; o=$(tapnow N4AA); [[ $o == *'"dup":false'* ]] && [ "$(score N4AA)" = 1 ] && ok "after a take-back a new tap counts" || bad "after a take-back ($o)"
 php -r '$n = json_decode(file_get_contents($argv[1]), true); foreach ($n["chg"] ?? [] as $c) if ($c[2] === "N4AA" && $c[3] === "trivia") exit(0); exit(1);' "$T/base/nets/$ID.json" && ok "other screens are told about the point" || bad "other screens are told about the point"
 t3=$(page index.php 'part=table')
-[[ $t3 == *'value=\"N4AA\"><button class=\"tv has recent\" data-left=\"'* ]] && ok "button blue on every screen for the 20 seconds" || bad "button blue for the 20 seconds"
+[[ $t3 == *'value=\"N4AA\"><button class=\"tv has recent\" data-left=\"'* ]] && ok "button blue on every screen for the 15 seconds" || bad "button blue for the 15 seconds"
 tapnow N4AA -1 >/dev/null; tapnow KO4OBY -1 >/dev/null; later
 t3=$(page index.php 'part=table')
-[[ $t3 != *'recent'* ]] && ok "after the 20 seconds: not blue" || bad "after the 20 seconds: not blue"
+[[ $t3 != *'recent'* ]] && ok "after the 15 seconds: not blue" || bad "after the 15 seconds: not blue"
 o=$(page index.php '' do=trivia call=K4JLB d=1 ajax=1 csrf=wrong); [[ $o != *'"ok":true'* ]] && [ "$(score K4JLB)" = 2 ] && ok "wrong page token: no point given" || bad "wrong page token"
 # 0.8.17: checked out (Out on the left) = out of the trivia game: no button, no more points, the points it has are kept
 tap N4AA >/dev/null; page index.php '' do=rfout key=w2 call=N4AA out=1 >/dev/null

@@ -22,7 +22,7 @@ define('NL_QRZ_URL', getenv('NL_TEST_QRZ_URL') ?: 'https://xmldata.qrz.com/xml/c
 define('NL_HAMDB_URL', getenv('NL_TEST_HAMDB_URL') ?: 'https://api.hamdb.org');
 const NL_LOOKUP_SECS = 4;                          // each online question is given up after this many seconds
 const NL_ID_RE = '/^[0-9]{8}-[0-9]{6}$/';
-const NL_TRIVIA_GAP = 20;     // 0.8.6 (20 s since 0.8.17): a second +1 for the same call sign within 20 seconds (from any screen) is not counted
+const NL_TRIVIA_GAP = 15;     // 0.8.6 (20 s in 0.8.17, 15 s since 0.8.21): a second +1 for the same call sign within 15 seconds (from any screen) is not counted
 const NL_EVERY_GRACE = 15;    // stations seen in the first 15 seconds were already there at Start Net
 
 // ---------------------------------------------------------------- time zone

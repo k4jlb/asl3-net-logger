@@ -41,7 +41,7 @@ Each box below downloads that older version from GitHub and installs it over the
 have. Your saved nets, password and settings are kept.
 
 **Go back to 0.8.20** (the small blue "just connected" notice with no Show line button, the
-yellow on a new station's line only 30 seconds, and Trivia leaders 3 places again), if you tried 0.8.21 and do not want it. Your saved
+yellow on a new station's line only 30 seconds, Trivia leaders 3 places, and the trivia double-tap time 20 seconds again), if you tried 0.8.21 and do not want it. Your saved
 nets, password and settings are kept. Paste this on the node:
 
 > [!CAUTION]
