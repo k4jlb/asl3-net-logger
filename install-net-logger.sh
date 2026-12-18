@@ -1511,13 +1511,6 @@ function live_table(array $net) {
     $myRegs = nl_my_regulars();   // 0.8.14: the Edit box shows whether a station is on My regulars
     $tv = nl_trivia_on();
     if (nl_sort_mode() === 'name') $rows = nl_sort_by_name($rows);
-    // 0.8.21: stations that linked in after the net started and are not checked in yet go to the top of the
-    // list (newest first), so net control sees who it is. Tapping Check in puts the line back in its place.
-    $ji = array_values(array_filter($rows, function ($x) { return !empty($x['justin']); }));
-    if ($ji) {
-        usort($ji, function ($a, $b) { return $b['lastin'] <=> $a['lastin']; });
-        $rows = array_merge($ji, array_values(array_filter($rows, function ($x) { return empty($x['justin']); })));
-    }
     $on = 0; $ci = 0; $nw = 0; foreach ($rows as $x) { if ($x['on'] || !empty($x['linked'])) $on++; if ($x['ci']) $ci++; if (!empty($x['new'])) $nw++; }
     ob_start();
     echo '<p class="count"><b>' . $ci . '</b> checked in, <b>' . $on . '</b> linked now, <b>' . count($rows) . '</b> stations in all' . ($nw ? ', <b class="newc">' . $nw . ' new</b>' : '') . '. Updated ' . h(date('g:i:s A')) . '.</p>';
@@ -1774,15 +1767,31 @@ if ($net) { ?>
     rows.forEach(function (tr) {
       var d = document.createElement('span'), b = document.createElement('b');
       b.textContent = tr.getAttribute('data-c') || 'A station';   // no call sign known yet: the node number shows in ( )
-      d.appendChild(b);
       var n = tr.getAttribute('data-n') || '', v = tr.getAttribute('data-v') || '';
-      d.appendChild(document.createTextNode((n ? ' ' + n : '') + ' just connected to the ' + net + (v ? ' (' + v + ')' : '')));
+      var tx = document.createElement('span'); tx.style.display = 'inline'; tx.appendChild(b);
+      tx.appendChild(document.createTextNode((n ? ' ' + n : '') + ' just connected to the ' + net + (v ? ' (' + v + ')' : '')));
+      d.appendChild(tx);
+      // 0.8.21: "Show line" takes the page to their line (it stays in its place in the list) and lights it up
+      var k = tr.getAttribute('data-k'), go = document.createElement('button');
+      go.type = 'button'; go.className = 'go'; go.textContent = 'Show line';
+      go.addEventListener('click', function () {
+        var r = null; document.querySelectorAll('#live tr.justin, #live tr[data-k]').forEach(function (x) { if (!r && x.getAttribute('data-k') === k) r = x; });
+        if (r) { r.scrollIntoView({ block: 'center', behavior: 'smooth' }); brightUntil[k] = Date.now() + 3000; justIn(); setTimeout(justIn, 3100); }
+      });
+      d.appendChild(go);
       j.appendChild(d);
       while (j.children.length > 4) j.removeChild(j.firstChild);   // more than 4 at once: the newest 4 (the notice stays in its space)
       setTimeout(function () { d.remove(); if (!j.firstChild) j.hidden = true; }, 5000);
     });
     j.hidden = !j.firstChild;
+    floatJoined();
   }
+  // 0.8.21: scrolled down so the space under End Net is off the screen: the notice floats at the top of the screen
+  function floatJoined() {
+    var j = document.getElementById('joined'), s = document.querySelector('.box.settings'); if (!j || !s) return;
+    j.classList.toggle('float', s.getBoundingClientRect().bottom < 0);
+  }
+  addEventListener('scroll', floatJoined, { passive: true });
   // 0.8.3: after an RF Add the page goes down to that station's line and lights it up for 2 seconds.
   // The cursor still waits in the RF box (without scrolling back up), ready for the next call sign.
   var goCall = '', goUntil = 0;
@@ -2320,10 +2329,13 @@ button.tv.recent, button.tv.has.recent { background: #1565c0; border-color: #156
 button.addreg { background: #fff8e1; color: #1d2330; border: 1px solid #c9a227; font-weight: 700; }
 /* 0.8.18: "just connected" notice (AllStar / EchoLink), 5 seconds, in the blank space right of the settings */
 .settings { position: relative; }
-.joined { grid-column: 1 / -1; order: -1; margin: 0 0 .3em; padding: .55em .9em; border-radius: 10px; background: #e6f0ff; border: 2px solid #2f6fdb; color: #123a80; font-size: 1.15rem; font-weight: 600; }
+/* 0.8.21: yellow like their line, bigger, with a "Show line" button; floats at the top of the screen when scrolled down */
+.joined { grid-column: 1 / -1; order: -1; margin: 0 0 .3em; padding: .55em .9em; border-radius: 10px; background: #ffe680; border: 3px solid #c99700; color: #3d2e00; font-size: 1.3rem; font-weight: 600; }
 .joined[hidden] { display: none; }
-.joined span { display: block; }
-.joined b { font-size: 1.1em; }
+.joined span { display: flex; align-items: center; gap: .6em; flex-wrap: wrap; padding: .15em 0; }
+.joined b { font-size: 1.15em; }
+.joined button.go { font-size: .8rem; padding: .35em .8em; background: #1d2330; color: #fff; }
+.joined.float { position: fixed !important; z-index: 60; top: .5rem !important; left: 50% !important; right: auto !important; transform: translateX(-50%) !important; max-width: calc(100% - 1rem) !important; width: max-content; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
 @media (min-width: 1100px) {
   .joined { position: absolute; grid-column: auto; grid-row: auto; right: 1rem; top: 50%; transform: translateY(-50%); margin: 0; width: max-content; max-width: calc(100% - 32rem); }
 }

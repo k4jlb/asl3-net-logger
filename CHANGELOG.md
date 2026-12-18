@@ -2,14 +2,15 @@
 
 ## 0.8.21 (2026-12-18)
 
-- **A station that links in after the net started goes to the top of the list.** For the
-  first 5 seconds its line is bright yellow with a gold edge, so you can see who it is. Then it
-  stays at the top in pale yellow, with a **Just in: tap Check in** tag, until you tap
-  **Check in** (before, the yellow went away after 30 seconds). When you check them in, the
-  line goes back to its normal place in the list. Several at once stack at the top, newest
-  first. If a station unlinks without checking in, its line goes back to normal too.
+- **The "just connected" notice is now big and yellow**, like the station's line, with a
+  **Show line** button that takes the page right to their line. If you are scrolled down the
+  list, the notice floats at the top of the screen so you still see it. It stays 5 seconds.
+- **Their line stays in its place in the list** (by first name). It is bright yellow for
+  the first 5 seconds, then pale yellow with a **Just in: tap Check in** tag until you tap
+  **Check in** (before, the yellow went away after 30 seconds). If they unlink without
+  checking in, the yellow goes away.
 - **Trivia leaders shows 4 places** (it was 3). Ties for 4th all show.
-- The blue "just connected" notice and the beep are the same as before.
+- The beep is the same as before.
 
 ## 0.8.20 (2026-12-17)
 

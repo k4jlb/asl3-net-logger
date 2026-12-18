@@ -40,8 +40,8 @@ ls -l /var/backups/net-logger/
 Each box below downloads that older version from GitHub and installs it over the one you
 have. Your saved nets, password and settings are kept.
 
-**Go back to 0.8.20** (new stations stay in their place in the list with yellow for 30 seconds,
-and Trivia leaders shows 3 places again), if you tried 0.8.21 and do not want it. Your saved
+**Go back to 0.8.20** (the small blue "just connected" notice with no Show line button, the
+yellow on a new station's line only 30 seconds, and Trivia leaders 3 places again), if you tried 0.8.21 and do not want it. Your saved
 nets, password and settings are kept. Paste this on the node:
 
 > [!CAUTION]

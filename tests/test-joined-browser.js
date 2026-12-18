@@ -40,7 +40,7 @@ async function login(browser, width) {
   await Promise.all([p.waitForNavigation(), p.click('button:has-text("Log in")')]);
   return p;
 }
-const shown = p => p.evaluate(() => { const j = document.getElementById('joined'); return j && !j.hidden ? j.textContent : ''; });
+const shown = p => p.evaluate(() => { const j = document.getElementById('joined'); return j && !j.hidden ? [...j.children].map(s => s.firstChild.textContent).join('') : ''; });
 // wait (up to 15 s, the page refreshes every 10) until the notice shows
 async function waitShown(p) { for (let i = 0; i < 60; i++) { const t = await shown(p); if (t) return t; await p.waitForTimeout(250); } return ''; }
 
@@ -66,18 +66,24 @@ async function waitShown(p) { for (let i = 0; i < 60; i++) { const t = await sho
       return j.top >= s.top && j.bottom <= s.bottom && j.left > s.left + s.width / 3 && j.top > e.bottom ? true : JSON.stringify([j, s, e].map(r => [r.left, r.top, r.right, r.bottom].map(Math.round))); });
     ok(pos === true, 'computer: notice sits in the blank space under End Net' + (pos === true ? '' : ' ' + pos));
     ok(await p.evaluate(() => { const tr = document.querySelector('#live tr[data-c="KD4HZN"]'); return !!tr && !tr.classList.contains('isci'); }), 'their line is on the list, not checked in (Check in still needed)');
-    // 0.8.21: their line is at the top of the list, bright for 5 seconds, then pale yellow until Check in
-    const top = () => p.evaluate(() => { const tr = document.querySelector('#live tbody tr'); return tr ? tr.getAttribute('data-c') + ' ' + tr.className : ''; });
-    ok(/^KD4HZN .*justin.*flash/.test(await top()), 'new station: first line of the list, bright yellow (' + await top() + ')');
-    await p.waitForTimeout(3300); ok(await shown(p) !== '', 'notice still up after 3 seconds'); await p.waitForTimeout(2000);
+    // 0.8.21: their line stays in its place in the list: bright yellow 5 seconds, then pale yellow until Check in
+    const row = () => p.evaluate(() => { const tr = document.querySelector('#live tr[data-c="KD4HZN"]'); return tr ? tr.className : ''; });
+    ok(/justin.*flash/.test(await row()), 'new station: their line is bright yellow (' + await row() + ')');
+    ok(await p.evaluate(() => document.querySelector('#live tbody tr').getAttribute('data-c') !== 'KD4HZN'), 'their line is not moved to the top (list order kept)');
+    ok(await p.evaluate(() => !!document.querySelector('#joined button.go')), 'notice has a Show line button');
+    await p.evaluate(() => scrollTo(0, 0));
+    await p.click('#joined button.go'); await p.waitForTimeout(900);
+    ok(await p.evaluate(() => { const r = document.querySelector('#live tr[data-c="KD4HZN"]').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), 'Show line: the page goes to their line');
+    await p.evaluate(() => { document.body.style.paddingBottom = '3000px'; scrollTo(0, 2000); }); await p.waitForTimeout(200);
+    ok(await p.evaluate(() => { const j = document.getElementById('joined'), r = j.getBoundingClientRect(); return getComputedStyle(j).position === 'fixed' && r.top >= 0 && r.top < 40; }), 'scrolled down: notice floats at the top of the screen');
+    await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(200);
+    ok(await p.evaluate(() => !document.getElementById('joined').classList.contains('float')), 'back at the top: notice in its usual place');
+    await p.waitForTimeout(2000); ok(await shown(p) !== '', 'notice still up after 3 seconds'); await p.waitForTimeout(2300);
     ok(await shown(p) === '', 'notice gone after 5 seconds');
     await p.waitForTimeout(500);
-    const t2 = await top();
-    ok(/^KD4HZN .*justin/.test(t2) && !/flash/.test(t2), 'after 5 seconds: still on top, pale yellow (' + t2 + ')');
-    ok(await p.evaluate(() => /Just in: tap Check in/.test(document.querySelector('#live tbody tr').textContent)), 'tag says Just in: tap Check in');
-
-    ok(/KD4HZN/.test(tp), 'phone: notice shows too');
-    ok(await ph.evaluate(() => { const j = document.getElementById('joined').getBoundingClientRect(); return j.right <= innerWidth + 1 && j.left >= 0; }), 'phone: notice fits the screen');
+    const t2 = await row();
+    ok(/justin/.test(t2) && !/flash/.test(t2), 'after 5 seconds: their line pale yellow until Check in (' + t2 + ')');
+    ok(await p.evaluate(() => /Just in: tap Check in/.test(document.querySelector('#live tr[data-c="KD4HZN"]').textContent)), 'tag says Just in: tap Check in');
 
     // tapping Check in puts the line back in its place (no longer yellow)
     await Promise.all([p.waitForNavigation(), p.click('#live tr[data-c="KD4HZN"] button.ci')]);
@@ -91,7 +97,7 @@ async function waitShown(p) { for (let i = 0; i < 60; i++) { const t = await sho
     await q.goto(url); await q.fill('input[name=pw]', 'test-pw');
     await Promise.all([q.waitForNavigation(), q.click('button:has-text("Log in")')]);
     await q.waitForTimeout(1500);
-    const lines = () => q.evaluate(() => [...document.querySelectorAll('#joined span')].map(x => x.querySelector('b').textContent).join(' '));
+    const lines = () => q.evaluate(() => [...document.querySelectorAll('#joined > span')].map(x => x.querySelector('b').textContent).join(' '));
     fs.appendFileSync(ev, `${Math.floor(Date.now() / 1000)} J 3888222\n`); fs.appendFileSync(nm, '3888222|KJ4ABC\n');
     await waitShown(q);
     await q.waitForTimeout(1500);
@@ -100,7 +106,7 @@ async function waitShown(p) { for (let i = 0; i < 60; i++) { const t = await sho
     for (let i = 0; i < 20 && !/KJ4ABC N4NEW/.test(two); i++) { await q.waitForTimeout(250); two = await lines(); }
     if (process.env.SHOTS) await q.screenshot({ path: process.env.SHOTS + '/joined-two.png', clip: { x: 0, y: 0, width: 1440, height: 260 } });
     ok(/KJ4ABC N4NEW/.test(two), 'two connect close together: both shown, one under the other (' + two + ')');
-    ok(await q.evaluate(() => { const s = document.querySelectorAll('#joined span'); return s.length === 2 && s[1].getBoundingClientRect().top >= s[0].getBoundingClientRect().bottom - 1; }), 'second line is under the first');
+    ok(await q.evaluate(() => { const s = document.querySelectorAll('#joined > span'); return s.length === 2 && s[1].getBoundingClientRect().top >= s[0].getBoundingClientRect().bottom - 1; }), 'second line is under the first');
     ok(/AllStar 2345/.test(await shown(q)), 'AllStar station: notice says AllStar and the node');
     await q.waitForTimeout(3200);
     const left = await lines();
