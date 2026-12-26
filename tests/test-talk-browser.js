@@ -14,7 +14,7 @@ fs.writeFileSync(web + '/common.php', fs.readFileSync(web + '/common.php', 'utf8
   .replace("const NL_BASE  = '/var/lib/net-logger';", `const NL_BASE  = '${base}';`)
   .replace("const NL_CONF  = '/etc/net-logger.conf';", `const NL_CONF  = '${T}/net-logger.conf';`)
   .replace('@VERSION@', '9.9.9'));
-fs.writeFileSync(T + '/net-logger.conf', 'NODES="684973"\n');
+fs.writeFileSync(T + '/net-logger.conf', 'NODES="684973"\nLOOKUP="off"\n');
 fs.writeFileSync(base + '/access.hash', execFileSync('php', ['-r', 'echo password_hash("test-pw", PASSWORD_DEFAULT);']));
 const ID = '20261218-190000', now = Math.floor(Date.now() / 1000);
 const walk = [];

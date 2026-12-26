@@ -38,7 +38,19 @@ const NL_EVERY_GRACE = 15;    // stations seen in the first 15 seconds were alre
     if ($tz === '' || !@date_default_timezone_set($tz)) date_default_timezone_set('UTC');
 })();
 
-function h($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
+function h($s) { return htmlspecialchars((string)$s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
+
+// 0.8.24: text that is always good UTF-8. Node lists other programs keep can hold accented letters in the old
+// one-byte style (Latin-1); those are turned into normal letters. A letter cut in half at the end is dropped.
+function nl_utf8($s) {
+    $s = (string)$s;
+    if (preg_match('//u', $s)) return $s;
+    $cut = preg_replace('/[\xC0-\xFF][\x80-\xBF]{0,2}$/', '', $s);
+    if (strlen($s) > 50 && preg_match('//u', $cut)) return $cut;   // only a long text can have been cut
+    return preg_replace_callback('/[\x80-\xFF]/', function ($m) { $o = ord($m[0]); return chr(0xC0 | ($o >> 6)) . chr(0x80 | ($o & 0x3F)); }, $s);
+}
+// the first $max letters, never half a letter (works without PHP's mbstring)
+function nl_cut($s, $max) { return preg_match('/^.{0,' . (int)$max . '}/us', nl_utf8($s), $m) ? $m[0] : ''; }
 
 // ---------------------------------------------------------------- settings
 function nl_conf() {
@@ -114,7 +126,11 @@ function nl_save_net(array $n) {
     if (!preg_match(NL_ID_RE, $n['id'] ?? '')) return false;
     $f = nl_net_file($n['id']);
     $tmp = $f . '.tmp' . getmypid();
-    if (@file_put_contents($tmp, json_encode($n, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)) === false) return false;
+    // 0.8.24: never put an empty or half-written file in place of a good one (before, one badly stored letter
+    // made the whole net unreadable, and the empty result was saved over it)
+    $j = json_encode($n, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+    if (!is_string($j) || $j === '') return false;
+    if (@file_put_contents($tmp, $j) !== strlen($j)) { @unlink($tmp); return false; }
     return @rename($tmp, $f);
 }
 
@@ -179,7 +195,7 @@ function nl_people() {
             if (count($p) < 2) continue;
             $c = strtoupper(trim($p[0]));
             if (!isset($o[$c])) $o[$c] = ['', ''];
-            $o[$c][$k] = trim($p[1]);
+            $o[$c][$k] = nl_utf8(trim($p[1]));
         }
     }
     return $o;
@@ -255,6 +271,7 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
             $last = max($last, $o);
         }
         $nm = $names[$st] ?? ['call' => '', 'name' => '', 'loc' => '', 'desc' => ''];
+        $nm = array_map('nl_utf8', $nm);
         $call = nl_callsign($nm['call']) ?: nl_callsign($nm['desc']);
         if ($call === '' && !ctype_digit($st)) $call = nl_callsign($st) ?: strtoupper($st);   // web transceiver / phone portal names
         if ($call === '' && $nm['call'] !== '') $call = strtoupper($nm['call']);   // an EchoLink conference (*NAME*) or a club label
@@ -327,6 +344,9 @@ function nl_merge_rows(array $rows) {
         if ($c === '' || !isset($at[$c])) { if ($c !== '') $at[$c] = count($out); $out[] = $x; continue; }
         $m = &$out[$at[$c]];
         $m['keys'][] = $x['key'];
+        // 0.8.24: a line only waiting on the list has no real time in (it carries the start of the net):
+        // when that station links, the time in is when it linked
+        if (!empty($m['waiting']) && empty($x['waiting'])) $m['in'] = $x['in'];
         if ($m['name'] === '') $m['name'] = $x['name'];
         if ($m['loc'] === '') $m['loc'] = $x['loc'];
         if ($x['note'] !== '' && strpos($m['note'], $x['note']) === false) $m['note'] = trim($m['note'] . '; ' . $x['note'], '; ');
@@ -345,6 +365,7 @@ function nl_merge_rows(array $rows) {
         $m['echolink'] = $m['echolink'] && $x['echolink'];
         unset($m);
     }
+    usort($out, function ($a, $b) { return $a['in'] <=> $b['in'] ?: strcmp((string)$a['key'], (string)$b['key']); });
     return $out;
 }
 
@@ -605,6 +626,18 @@ function nl_src() {
     nl_session();
     return 's' . substr(hash('sha256', (string)session_id()), 0, 15);
 }
+// 0.8.24: typing a call sign and pressing Add also takes back the check-out of that station's linked line
+// (EchoLink, AllStar), so it does not stay "Out". Returns true when there was one.
+function nl_link_back_in(array &$net, $call) {
+    $c = nl_callsign($call); $did = false;
+    if ($c === '') return false;
+    foreach (nl_roster($net, false, false)['rows'] as $x) {
+        $k = $x['key'];
+        if ($x['hand'] || nl_callsign($x['call']) !== $c || empty($net['edits'][$k]['co'])) continue;
+        unset($net['edits'][$k]['co']); $did = true;
+    }
+    return $did;
+}
 // note one change: what = add | in | out | undo | del. Call it before nl_save_net().
 function nl_note_change(array &$net, $call, $what) {
     $c = nl_callsign($call) ?: strtoupper(nl_clean($call, 15));
@@ -631,9 +664,8 @@ function nl_find_walkin(array $net, $call) {
 }
 
 function nl_clean($s, $max = 60) {
-    $s = preg_replace('/[\x00-\x1F\x7F]+/', ' ', (string)$s);
-    $s = trim($s);
-    return function_exists('mb_substr') ? mb_substr($s, 0, $max) : substr($s, 0, $max);
+    $s = preg_replace('/[\x00-\x1F\x7F]+/', ' ', nl_utf8($s));
+    return nl_cut(trim($s), $max);
 }
 
 // ---------------------------------------------------------------- newer version notice
@@ -686,7 +718,7 @@ function nl_place($town, $state, $country) {
     $p = nl_tidy_name($town); $state = strtoupper(trim((string)$state)); $country = trim((string)$country);
     if (preg_match('/^[A-Z]{2}$/', $state)) $p = trim($p . ', ' . $state, ', ');
     elseif ($country !== '' && stripos($country, 'united states') === false) $p = trim($p . ', ' . nl_tidy_name($country), ', ');
-    return substr($p, 0, 60);
+    return nl_cut($p, 60);
 }
 
 function nl_ask_hamdb($c) {
@@ -699,7 +731,7 @@ function nl_ask_hamdb($c) {
     if ($st === 'NOT_FOUND' || !is_array($cs) || strtoupper((string)($cs['call'] ?? '')) === 'NOT_FOUND') return ['', ''];
     if ($st !== 'OK') return null;
     $name = trim(nl_tidy_name($cs['fname'] ?? '') . ' ' . nl_tidy_name($cs['name'] ?? ''));
-    return [substr($name, 0, 60), nl_place($cs['addr2'] ?? '', $cs['state'] ?? '', $cs['country'] ?? '')];
+    return [nl_cut($name, 60), nl_place($cs['addr2'] ?? '', $cs['state'] ?? '', $cs['country'] ?? '')];
 }
 
 // the QRZ login from /etc/net-logger-qrz.conf (QRZ_USER="..." and QRZ_PASS="..."), or null
@@ -735,7 +767,7 @@ function nl_ask_qrz($c) {
         if ($x === null) return null;
         if (strpos($x, '<Callsign>') !== false) {
             $name = trim(nl_tidy_name(nl_xml_tag($x, 'fname')) . ' ' . nl_tidy_name(nl_xml_tag($x, 'name')));
-            return [substr($name, 0, 60), nl_place(nl_xml_tag($x, 'addr2'), nl_xml_tag($x, 'state'), nl_xml_tag($x, 'country'))];
+            return [nl_cut($name, 60), nl_place(nl_xml_tag($x, 'addr2'), nl_xml_tag($x, 'state'), nl_xml_tag($x, 'country'))];
         }
         $err = nl_xml_tag($x, 'Error');
         if (stripos($err, 'not found') !== false) return ['', ''];

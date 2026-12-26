@@ -233,3 +233,7 @@ header h1 { letter-spacing: .01em; }
 }
 @media print { .stick { position: static; box-shadow: none; border: 0; } .settings { display: none; } }
 
+/* 0.8.24: "Not updating" (the page cannot reach the node): red, in the net box; floats at the top when that is off the screen */
+.offnote { background: #b03030; color: #fff; font-weight: 700; padding: .45em 1em; border-radius: 8px; text-align: center; }
+.offnote.float { position: fixed; top: .5rem; left: 50%; transform: translateX(-50%); z-index: 70; width: max-content; max-width: calc(100% - 1rem); box-shadow: 0 6px 20px rgba(0,0,0,.3); }
+@media print { .offnote { display: none; } }
