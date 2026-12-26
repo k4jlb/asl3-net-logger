@@ -80,10 +80,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($do === 'end') {
                 $net['end'] = time();
                 unset($net['summary']);
-                nl_summary($net);   // saves the net, with what it logged, for next time's regulars and fill-in
-                nl_regulars_add_rf($net);   // 0.8.13: tonight's RF check-ins go on My regulars
-                @unlink(NL_NETS . '/active');
-                header('Location: roster.php?id=' . urlencode($net['id'])); exit;
+                nl_summary($net);   // what it logged, for next time's regulars and fill-in
+                if (!nl_save_net($net)) $msg = 'The net could not be saved, so it is still running. Check that the node\'s disk is not full, then press End Net again.';   // 0.8.24
+                else {
+                    nl_regulars_add_rf($net);   // 0.8.13: tonight's RF check-ins go on My regulars
+                    @unlink(NL_NETS . '/active');
+                    header('Location: roster.php?id=' . urlencode($net['id'])); exit;
+                }
             } elseif ($do === 'walkin') {
                 $c = strtoupper(nl_clean($_POST['call'] ?? '', 15));
                 if ($c === '') $msg = 'Type a call sign for the check-in.';
@@ -106,6 +109,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     // same moment are safe: every change waits its turn (nets/.lock), so the second one finds the first.
                     $dup = nl_find_walkin($net, $c);
                     $already = '';
+                    $back = nl_link_back_in($net, $c);   // 0.8.24: checked out as a linked station, now back in
                     $go = $c;   // 0.8.3: the page jumps down to this call sign's line after Add
                     if ($dup !== null) {
                         $d = &$net['walkins'][$dup];
@@ -115,12 +119,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             if (!empty($d['wait'])) $d['time'] = time();
                             unset($d['wait'], $d['out']);
                             nl_note_change($net, $d['call'] ?? $c, 'in');
-                        } else $already = nl_callsign($d['call'] ?? '') ?: strtoupper((string)($d['call'] ?? ''));
+                        } elseif ($back) nl_note_change($net, $d['call'] ?? $c, 'in');
+                        else $already = nl_callsign($d['call'] ?? '') ?: strtoupper((string)($d['call'] ?? ''));
                         $go = strtoupper((string)($d['call'] ?? $c));
                         unset($d);
                     } else {
                         $net['walkins'][] = $wl;
-                        nl_note_change($net, $c, 'add');
+                        nl_note_change($net, $c, $back ? 'in' : 'add');
                     }
                     nl_save_net($net);
                     header('Location: ./?rf=1&go=' . rawurlencode($go) . ($already !== '' ? '&already=' . rawurlencode($already) : '')); exit;   // the RF box is ready for the next call sign
@@ -374,6 +379,8 @@ if (!$in) {
     // 0.8.23: all the notes (blue, green, yellow) sit together in the white space between "Net control" and End Net,
     // and this box stays on the screen with RF check-in, Search and Trivia leaders
     echo '<div class="notes">';
+    // 0.8.24: shown when the page cannot reach the node, so an old list is never taken for a live one
+    echo '<div id="offnote" class="offnote" role="alert" hidden></div>';
     echo '<div id="syncnote" class="syncnote" role="status" aria-live="polite" hidden></div>';
     // 0.8.18: "just connected" notice (AllStar / EchoLink only), 5 seconds, yellow since 0.8.21
     echo '<p id="joined" class="joined" role="status" hidden></p>';
@@ -555,6 +562,7 @@ if ($net) { ?>
     j.classList.toggle('float', s.getBoundingClientRect().bottom < 0);
     var r = document.querySelector('.box.running'), n = document.getElementById('syncnote');   // the blue note: in the net box, or floating when it is off the screen
     if (r && n) n.classList.toggle('float', r.getBoundingClientRect().bottom < 0);
+    var o = document.getElementById('offnote'); if (o) o.classList.toggle('float', s.getBoundingClientRect().bottom < 0);
   }
   addEventListener('scroll', floatJoined, { passive: true });
   // 0.8.22: who is talking. About once a second the page asks which stations linked STRAIGHT to the node are
@@ -662,18 +670,51 @@ if ($net) { ?>
         .then(function () { busy--; refresh(); }, function () { busy--; });
     });
   }
+  // 0.8.24: "Not updating": when no answer has come from the node for about 25 seconds, a red note says so and
+  // since when the list is old. It goes away by itself with the next answer. Time the page was asleep (phone
+  // locked, another tab) or the Edit box was open does not count.
+  var lastGood = Date.now(), lastTick = Date.now(), OFF_MS = 25000;
+  function gotAnswer() { lastGood = Date.now(); document.getElementById('offnote').hidden = true; }
+  function offCheck() {
+    var t = Date.now(), n = document.getElementById('offnote');
+    if (t - lastTick > 15000 || document.hidden || ed.open) { if (n.hidden) lastGood = t; }
+    lastTick = t;
+    if (t - lastGood < OFF_MS || !n.hidden) return;
+    n.textContent = 'Not updating: this page cannot reach the node. The list is from ' + new Date(lastGood).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '. It keeps trying.';
+    n.hidden = false; floatJoined();
+  }
+  setInterval(offCheck, 2000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { lastTick = 0; offCheck(); refresh(); } });
+  // 0.8.24: a brand-new call sign gets its name a moment after Add, and its line then moves to its A to Z place:
+  // the page goes along and lights it up again, unless someone already touched the page (typed, tapped, scrolled).
+  var goLine = -1, goLoad = Date.now();
+  function goRow() { var r = null; if (goCall) document.querySelectorAll('#live tr[data-c]').forEach(function (x) { if (!r && x.getAttribute('data-c') === goCall) r = x; }); return r; }
+  function goFollow() {
+    var r = goRow(), i = r ? r.rowIndex : -1;
+    if (goLine >= 0 && i >= 0 && i !== goLine && !lastTouch && !r.hidden && Date.now() - goLoad < 15000) {
+      goUntil = Date.now() + 2000; relight(); r.scrollIntoView({ block: 'center' }); setTimeout(relight, 2050);
+    }
+    goLine = i;
+  }
+  goFollow();
   function refresh() {
     if (ed.open || tvBusy) return;   // only the list is replaced, so typing in the boxes is never lost
     var g = tvGen;   // a trivia tap while this was on its way: drop this answer, a fresh one follows the tap
-    fetch('./?part=table', { credentials: 'same-origin', cache: 'no-store' })
+    var ab = window.AbortController ? new AbortController() : null, abT = ab ? setTimeout(function () { ab.abort(); }, 20000) : 0;   // a dead connection is given up after 20 seconds
+    fetch('./?part=table', { credentials: 'same-origin', cache: 'no-store', signal: ab ? ab.signal : undefined })
       .then(function (r) { return r.ok ? r.text() : null; })
       .then(function (t) {
+        clearTimeout(abT);
+        if (t !== null) gotAnswer();
         if (t === null || g !== tvGen || tvBusy) return;
         var d; try { d = JSON.parse(t); } catch (e) { location.reload(); return; }   // the net ended or the login ran out
+        // 0.8.24: on a phone the list slides sideways: it stays where it was slid to (before, each redraw put it back)
+        var lt = document.querySelector('#live table.live'), slid = lt ? lt.scrollLeft : 0;
         document.getElementById('live').innerHTML = d.table;
+        if (slid && (lt = document.querySelector('#live table.live'))) lt.scrollLeft = slid;
         document.getElementById('regin').innerHTML = d.regs;
         document.getElementById('trivbox').innerHTML = d.trivia || '';
-        find(); justIn(); lookups(); sync(d.sync); relight(); tvBlue(); applyTalk([]);
+        find(); justIn(); lookups(); sync(d.sync); relight(); goFollow(); tvBlue(); applyTalk([]);
       })
       .catch(function () {});
   }

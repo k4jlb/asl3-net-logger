@@ -65,6 +65,16 @@ minute, it waits for the page's own refresh):
 node tests/test-joined-browser.js
 ```
 
+The 0.8.24 fixes (the browser one needs php and Playwright, about 45 seconds):
+
+```
+bash tests/test-0824.sh
+```
+
+```
+node tests/test-0824-browser.js
+```
+
 `test-lookup.sh` tests the instant lookup of the web page (Add / Edit) against fake HamDB and
 QRZ sites (`tests/fake-sites.py`) on 127.0.0.1. Never put a real QRZ login in the repo.
 

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.8.24 (2026-12-26)
+
+- **A net can no longer be lost when it is saved.** Before, one accented letter stored in an old
+  text style (for example in the town of a linked station) could leave an empty file after End
+  Net. Those letters now show right, and a saved net is only ever replaced by a good one. If the
+  node's disk is full, End Net says so and the net keeps running.
+- **Right Time in for regulars who link.** A station on *My regulars* that comes in on EchoLink
+  or AllStar now shows the time it linked, not the start of the net.
+- **Add brings a station back in.** A linked station that was checked out no longer stays *Out*
+  when you type its call sign and press Add.
+- **On a phone the list stays where you slid it.** It no longer goes back to the left every 10
+  seconds and after every trivia tap.
+- **The page follows a brand-new call sign.** When its name is found just after Add and the line
+  moves to its A to Z place, the page goes along, unless you already touched the page.
+- **New: "Not updating" note.** If the page cannot reach the node for about 25 seconds, a red note
+  says so and how old the list is. It goes away by itself when the node answers again.
+
 ## 0.8.23 (2026-12-18)
 
 - **The top part stays on the screen.** When you scroll down the list, the net box (with End

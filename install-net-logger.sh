@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.8.23"
+VERSION="0.8.24"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -571,7 +571,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.8.23';
+const NL_VERSION = '0.8.24';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -603,7 +603,19 @@ const NL_EVERY_GRACE = 15;    // stations seen in the first 15 seconds were alre
     if ($tz === '' || !@date_default_timezone_set($tz)) date_default_timezone_set('UTC');
 })();
 
-function h($s) { return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); }
+function h($s) { return htmlspecialchars((string)$s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
+
+// 0.8.24: text that is always good UTF-8. Node lists other programs keep can hold accented letters in the old
+// one-byte style (Latin-1); those are turned into normal letters. A letter cut in half at the end is dropped.
+function nl_utf8($s) {
+    $s = (string)$s;
+    if (preg_match('//u', $s)) return $s;
+    $cut = preg_replace('/[\xC0-\xFF][\x80-\xBF]{0,2}$/', '', $s);
+    if (strlen($s) > 50 && preg_match('//u', $cut)) return $cut;   // only a long text can have been cut
+    return preg_replace_callback('/[\x80-\xFF]/', function ($m) { $o = ord($m[0]); return chr(0xC0 | ($o >> 6)) . chr(0x80 | ($o & 0x3F)); }, $s);
+}
+// the first $max letters, never half a letter (works without PHP's mbstring)
+function nl_cut($s, $max) { return preg_match('/^.{0,' . (int)$max . '}/us', nl_utf8($s), $m) ? $m[0] : ''; }
 
 // ---------------------------------------------------------------- settings
 function nl_conf() {
@@ -679,7 +691,11 @@ function nl_save_net(array $n) {
     if (!preg_match(NL_ID_RE, $n['id'] ?? '')) return false;
     $f = nl_net_file($n['id']);
     $tmp = $f . '.tmp' . getmypid();
-    if (@file_put_contents($tmp, json_encode($n, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)) === false) return false;
+    // 0.8.24: never put an empty or half-written file in place of a good one (before, one badly stored letter
+    // made the whole net unreadable, and the empty result was saved over it)
+    $j = json_encode($n, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+    if (!is_string($j) || $j === '') return false;
+    if (@file_put_contents($tmp, $j) !== strlen($j)) { @unlink($tmp); return false; }
     return @rename($tmp, $f);
 }
 
@@ -744,7 +760,7 @@ function nl_people() {
             if (count($p) < 2) continue;
             $c = strtoupper(trim($p[0]));
             if (!isset($o[$c])) $o[$c] = ['', ''];
-            $o[$c][$k] = trim($p[1]);
+            $o[$c][$k] = nl_utf8(trim($p[1]));
         }
     }
     return $o;
@@ -820,6 +836,7 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
             $last = max($last, $o);
         }
         $nm = $names[$st] ?? ['call' => '', 'name' => '', 'loc' => '', 'desc' => ''];
+        $nm = array_map('nl_utf8', $nm);
         $call = nl_callsign($nm['call']) ?: nl_callsign($nm['desc']);
         if ($call === '' && !ctype_digit($st)) $call = nl_callsign($st) ?: strtoupper($st);   // web transceiver / phone portal names
         if ($call === '' && $nm['call'] !== '') $call = strtoupper($nm['call']);   // an EchoLink conference (*NAME*) or a club label
@@ -892,6 +909,9 @@ function nl_merge_rows(array $rows) {
         if ($c === '' || !isset($at[$c])) { if ($c !== '') $at[$c] = count($out); $out[] = $x; continue; }
         $m = &$out[$at[$c]];
         $m['keys'][] = $x['key'];
+        // 0.8.24: a line only waiting on the list has no real time in (it carries the start of the net):
+        // when that station links, the time in is when it linked
+        if (!empty($m['waiting']) && empty($x['waiting'])) $m['in'] = $x['in'];
         if ($m['name'] === '') $m['name'] = $x['name'];
         if ($m['loc'] === '') $m['loc'] = $x['loc'];
         if ($x['note'] !== '' && strpos($m['note'], $x['note']) === false) $m['note'] = trim($m['note'] . '; ' . $x['note'], '; ');
@@ -910,6 +930,7 @@ function nl_merge_rows(array $rows) {
         $m['echolink'] = $m['echolink'] && $x['echolink'];
         unset($m);
     }
+    usort($out, function ($a, $b) { return $a['in'] <=> $b['in'] ?: strcmp((string)$a['key'], (string)$b['key']); });
     return $out;
 }
 
@@ -1170,6 +1191,18 @@ function nl_src() {
     nl_session();
     return 's' . substr(hash('sha256', (string)session_id()), 0, 15);
 }
+// 0.8.24: typing a call sign and pressing Add also takes back the check-out of that station's linked line
+// (EchoLink, AllStar), so it does not stay "Out". Returns true when there was one.
+function nl_link_back_in(array &$net, $call) {
+    $c = nl_callsign($call); $did = false;
+    if ($c === '') return false;
+    foreach (nl_roster($net, false, false)['rows'] as $x) {
+        $k = $x['key'];
+        if ($x['hand'] || nl_callsign($x['call']) !== $c || empty($net['edits'][$k]['co'])) continue;
+        unset($net['edits'][$k]['co']); $did = true;
+    }
+    return $did;
+}
 // note one change: what = add | in | out | undo | del. Call it before nl_save_net().
 function nl_note_change(array &$net, $call, $what) {
     $c = nl_callsign($call) ?: strtoupper(nl_clean($call, 15));
@@ -1196,9 +1229,8 @@ function nl_find_walkin(array $net, $call) {
 }
 
 function nl_clean($s, $max = 60) {
-    $s = preg_replace('/[\x00-\x1F\x7F]+/', ' ', (string)$s);
-    $s = trim($s);
-    return function_exists('mb_substr') ? mb_substr($s, 0, $max) : substr($s, 0, $max);
+    $s = preg_replace('/[\x00-\x1F\x7F]+/', ' ', nl_utf8($s));
+    return nl_cut(trim($s), $max);
 }
 
 // ---------------------------------------------------------------- newer version notice
@@ -1251,7 +1283,7 @@ function nl_place($town, $state, $country) {
     $p = nl_tidy_name($town); $state = strtoupper(trim((string)$state)); $country = trim((string)$country);
     if (preg_match('/^[A-Z]{2}$/', $state)) $p = trim($p . ', ' . $state, ', ');
     elseif ($country !== '' && stripos($country, 'united states') === false) $p = trim($p . ', ' . nl_tidy_name($country), ', ');
-    return substr($p, 0, 60);
+    return nl_cut($p, 60);
 }
 
 function nl_ask_hamdb($c) {
@@ -1264,7 +1296,7 @@ function nl_ask_hamdb($c) {
     if ($st === 'NOT_FOUND' || !is_array($cs) || strtoupper((string)($cs['call'] ?? '')) === 'NOT_FOUND') return ['', ''];
     if ($st !== 'OK') return null;
     $name = trim(nl_tidy_name($cs['fname'] ?? '') . ' ' . nl_tidy_name($cs['name'] ?? ''));
-    return [substr($name, 0, 60), nl_place($cs['addr2'] ?? '', $cs['state'] ?? '', $cs['country'] ?? '')];
+    return [nl_cut($name, 60), nl_place($cs['addr2'] ?? '', $cs['state'] ?? '', $cs['country'] ?? '')];
 }
 
 // the QRZ login from /etc/net-logger-qrz.conf (QRZ_USER="..." and QRZ_PASS="..."), or null
@@ -1300,7 +1332,7 @@ function nl_ask_qrz($c) {
         if ($x === null) return null;
         if (strpos($x, '<Callsign>') !== false) {
             $name = trim(nl_tidy_name(nl_xml_tag($x, 'fname')) . ' ' . nl_tidy_name(nl_xml_tag($x, 'name')));
-            return [substr($name, 0, 60), nl_place(nl_xml_tag($x, 'addr2'), nl_xml_tag($x, 'state'), nl_xml_tag($x, 'country'))];
+            return [nl_cut($name, 60), nl_place(nl_xml_tag($x, 'addr2'), nl_xml_tag($x, 'state'), nl_xml_tag($x, 'country'))];
         }
         $err = nl_xml_tag($x, 'Error');
         if (stripos($err, 'not found') !== false) return ['', ''];
@@ -1413,10 +1445,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($do === 'end') {
                 $net['end'] = time();
                 unset($net['summary']);
-                nl_summary($net);   // saves the net, with what it logged, for next time's regulars and fill-in
-                nl_regulars_add_rf($net);   // 0.8.13: tonight's RF check-ins go on My regulars
-                @unlink(NL_NETS . '/active');
-                header('Location: roster.php?id=' . urlencode($net['id'])); exit;
+                nl_summary($net);   // what it logged, for next time's regulars and fill-in
+                if (!nl_save_net($net)) $msg = 'The net could not be saved, so it is still running. Check that the node\'s disk is not full, then press End Net again.';   // 0.8.24
+                else {
+                    nl_regulars_add_rf($net);   // 0.8.13: tonight's RF check-ins go on My regulars
+                    @unlink(NL_NETS . '/active');
+                    header('Location: roster.php?id=' . urlencode($net['id'])); exit;
+                }
             } elseif ($do === 'walkin') {
                 $c = strtoupper(nl_clean($_POST['call'] ?? '', 15));
                 if ($c === '') $msg = 'Type a call sign for the check-in.';
@@ -1439,6 +1474,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     // same moment are safe: every change waits its turn (nets/.lock), so the second one finds the first.
                     $dup = nl_find_walkin($net, $c);
                     $already = '';
+                    $back = nl_link_back_in($net, $c);   // 0.8.24: checked out as a linked station, now back in
                     $go = $c;   // 0.8.3: the page jumps down to this call sign's line after Add
                     if ($dup !== null) {
                         $d = &$net['walkins'][$dup];
@@ -1448,12 +1484,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             if (!empty($d['wait'])) $d['time'] = time();
                             unset($d['wait'], $d['out']);
                             nl_note_change($net, $d['call'] ?? $c, 'in');
-                        } else $already = nl_callsign($d['call'] ?? '') ?: strtoupper((string)($d['call'] ?? ''));
+                        } elseif ($back) nl_note_change($net, $d['call'] ?? $c, 'in');
+                        else $already = nl_callsign($d['call'] ?? '') ?: strtoupper((string)($d['call'] ?? ''));
                         $go = strtoupper((string)($d['call'] ?? $c));
                         unset($d);
                     } else {
                         $net['walkins'][] = $wl;
-                        nl_note_change($net, $c, 'add');
+                        nl_note_change($net, $c, $back ? 'in' : 'add');
                     }
                     nl_save_net($net);
                     header('Location: ./?rf=1&go=' . rawurlencode($go) . ($already !== '' ? '&already=' . rawurlencode($already) : '')); exit;   // the RF box is ready for the next call sign
@@ -1707,6 +1744,8 @@ if (!$in) {
     // 0.8.23: all the notes (blue, green, yellow) sit together in the white space between "Net control" and End Net,
     // and this box stays on the screen with RF check-in, Search and Trivia leaders
     echo '<div class="notes">';
+    // 0.8.24: shown when the page cannot reach the node, so an old list is never taken for a live one
+    echo '<div id="offnote" class="offnote" role="alert" hidden></div>';
     echo '<div id="syncnote" class="syncnote" role="status" aria-live="polite" hidden></div>';
     // 0.8.18: "just connected" notice (AllStar / EchoLink only), 5 seconds, yellow since 0.8.21
     echo '<p id="joined" class="joined" role="status" hidden></p>';
@@ -1888,6 +1927,7 @@ if ($net) { ?>
     j.classList.toggle('float', s.getBoundingClientRect().bottom < 0);
     var r = document.querySelector('.box.running'), n = document.getElementById('syncnote');   // the blue note: in the net box, or floating when it is off the screen
     if (r && n) n.classList.toggle('float', r.getBoundingClientRect().bottom < 0);
+    var o = document.getElementById('offnote'); if (o) o.classList.toggle('float', s.getBoundingClientRect().bottom < 0);
   }
   addEventListener('scroll', floatJoined, { passive: true });
   // 0.8.22: who is talking. About once a second the page asks which stations linked STRAIGHT to the node are
@@ -1995,18 +2035,51 @@ if ($net) { ?>
         .then(function () { busy--; refresh(); }, function () { busy--; });
     });
   }
+  // 0.8.24: "Not updating": when no answer has come from the node for about 25 seconds, a red note says so and
+  // since when the list is old. It goes away by itself with the next answer. Time the page was asleep (phone
+  // locked, another tab) or the Edit box was open does not count.
+  var lastGood = Date.now(), lastTick = Date.now(), OFF_MS = 25000;
+  function gotAnswer() { lastGood = Date.now(); document.getElementById('offnote').hidden = true; }
+  function offCheck() {
+    var t = Date.now(), n = document.getElementById('offnote');
+    if (t - lastTick > 15000 || document.hidden || ed.open) { if (n.hidden) lastGood = t; }
+    lastTick = t;
+    if (t - lastGood < OFF_MS || !n.hidden) return;
+    n.textContent = 'Not updating: this page cannot reach the node. The list is from ' + new Date(lastGood).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '. It keeps trying.';
+    n.hidden = false; floatJoined();
+  }
+  setInterval(offCheck, 2000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { lastTick = 0; offCheck(); refresh(); } });
+  // 0.8.24: a brand-new call sign gets its name a moment after Add, and its line then moves to its A to Z place:
+  // the page goes along and lights it up again, unless someone already touched the page (typed, tapped, scrolled).
+  var goLine = -1, goLoad = Date.now();
+  function goRow() { var r = null; if (goCall) document.querySelectorAll('#live tr[data-c]').forEach(function (x) { if (!r && x.getAttribute('data-c') === goCall) r = x; }); return r; }
+  function goFollow() {
+    var r = goRow(), i = r ? r.rowIndex : -1;
+    if (goLine >= 0 && i >= 0 && i !== goLine && !lastTouch && !r.hidden && Date.now() - goLoad < 15000) {
+      goUntil = Date.now() + 2000; relight(); r.scrollIntoView({ block: 'center' }); setTimeout(relight, 2050);
+    }
+    goLine = i;
+  }
+  goFollow();
   function refresh() {
     if (ed.open || tvBusy) return;   // only the list is replaced, so typing in the boxes is never lost
     var g = tvGen;   // a trivia tap while this was on its way: drop this answer, a fresh one follows the tap
-    fetch('./?part=table', { credentials: 'same-origin', cache: 'no-store' })
+    var ab = window.AbortController ? new AbortController() : null, abT = ab ? setTimeout(function () { ab.abort(); }, 20000) : 0;   // a dead connection is given up after 20 seconds
+    fetch('./?part=table', { credentials: 'same-origin', cache: 'no-store', signal: ab ? ab.signal : undefined })
       .then(function (r) { return r.ok ? r.text() : null; })
       .then(function (t) {
+        clearTimeout(abT);
+        if (t !== null) gotAnswer();
         if (t === null || g !== tvGen || tvBusy) return;
         var d; try { d = JSON.parse(t); } catch (e) { location.reload(); return; }   // the net ended or the login ran out
+        // 0.8.24: on a phone the list slides sideways: it stays where it was slid to (before, each redraw put it back)
+        var lt = document.querySelector('#live table.live'), slid = lt ? lt.scrollLeft : 0;
         document.getElementById('live').innerHTML = d.table;
+        if (slid && (lt = document.querySelector('#live table.live'))) lt.scrollLeft = slid;
         document.getElementById('regin').innerHTML = d.regs;
         document.getElementById('trivbox').innerHTML = d.trivia || '';
-        find(); justIn(); lookups(); sync(d.sync); relight(); tvBlue(); applyTalk([]);
+        find(); justIn(); lookups(); sync(d.sync); relight(); goFollow(); tvBlue(); applyTalk([]);
       })
       .catch(function () {});
   }
@@ -2533,6 +2606,11 @@ header h1 { letter-spacing: .01em; }
   .stick { position: static; margin: 0; padding: 0; background: none; border: 0; box-shadow: none; }   /* phone: as before, only Search stays at the top */
 }
 @media print { .stick { position: static; box-shadow: none; border: 0; } .settings { display: none; } }
+
+/* 0.8.24: "Not updating" (the page cannot reach the node): red, in the net box; floats at the top when that is off the screen */
+.offnote { background: #b03030; color: #fff; font-weight: 700; padding: .45em 1em; border-radius: 8px; text-align: center; }
+.offnote.float { position: fixed; top: .5rem; left: 50%; transform: translateX(-50%); z-index: 70; width: max-content; max-width: calc(100% - 1rem); box-shadow: 0 6px 20px rgba(0,0,0,.3); }
+@media print { .offnote { display: none; } }
 NL_EOF_CSS
 }
 

@@ -16,7 +16,7 @@ const c = fs.readFileSync(web + '/common.php', 'utf8')
   .replace("const NL_CONF  = '/etc/net-logger.conf';", `const NL_CONF  = '${T}/net-logger.conf';`)
   .replace('@VERSION@', '9.9.9');
 fs.writeFileSync(web + '/common.php', c);
-fs.writeFileSync(T + '/net-logger.conf', 'NODES="684973"\n');
+fs.writeFileSync(T + '/net-logger.conf', 'NODES="684973"\nLOOKUP="off"\n');
 fs.writeFileSync(base + '/access.hash', execFileSync('php', ['-r', 'echo password_hash("test-pw", PASSWORD_DEFAULT);']));
 const ID = '20261210-190000', now = Math.floor(Date.now() / 1000);
 fs.writeFileSync(`${base}/nets/${ID}.json`, JSON.stringify({ id: ID, name: 'Sync Net', node: '684973', netcontrol: 'K4JLB', start: now - 600, edits: {},
