@@ -124,6 +124,7 @@ function nl_lock() {
 
 function nl_save_net(array $n) {
     if (!preg_match(NL_ID_RE, $n['id'] ?? '')) return false;
+    $n['sv'] = (int)($n['sv'] ?? 0) + 1;   // 0.8.25: goes up with every save, so the other screens know at once that the list changed
     $f = nl_net_file($n['id']);
     $tmp = $f . '.tmp' . getmypid();
     // 0.8.24: never put an empty or half-written file in place of a good one (before, one badly stored letter
@@ -649,7 +650,7 @@ function nl_note_change(array &$net, $call, $what) {
 }
 // what a screen needs to flash other people's changes: on/off, the newest change number, the recent changes
 function nl_sync_info(array $net) {
-    return ['on' => nl_sync_on(), 'rev' => (int)($net['rev'] ?? 0), 'chg' => array_values(is_array($net['chg'] ?? null) ? $net['chg'] : [])];
+    return ['on' => nl_sync_on(), 'rev' => (int)($net['rev'] ?? 0), 'sv' => (int)($net['sv'] ?? 0), 'chg' => array_values(is_array($net['chg'] ?? null) ? $net['chg'] : [])];
 }
 // One line per call sign for typed check-ins: the line already on the list for this call sign
 // (waiting, checked in, or checked out), or null. Call signs are compared the way the rest of the
