@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.25 (2026-12-27)
+
+- **Changes show on the other screens within about a second.** A check in, check out, trivia
+  point, new call sign or edit made on one computer or phone used to wait for the other
+  screen's 10-second refresh. The page already asks the node once a second who is talking; that
+  answer now also says when the list has changed, so the new list is fetched right away.
+- **No blue note at the top for a check-out.** The line still turns to **Out** (with the short
+  blue outline) on the other screens. The notes for trivia points, check-ins and new call signs
+  stay.
+- **Check-in notes are orange, trivia notes stay blue**, so you can tell them apart at a glance.
+  When two changes come close together their notes stand side by side, each for its 6 seconds.
+
 ## 0.8.24 (2026-12-26)
 
 - **A net can no longer be lost when it is saved.** Before, one accented letter stored in an old

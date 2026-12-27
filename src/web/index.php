@@ -321,10 +321,11 @@ function regulars_html(array $rows) {
 }
 
 // 0.8.22: who is talking right now (asked about once a second by the page)
+// 0.8.25: the same answer carries the net's save number: when it changed, the page gets the new list at once
 if ($in && $net && ($_GET['part'] ?? '') === 'talk') {
     if (session_status() === PHP_SESSION_ACTIVE) session_write_close();   // never hold up the other requests
     header('Content-Type: application/json'); header('Cache-Control: no-store');
-    echo json_encode(nl_talk($net));
+    echo json_encode(nl_talk($net) + ['sv' => (int)($net['sv'] ?? 0)]);
     exit;
 }
 if ($in && $net && ($_GET['part'] ?? '') === 'table') {
@@ -606,6 +607,9 @@ if ($net) { ?>
         var k = d && Array.isArray(d.k) ? d.k.map(String) : [];
         var fresh = k.filter(function (x) { return talkK.indexOf(x) < 0; });
         talkK = k; applyTalk(fresh);
+        // 0.8.25: something was saved since this list was made (a check in, a point, an edit on another screen):
+        // get the new list now, not at the next 10-second refresh. One at a time, so a slow link never piles up.
+        if (d && typeof d.sv === 'number' && lastSv !== null && d.sv !== lastSv && !listBusy) refresh();
       })
       .catch(function () { talkBusy = false; });
   }
@@ -697,10 +701,12 @@ if ($net) { ?>
     goLine = i;
   }
   goFollow();
+  var lastSv = null, listBusy = 0;   // 0.8.25: the save number of the list on the screen; lists on their way
   function refresh() {
     if (ed.open || tvBusy) return;   // only the list is replaced, so typing in the boxes is never lost
     var g = tvGen;   // a trivia tap while this was on its way: drop this answer, a fresh one follows the tap
     var ab = window.AbortController ? new AbortController() : null, abT = ab ? setTimeout(function () { ab.abort(); }, 20000) : 0;   // a dead connection is given up after 20 seconds
+    listBusy++;
     fetch('./?part=table', { credentials: 'same-origin', cache: 'no-store', signal: ab ? ab.signal : undefined })
       .then(function (r) { return r.ok ? r.text() : null; })
       .then(function (t) {
@@ -716,7 +722,8 @@ if ($net) { ?>
         document.getElementById('trivbox').innerHTML = d.trivia || '';
         find(); justIn(); lookups(); sync(d.sync); relight(); goFollow(); tvBlue(); applyTalk([]);
       })
-      .catch(function () {});
+      .catch(function () {})
+      .then(function () { listBusy--; });
   }
   // trivia taps: the number on the button changes at once, the point is saved in the background (no page
   // reload), then the list and the leaders are refreshed from what the node saved, so nothing is ever lost.
@@ -757,10 +764,7 @@ if ($net) { ?>
       setTimeout(function () { bt.classList.remove('recent'); }, s * 1000);
     });
   }
-  function tvNote(t) {
-    var n = document.getElementById('syncnote'); n.textContent = t; n.hidden = false; floatJoined();
-    clearTimeout(noteT); noteT = setTimeout(function () { n.hidden = true; }, 4000);
-  }
+  function tvNote(t) { addNote(t, false, 4000); }
   function alertTv() {
     var p = document.getElementById('tvwarn');
     if (!p) { p = document.createElement('p'); p.id = 'tvwarn'; p.className = 'warn'; document.getElementById('live').before(p); }
@@ -769,7 +773,7 @@ if ($net) { ?>
   // Helper sync: this browser's own id (kept on this phone/computer) goes with every change it sends.
   // Each refresh compares the net's change numbers: lines someone ELSE added or checked in flash about
   // 2 seconds, with a short note at the top. Changes made here never flash here.
-  var me = null, live = document.getElementById('live'), revKey = 'nlRev' + live.getAttribute('data-net'), lastRev = null, flashUntil = {}, noteT = null;
+  var me = null, live = document.getElementById('live'), revKey = 'nlRev' + live.getAttribute('data-net'), lastRev = null, flashUntil = {};
   try { me = localStorage.getItem('nlMe'); } catch (e) {}
   if (!me || !/^[a-z0-9]{8,32}$/.test(me)) {
     try { me = sessionStorage.getItem('nlMe'); } catch (e) {}
@@ -789,7 +793,7 @@ if ($net) { ?>
   try { var st = sessionStorage.getItem(revKey); if (st !== null && /^[0-9]+$/.test(st)) lastRev = parseInt(st, 10); } catch (e) {}
   // 0.8.21: the note says plainly what happened to whom, with the station's name and (trivia) the new score,
   // like "KD4ABC Alan was given a trivia point (now 5)" (Jerry's wording)
-  var WHAT = { add: 'was added', 'in': 'was checked in', out: 'was checked out', undo: 'check-in was taken back', del: 'was deleted', trivia: 'was given a trivia point', untrivia: 'had a trivia point taken back' };
+  var WHAT = { add: 'was added', 'in': 'was checked in', undo: 'check-in was taken back', del: 'was deleted', trivia: 'was given a trivia point', untrivia: 'had a trivia point taken back' };
   function who(c, what) {
     var tr = null; live.querySelectorAll('tr[data-c]').forEach(function (r) { if (!tr && plain(r.getAttribute('data-c')) === c) tr = r; });
     var nm = tr && tr.querySelector('td.endc small') ? ' ' + tr.querySelector('td.endc small').textContent : '';
@@ -806,24 +810,32 @@ if ($net) { ?>
   }
   function sync(s) {
     if (!s || typeof s.rev !== 'number') return;
+    lastSv = typeof s.sv === 'number' ? s.sv : null;
     var mine = lastRev, said = [];
     if (lastRev === null || s.rev < lastRev) mine = s.rev;   // first look at this net (or a new net): nothing to flash
     if (s.on) (s.chg || []).forEach(function (c) {
       if (!c || c[0] <= mine || c[1] === me) return;
       if (c[3] !== 'del') flashUntil[c[2]] = Date.now() + 2200;
+      if (c[3] === 'out') return;   // 0.8.25 (Jerry's ask): no note for a check-out; the line itself still shows it
       var w = who(c[2], c[3]);
-      said.push(w[0] + ' ' + (WHAT[c[3]] || 'was changed') + w[1]);
+      said.push([w[0] + ' ' + (WHAT[c[3]] || 'was changed') + w[1], c[3] === 'in' || c[3] === 'add' || c[3] === 'undo']);
     });
     lastRev = s.rev;
     try { sessionStorage.setItem(revKey, String(lastRev)); } catch (e) {}
     applyFlash();
     if (said.length) {
-      var n = document.getElementById('syncnote');
-      n.textContent = said.slice(-3).join(' \u00b7 ') + (said.length > 3 ? ' (and ' + (said.length - 3) + ' more)' : '');
-      n.hidden = false; floatJoined(); clearTimeout(noteT);
-      noteT = setTimeout(function () { n.hidden = true; }, 6000);   // 0.8.21: 6 seconds (was 4)
+      said.slice(-3).forEach(function (x) { addNote(x[0], x[1], 6000); });   // 0.8.21: 6 seconds (was 4)
       setTimeout(applyFlash, 2300);   // take the outline off again
     }
+  }
+  // 0.8.25: each note has its own color (check-ins orange, trivia points and the rest blue) and its own time on the
+  // screen. Changes now come in one by one within a second, so a new note stands beside the last one, never over it.
+  function addNote(t, ci, ms) {
+    var n = document.getElementById('syncnote'), d = document.createElement('span');
+    d.className = 'sn' + (ci ? ' chk' : ''); d.textContent = t; n.appendChild(d);
+    while (n.children.length > 3) n.removeChild(n.firstChild);   // the newest 3
+    n.hidden = false; floatJoined();
+    setTimeout(function () { d.remove(); if (!n.firstChild) n.hidden = true; }, ms);
   }
   try { sync(JSON.parse(live.getAttribute('data-sync'))); } catch (e) {}
   tvBlue();

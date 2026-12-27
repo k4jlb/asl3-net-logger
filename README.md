@@ -28,10 +28,10 @@ What it does, in order:
 5. The installer asks once more, then asks for **your call sign** (shown as net control;
    press Enter to skip) and a **password for the page** (typed twice, not shown).
 
-Fingerprint (sha256) of `install-net-logger.sh` 0.8.24:
+Fingerprint (sha256) of `install-net-logger.sh` 0.8.25:
 
 ```
-26850f6d733117c2070993e779186b5b325a1de0a46aa83b2a6dd6a0faf93a8e
+122e90f9aaebc44b43fe69bceadfefa42e6f40ebca6c728e8eb1656d92a7bd0a
 ```
 
 When it is done it prints the address of the page, for example
@@ -115,7 +115,8 @@ your secure address with `/net-logger/` on the end.
   **Check in** on the roster page after the net.
 - Past nets are kept on the node, so you can open or print an old roster any time. Search them
   by net name, call sign or date.
-- Works on a phone. The list updates by itself every 10 seconds.
+- Works on a phone. The list updates by itself every 10 seconds, and within about a second when
+  someone changes something on another screen.
 
 ## What it cannot see
 
@@ -261,8 +262,10 @@ with the same password, and add or check in call signs while you run the net.
 
 - When the **other** person adds or checks in a call sign, that line **flashes** with a blue
   outline for about 2 seconds on your screen, and a short note at the top says, for example,
-  **Added by another controller: K7XYZ**. It works both ways. The person who typed it sees
-  nothing special. It shows up with the list's own refresh (within 10 seconds).
+  **K7XYZ was added** (check-ins are orange, trivia points blue). It works both ways. The person who typed it sees nothing special. It
+  shows up within about a second.
+- A **check-out** shows on the other screen just as fast (the line turns to **Out**), but with no
+  note at the top.
 - **One line per call sign.** If a call sign is already on the list (waiting, checked in or
   checked out), typing it again never makes a second line: a waiting or checked-out line is
   checked in, and an already checked-in one stays as it is (the page says so). Call signs are

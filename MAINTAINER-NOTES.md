@@ -75,6 +75,13 @@ bash tests/test-0824.sh
 node tests/test-0824-browser.js
 ```
 
+Changes show on another screen within about 2 seconds, and a check-out has no note (0.8.25).
+Needs php and Playwright (about 20 seconds):
+
+```
+node tests/test-0825-browser.js
+```
+
 `test-lookup.sh` tests the instant lookup of the web page (Add / Edit) against fake HamDB and
 QRZ sites (`tests/fake-sites.py`) on 127.0.0.1. Never put a real QRZ login in the repo.
 

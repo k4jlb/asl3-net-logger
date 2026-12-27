@@ -1,7 +1,7 @@
 // Tests the helper flash in two real browsers (Jerry and a helper) against a temp copy of the pages.
 // Needs php and Playwright (Chromium). Never goes online, changes nothing on the machine.
 //   node tests/test-sync-browser.js
-// Takes about a minute: it waits for the page's own 10-second refresh, like on the air.
+// 0.8.25: a change made on one screen reaches the other within about a second.
 const { chromium } = require('playwright');
 const { execFileSync, spawn } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path');
@@ -37,10 +37,9 @@ async function login(browser) {
   await Promise.all([p.waitForNavigation(), p.click('button:has-text("Log in")')]);
   return p;
 }
-// waits for the next 10-second refresh, then looks right away (the flash lasts about 2 seconds)
+// looks for up to 3 seconds for a flash or a note (they come within about a second), then tells what is there
 async function afterRefresh(p) {
-  await p.waitForResponse(r => r.url().includes('part=table'), { timeout: 15000 });
-  await p.waitForTimeout(300);
+  await p.waitForFunction(() => document.querySelector('#live tr.synced') || !document.getElementById('syncnote').hidden, null, { timeout: 3000, polling: 50 }).catch(() => {});
   return {
     flash: await p.$$eval('#live tr.synced', t => t.map(r => r.getAttribute('data-c'))),
     note: await p.$eval('#syncnote', n => n.hidden ? '' : n.textContent),
