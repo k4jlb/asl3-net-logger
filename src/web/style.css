@@ -138,8 +138,6 @@ a.home { display: inline-block; background: #1f3a5f; color: #fff; padding: .55em
 .box.running { display: flex; flex-wrap: wrap; align-items: center; gap: .2em 1em; padding: .55em .9em; margin-bottom: .9em; }
 .box.running h2 { margin: 0; font-size: 1.1em; }
 .box.running p { margin: 0; font-size: .88em; color: #4a5568; flex: 1 1 16em; }
-.box.running form { margin: 0 0 0 auto; }
-.box.running button.end { font-size: .95em; padding: .4em .9em; }
 .settings { display: grid; grid-template-columns: auto auto auto; justify-content: start; gap: .35em .8em; align-items: center; font-size: .88em; padding: .6em .9em; }
 .settings .switch { display: contents; }
 .settings .switch button { justify-self: start; }
@@ -241,3 +239,6 @@ header h1 { letter-spacing: .01em; }
 .offnote { background: #b03030; color: #fff; font-weight: 700; padding: .45em 1em; border-radius: 8px; text-align: center; }
 .offnote.float { position: fixed; top: .5rem; left: 50%; transform: translateX(-50%); z-index: 70; width: max-content; max-width: calc(100% - 1rem); box-shadow: 0 6px 20px rgba(0,0,0,.3); }
 @media print { .offnote { display: none; } }
+/* 0.8.26: End Net at the far right end of the settings line, well away from the Sort button */
+.settings .endnet { margin-left: auto; }
+.settings button.end { background: #b03030; }   /* stays red (small buttons are gray) */
