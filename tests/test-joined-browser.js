@@ -62,10 +62,10 @@ async function waitShown(p) { for (let i = 0; i < 60; i++) { const t = await sho
     const [t, tp] = await Promise.all([waitShown(p), waitShown(ph)]);
     if (process.env.SHOTS) { await p.screenshot({ path: process.env.SHOTS + '/joined-computer.png' }); await ph.evaluate(() => scrollTo(0, 0)); await ph.screenshot({ path: process.env.SHOTS + '/joined-phone.png' }); }
     ok(/KD4HZN.*just connected to the 2 CENT NET.*EchoLink/.test(t), 'EchoLink station connects: notice names it (' + t + ')');
-    // 0.8.23: in the net box, between the net's line and End Net; the net box stays on the screen when scrolled
+    // 0.8.23: in the net box, right of the net's line; the net box stays on the screen when scrolled
     const pos = await p.evaluate(() => { const j = document.getElementById('joined').getBoundingClientRect(), s = document.querySelector('.box.running').getBoundingClientRect(), e = document.querySelector('button.end').getBoundingClientRect();
-      return j.top >= s.top && j.bottom <= s.bottom && j.right <= e.left && j.left > s.left + s.width / 4 ? true : JSON.stringify([j, s, e].map(r => [r.left, r.top, r.right, r.bottom].map(Math.round))); });
-    ok(pos === true, 'computer: notice sits in the net box, left of End Net' + (pos === true ? '' : ' ' + pos));
+      return j.top >= s.top && j.bottom <= s.bottom && j.right <= s.right && e.bottom <= s.top && j.left > s.left + s.width / 4 ? true : JSON.stringify([j, s, e].map(r => [r.left, r.top, r.right, r.bottom].map(Math.round))); });
+    ok(pos === true, 'computer: notice sits in the net box, End Net is on the settings line above it' + (pos === true ? '' : ' ' + pos));
     await p.evaluate(() => scrollTo(0, 120)); await p.waitForTimeout(150);
     ok(await p.evaluate(() => { const r = document.getElementById('joined').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && getComputedStyle(document.getElementById('joined')).position !== 'fixed'; }), 'scrolled a little: the net box and notice stay on the screen');
     await p.evaluate(() => scrollTo(0, 0));

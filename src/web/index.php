@@ -378,8 +378,8 @@ if (!$in) {
     if (!empty($net['netcontrol'])) echo '. Net control: <b>' . h($net['netcontrol']) . '</b>';
     echo '.</p>';
     // 0.8.0 blue note (a helper's change, a trivia point already given): 0.8.21 shows it here, in the white space
-    // between "Net control" and End Net (Jerry's pick). Scrolled down, it floats at the top of the screen as before.
-    // 0.8.23: all the notes (blue, green, yellow) sit together in the white space between "Net control" and End Net,
+    // right of "Net control" (Jerry's pick). Scrolled down, it floats at the top of the screen as before.
+    // 0.8.23: all the notes (blue, green, yellow) sit together in the white space right of "Net control",
     // and this box stays on the screen with RF check-in, Search and Trivia leaders
     echo '<div class="notes">';
     // 0.8.24: shown when the page cannot reach the node, so an old list is never taken for a live one
@@ -830,7 +830,7 @@ if ($net) { ?>
       setTimeout(applyFlash, 2300);   // take the outline off again
     }
   }
-  // 0.8.25: each note has its own color (check-ins orange, trivia points and the rest blue) and its own time on the
+  // 0.8.25: each note has its own color (check-ins green, trivia points and the rest blue) and its own time on the
   // screen. Changes now come in one by one within a second, so a new note stands beside the last one, never over it.
   function addNote(t, ci, ms) {
     var n = document.getElementById('syncnote'), d = document.createElement('span');

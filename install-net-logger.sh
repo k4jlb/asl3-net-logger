@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.8.25"
+VERSION="0.8.26"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -571,7 +571,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.8.25';
+const NL_VERSION = '0.8.26';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -1735,6 +1735,8 @@ if (!$in) {
     $byName = nl_sort_mode() === 'name';
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="sort"><input type="hidden" name="by" value="' . ($byName ? 'time' : 'name') . '">';
     echo 'Sort: <b>' . ($byName ? 'by first name (A to Z)' : 'order they came in') . '</b> <button class="small">' . ($byName ? 'Sort by time in' : 'Sort by first name') . '</button></form>';
+    // 0.8.26: End Net is at the very end of this line, red, as small as the other buttons (Jerry's pick), so the net box has more room for the notes
+    echo '<form method="post" class="switch endnet" onsubmit="return confirm(\'End the net now?\')">' . $tok . '<button name="do" value="end" class="small end">End Net</button></form>';
     echo '</div>';
     echo '<div class="stick">';
     echo '<section class="box running"><h2>' . h($net['name']) . '</h2>';
@@ -1742,8 +1744,8 @@ if (!$in) {
     if (!empty($net['netcontrol'])) echo '. Net control: <b>' . h($net['netcontrol']) . '</b>';
     echo '.</p>';
     // 0.8.0 blue note (a helper's change, a trivia point already given): 0.8.21 shows it here, in the white space
-    // between "Net control" and End Net (Jerry's pick). Scrolled down, it floats at the top of the screen as before.
-    // 0.8.23: all the notes (blue, green, yellow) sit together in the white space between "Net control" and End Net,
+    // right of "Net control" (Jerry's pick). Scrolled down, it floats at the top of the screen as before.
+    // 0.8.23: all the notes (blue, green, yellow) sit together in the white space right of "Net control",
     // and this box stays on the screen with RF check-in, Search and Trivia leaders
     echo '<div class="notes">';
     // 0.8.24: shown when the page cannot reach the node, so an old list is never taken for a live one
@@ -1752,7 +1754,7 @@ if (!$in) {
     // 0.8.18: "just connected" notice (AllStar / EchoLink only), 5 seconds, yellow since 0.8.21
     echo '<p id="joined" class="joined" role="status" hidden></p>';
     echo '</div>';
-    echo '<form method="post" onsubmit="return confirm(\'End the net now?\')">' . $tok . '<button name="do" value="end" class="end">End Net</button></form></section>';
+    echo '</section>';
     $live = live_table($net);
     // 0.8.3: RF check-in, Search call sign (half as wide) and Trivia leaders side by side (one under the other on a phone)
     echo '<div class="pair">';
@@ -2194,7 +2196,7 @@ if ($net) { ?>
       setTimeout(applyFlash, 2300);   // take the outline off again
     }
   }
-  // 0.8.25: each note has its own color (check-ins orange, trivia points and the rest blue) and its own time on the
+  // 0.8.25: each note has its own color (check-ins green, trivia points and the rest blue) and its own time on the
   // screen. Changes now come in one by one within a second, so a new note stands beside the last one, never over it.
   function addNote(t, ci, ms) {
     var n = document.getElementById('syncnote'), d = document.createElement('span');
@@ -2510,12 +2512,12 @@ button.tvm:disabled { opacity: .35; cursor: default; }
 .list tr.synced { outline: 3px solid #1565c0; outline-offset: -3px; }
 @keyframes nlsync { 0%, 60% { background: #bbdefb; } }
 .syncnote { flex: 1 1 18em; display: flex; flex-wrap: wrap; justify-content: center; gap: .3em .5em; font-weight: 700; text-align: center; }
-/* 0.8.25: each note has its own color: check-ins orange, trivia points and the rest blue */
+/* 0.8.25: each note has its own color: check-ins green, trivia points and the rest blue */
 .syncnote .sn { flex: 1 1 auto; background: #1565c0; color: #fff; padding: .45em 1em; border-radius: 8px; }
-.syncnote .sn.chk { background: #ff9d2e; color: #2b1700; }
+.syncnote .sn.chk { background: #2e8b57; }   /* 0.8.26: the same green as the Check in button (was orange) */
 .syncnote.float .sn { box-shadow: 0 2px 8px rgba(0,0,0,.3); }
 .syncnote[hidden] { display: none; }
-/* 0.8.21: in the net box between "Net control" and End Net; floats at the top of the screen when the net box is scrolled off */
+/* 0.8.21: in the net box, right of "Net control"; floats at the top of the screen when the net box is scrolled off */
 .box.running:has(.syncnote:not([hidden])) > p:first-of-type { flex: 0 1 auto; }
 .box.running .syncnote:not(.float) { font-size: 1.05rem; }
 .syncnote.float { position: fixed; top: .5em; left: 50%; transform: translateX(-50%); z-index: 50; max-width: 94vw; width: max-content; }
@@ -2525,8 +2527,6 @@ a.home { display: inline-block; background: #1f3a5f; color: #fff; padding: .55em
 .box.running { display: flex; flex-wrap: wrap; align-items: center; gap: .2em 1em; padding: .55em .9em; margin-bottom: .9em; }
 .box.running h2 { margin: 0; font-size: 1.1em; }
 .box.running p { margin: 0; font-size: .88em; color: #4a5568; flex: 1 1 16em; }
-.box.running form { margin: 0 0 0 auto; }
-.box.running button.end { font-size: .95em; padding: .4em .9em; }
 .settings { display: grid; grid-template-columns: auto auto auto; justify-content: start; gap: .35em .8em; align-items: center; font-size: .88em; padding: .6em .9em; }
 .settings .switch { display: contents; }
 .settings .switch button { justify-self: start; }
@@ -2628,6 +2628,9 @@ header h1 { letter-spacing: .01em; }
 .offnote { background: #b03030; color: #fff; font-weight: 700; padding: .45em 1em; border-radius: 8px; text-align: center; }
 .offnote.float { position: fixed; top: .5rem; left: 50%; transform: translateX(-50%); z-index: 70; width: max-content; max-width: calc(100% - 1rem); box-shadow: 0 6px 20px rgba(0,0,0,.3); }
 @media print { .offnote { display: none; } }
+/* 0.8.26: End Net at the far right end of the settings line, well away from the Sort button */
+.settings .endnet { margin-left: auto; }
+.settings button.end { background: #b03030; }   /* stays red (small buttons are gray) */
 NL_EOF_CSS
 }
 

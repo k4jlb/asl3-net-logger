@@ -82,7 +82,7 @@ async function addCall(p, call) {
     ok(!j3.flash.length && !j3.note, 'Jerry\'s own screen shows nothing special');
 
     // 0.8.21: a trivia point from the other screen: the blue note names the station and the new score,
-    // and sits in the net box between "Net control" and End Net
+    // and sits in the net box, right of "Net control"
     await helper.reload(); await helper.waitForTimeout(300);
     await helper.click('#live tr[data-c="KB1WAIT"] button.tv');
     const j5 = await afterRefresh(jerry);

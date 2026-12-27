@@ -123,12 +123,12 @@ button.tvm:disabled { opacity: .35; cursor: default; }
 .list tr.synced { outline: 3px solid #1565c0; outline-offset: -3px; }
 @keyframes nlsync { 0%, 60% { background: #bbdefb; } }
 .syncnote { flex: 1 1 18em; display: flex; flex-wrap: wrap; justify-content: center; gap: .3em .5em; font-weight: 700; text-align: center; }
-/* 0.8.25: each note has its own color: check-ins orange, trivia points and the rest blue */
+/* 0.8.25: each note has its own color: check-ins green, trivia points and the rest blue */
 .syncnote .sn { flex: 1 1 auto; background: #1565c0; color: #fff; padding: .45em 1em; border-radius: 8px; }
-.syncnote .sn.chk { background: #ff9d2e; color: #2b1700; }
+.syncnote .sn.chk { background: #2e8b57; }   /* 0.8.26: the same green as the Check in button (was orange) */
 .syncnote.float .sn { box-shadow: 0 2px 8px rgba(0,0,0,.3); }
 .syncnote[hidden] { display: none; }
-/* 0.8.21: in the net box between "Net control" and End Net; floats at the top of the screen when the net box is scrolled off */
+/* 0.8.21: in the net box, right of "Net control"; floats at the top of the screen when the net box is scrolled off */
 .box.running:has(.syncnote:not([hidden])) > p:first-of-type { flex: 0 1 auto; }
 .box.running .syncnote:not(.float) { font-size: 1.05rem; }
 .syncnote.float { position: fixed; top: .5em; left: 50%; transform: translateX(-50%); z-index: 50; max-width: 94vw; width: max-content; }
