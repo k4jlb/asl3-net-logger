@@ -28,10 +28,10 @@ What it does, in order:
 5. The installer asks once more, then asks for **your call sign** (shown as net control;
    press Enter to skip) and a **password for the page** (typed twice, not shown).
 
-Fingerprint (sha256) of `install-net-logger.sh` 0.8.25:
+Fingerprint (sha256) of `install-net-logger.sh` 0.8.26:
 
 ```
-122e90f9aaebc44b43fe69bceadfefa42e6f40ebca6c728e8eb1656d92a7bd0a
+50ad82421961f351a40875618570889caf0d8281d766c09388d2f07988b641b5
 ```
 
 When it is done it prints the address of the page, for example
@@ -91,8 +91,8 @@ your secure address with `/net-logger/` on the end.
   the node cannot tell who behind a hub is talking. RF through the repeater is never marked
   either.
 - **The top of the page stays on the screen** while you scroll the list: the net box (with
-  End Net and the notes) and RF check-in, Search and Trivia leaders. The settings are one thin
-  line in small print at the very top. On a phone only Search stays at the top.
+  the notes) and RF check-in, Search and Trivia leaders. The settings are one thin line in small
+  print at the very top, with the red **End Net** at its right end. On a phone only Search stays at the top.
 - **Sorted by first name** (A to Z) to start with. One tap on **Sort by time in** shows them
   in the order they came in, and one tap on **Sort by first name** goes back. Stations with no
   name yet go at the bottom, by call sign, and move into place when their name comes in. The
@@ -262,7 +262,7 @@ with the same password, and add or check in call signs while you run the net.
 
 - When the **other** person adds or checks in a call sign, that line **flashes** with a blue
   outline for about 2 seconds on your screen, and a short note at the top says, for example,
-  **K7XYZ was added** (check-ins are orange, trivia points blue). It works both ways. The person who typed it sees nothing special. It
+  **K7XYZ was added** (check-ins are green, trivia points blue). It works both ways. The person who typed it sees nothing special. It
   shows up within about a second.
 - A **check-out** shows on the other screen just as fast (the line turns to **Out**), but with no
   note at the top.

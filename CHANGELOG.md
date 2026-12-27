@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.26 (2026-12-27)
+
+- **End Net is on the thin settings line at the very top**, at the far right end, red and as small
+  as the other buttons there. It still asks *End the net now?* first. When you scroll down the
+  list it goes off the screen with that line.
+- **More room for the notes.** The check-in, trivia and "just connected" notes now use the whole
+  right side of the net box.
+- **Check-in notes are green**, the same green as the **Check in** button (they were orange).
+  Trivia notes stay blue.
+
 ## 0.8.25 (2026-12-27)
 
 - **Changes show on the other screens within about a second.** A check in, check out, trivia

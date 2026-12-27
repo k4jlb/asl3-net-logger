@@ -369,6 +369,8 @@ if (!$in) {
     $byName = nl_sort_mode() === 'name';
     echo '<form method="post" class="switch">' . $tok . '<input type="hidden" name="do" value="sort"><input type="hidden" name="by" value="' . ($byName ? 'time' : 'name') . '">';
     echo 'Sort: <b>' . ($byName ? 'by first name (A to Z)' : 'order they came in') . '</b> <button class="small">' . ($byName ? 'Sort by time in' : 'Sort by first name') . '</button></form>';
+    // 0.8.26: End Net is at the very end of this line, red, as small as the other buttons (Jerry's pick), so the net box has more room for the notes
+    echo '<form method="post" class="switch endnet" onsubmit="return confirm(\'End the net now?\')">' . $tok . '<button name="do" value="end" class="small end">End Net</button></form>';
     echo '</div>';
     echo '<div class="stick">';
     echo '<section class="box running"><h2>' . h($net['name']) . '</h2>';
@@ -376,8 +378,8 @@ if (!$in) {
     if (!empty($net['netcontrol'])) echo '. Net control: <b>' . h($net['netcontrol']) . '</b>';
     echo '.</p>';
     // 0.8.0 blue note (a helper's change, a trivia point already given): 0.8.21 shows it here, in the white space
-    // between "Net control" and End Net (Jerry's pick). Scrolled down, it floats at the top of the screen as before.
-    // 0.8.23: all the notes (blue, green, yellow) sit together in the white space between "Net control" and End Net,
+    // right of "Net control" (Jerry's pick). Scrolled down, it floats at the top of the screen as before.
+    // 0.8.23: all the notes (blue, green, yellow) sit together in the white space right of "Net control",
     // and this box stays on the screen with RF check-in, Search and Trivia leaders
     echo '<div class="notes">';
     // 0.8.24: shown when the page cannot reach the node, so an old list is never taken for a live one
@@ -386,7 +388,7 @@ if (!$in) {
     // 0.8.18: "just connected" notice (AllStar / EchoLink only), 5 seconds, yellow since 0.8.21
     echo '<p id="joined" class="joined" role="status" hidden></p>';
     echo '</div>';
-    echo '<form method="post" onsubmit="return confirm(\'End the net now?\')">' . $tok . '<button name="do" value="end" class="end">End Net</button></form></section>';
+    echo '</section>';
     $live = live_table($net);
     // 0.8.3: RF check-in, Search call sign (half as wide) and Trivia leaders side by side (one under the other on a phone)
     echo '<div class="pair">';
@@ -828,7 +830,7 @@ if ($net) { ?>
       setTimeout(applyFlash, 2300);   // take the outline off again
     }
   }
-  // 0.8.25: each note has its own color (check-ins orange, trivia points and the rest blue) and its own time on the
+  // 0.8.25: each note has its own color (check-ins green, trivia points and the rest blue) and its own time on the
   // screen. Changes now come in one by one within a second, so a new note stands beside the last one, never over it.
   function addNote(t, ci, ms) {
     var n = document.getElementById('syncnote'), d = document.createElement('span');

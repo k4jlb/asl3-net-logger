@@ -54,10 +54,11 @@ const L = '#live tr[data-c="KB1WAIT"] ';
     }
     const tap = () => Promise.all([a.waitForNavigation(), a.click(L + 'button.ci')]);
     const has = s => `!!document.querySelector('${L}${s}')`;
+    const green = await b.$eval(L + 'button.ci', e => getComputedStyle(e).backgroundColor);
     let n = await shows('check in', tap, has('button.ci.yes'));
     ok(n.includes('KB1WAIT Wade was checked in'), 'check in: the note is there');
     const color = t => b.$$eval('#syncnote .sn', (x, t) => x.filter(e => e.textContent.includes(t)).map(e => getComputedStyle(e).backgroundColor).join(), t);
-    ok(await color('was checked in') === 'rgb(255, 157, 46)', 'check in: the note is orange');
+    ok(await color('was checked in') === green, 'check in: the note is the same green as the Check in button');
     n = await shows('trivia point', () => a.click(L + 'button.tv'), `(document.querySelector('${L}button.tv b') || {}).textContent === '1'`);
     ok(n.includes('was given a trivia point (now 1)'), 'trivia point: the note is there');
     ok(await color('trivia point') === 'rgb(21, 101, 192)', 'trivia point: the note is blue');
