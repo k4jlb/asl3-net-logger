@@ -1,7 +1,7 @@
 #!/bin/bash
 # Tests 0.8.27 on the real pages and the real background logger, from a temp copy (never goes online):
 # taps that are sent twice count once, a tap never lands on another line or in another net, a wrong password
-# holds nobody up, the waiting request answers at once, links are noticed sooner, and who gets in over Tailscale.
+# holds nobody up, the waiting request answers at once, links are noticed sooner, and the password is always asked.
 #   bash tests/test-0827.sh
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -49,16 +49,25 @@ tap do=trivia call=W1NEW d=1 op=op-000006 age=40000 >/dev/null; o=$(tap do=trivi
 has "$o" '"score":2,"dup":false' "two points tapped 20 seconds apart, both sent late: both count"
 o=$(tap do=trivia call=W1NEW d=1 op=op-000008 age=19000); has "$o" '"dup":true' "two taps for one answer still count once"
 
+# an answer that said "not counted" got lost: whatever happened meanwhile, the second try is still not counted
+fresh; tap do=rfout key=w0 call=K1AAA op=op-000101 >/dev/null
+tap do=trivia call=K1AAA d=1 op=op-000102 age=60000 >/dev/null; has "$(tap do=trivia call=K1AAA d=1 op=op-000103 age=58000)" '"dup":true' "second tap for one answer: not counted"
+tap do=trivia call=K1AAA d=1 op=op-000104 age=20000 >/dev/null
+o=$(tap do=trivia call=K1AAA d=1 op=op-000103 age=59000); is "$(js '$n["trivia"]["K1AAA"]')" 2 "sent again after the next question's point: still not counted"
+tap do=rfout key=w0 call=K1AAA out=1 op=op-000105 >/dev/null; has "$(tap do=trivia call=K1AAA d=1 op=op-000106)" '"out":true' "point for a checked-out station: not counted"
+tap do=rfout key=w0 call=K1AAA op=op-000107 >/dev/null; tap do=trivia call=K1AAA d=1 op=op-000106 age=1000 >/dev/null
+is "$(js '$n["trivia"]["K1AAA"]')" 2 "sent again after the station is back in: still not counted"
+
 # 2. a tap never lands on another line
 fresh
 tap do=edit key=w0 oldcall=K1AAA call=K1AAA remove=1 op=op-000011 >/dev/null
-is "$(js 'array_keys($n["walkins"])')" "[1,2]" "a line deleted: the others keep their numbers"
+is "$(js 'array_column($n["walkins"], "n")')" "[1,2]" "a line deleted: the others keep their numbers"
 tap do=rfout key=w1 call=K2BBB op=op-000012 >/dev/null
-is "$(js '[!isset($n["walkins"][1]["wait"]), isset($n["walkins"][2]["wait"])]')" "[true,true]" "helper's old list, tap on K2BBB: K2BBB is checked in, K3CCC is not"
+is "$(js '[!isset($n["walkins"][0]["wait"]), isset($n["walkins"][1]["wait"])]')" "[true,true]" "helper's old list, tap on K2BBB: K2BBB is checked in, K3CCC is not"
 has "$(tap do=rfout key=w0 call=K1AAA op=op-000013)" '"why":"gone"' "tap on the deleted line: refused"
 has "$(tap do=rfout key=w2 call=K9XYZ op=op-000014)" '"why":"gone"' "line number and call sign do not match: refused"
 tap do=edit key=w2 oldcall=K3CCC call=K3CCC remove=1 op=op-000015 >/dev/null; tap do=walkin via=RF call=W2NEW op=op-000016 >/dev/null
-is "$(js 'array_keys($n["walkins"])')" "[1,3]" "a deleted last line's number is never used again"
+is "$(js 'array_column($n["walkins"], "n")')" "[1,3]" "a deleted last line's number is never used again"
 has "$(tap do=edit key=w1 oldcall=K7OLD call=K7OLD name=X op=op-000017)" '"why":"gone"' "Edit on a line changed meanwhile: refused"
 
 # 3. a tap never lands in another net
@@ -95,30 +104,15 @@ printf '*** CONNECTED NODES ***\n\n<NONE>\n' > "$T/fake/nodes.txt"; printf 'RPT_
 sleep 1.8; grep -q ' L 55553$' "$B/live/$ID.events" && ok "leaving noticed within 2 seconds" || bad "leaving noticed"
 kill $P; wait $P 2>/dev/null
 
-# 7. who gets in without the password: only over this node's Tailscale, only while someone with the password is there
-fresh; rm -f "$B"/nets/.in-*; export NL_TEST_TS_ADDR=100.101.102.103
-TS='SERVER_ADDR=100.101.102.103&REMOTE_ADDR=100.90.1.2&HTTP_HOST=100.101.102.103'
-inn() { [[ $(page "$1" "$2" '' '') == *'id="live"'* ]] && echo in || echo password; }
-is "$(inn g1 "$TS")" password "nobody logged in: password"
-page host '' ok=1 '' >/dev/null
-is "$(inn g2 "$TS")" in "net control logged in: helper over Tailscale is let in"
-is "$(ls "$B"/nets/.in-* | wc -l)" 1 "the helper does not count as net control"
-is "$(inn g3 "${TS/100.90.1.2/192.168.1.5}")" password "home network: password"
-is "$(inn g4 "${TS/100.90.1.2/8.8.8.8}")" password "internet: password"
-is "$(inn g5 "${TS/100.90.1.2/100.128.1.2}")" password "100.128.x.x is not Tailscale: password"
-is "$(inn g6 'SERVER_ADDR=100.70.1.1&REMOTE_ADDR=100.90.1.2&HTTP_HOST=100.70.1.1')" password "100.x address that is not on the Tailscale interface: password"
-is "$(inn g7 "$TS&HTTP_X_FORWARDED_FOR=100.90.1.2")" password "through a proxy: password"
-is "$(inn g8 "${TS%&HTTP_HOST*}&HTTP_HOST=evil.example.com")" password "under a strange web address: password"
-is "$(inn g9 "${TS%&HTTP_HOST*}&HTTP_HOST=node1.tail1234.ts.net")" in "by its Tailscale name: let in"
-is "$(NL_TEST_TS_ADDR= ; unset NL_TEST_TS_ADDR; inn g10 "$TS")" password "no Tailscale on this node: password"
-touch -d '-11 min' "$B"/nets/.in-*
-is "$(inn g11 "$TS")" password "net control gone for 11 minutes: a new helper needs the password"
-still() { [[ $(page "$1" "$TS" 'ok=1&guest=1' '') == *'id="live"'* ]] && echo in || echo password; }
-is "$(still g20)" in "a helper already in goes on with the running net"
-rm "$B/nets/active"; [[ $(page g21 "$TS" 'ok=1&guest=1' '') == *'Log in</button>'* ]] && ok "no net running any more: that helper needs the password too" || bad "helper still in without a net"
-fresh; page host '' ok=1 '' >/dev/null; page host '' ok=1 '' do=logout >/dev/null
-is "$(ls "$B"/nets/.in-* 2>/dev/null | wc -l)" 0 "net control presses Log out: the door closes"
-is "$(still g22)$(inn g23 "$TS")" passwordpassword "and the helper is out as well"
+# 7. nobody gets in without the password, whatever address they come from
+fresh; page host '' ok=1 '' >/dev/null
+for a in 100.90.1.2 192.168.1.5 8.8.8.8; do [[ $(page "g${a//./}" "SERVER_ADDR=100.101.102.103&REMOTE_ADDR=$a" '' '') == *'name="pw"'* ]] && ok "from $a, net control logged in: password" || bad "from $a: no password asked"; done
+page host '' ok=1 '' do=logout >/dev/null; [[ $(page host '' '' '') == *'name="pw"'* ]] && ok "after Log out: password" || bad "after Log out: still in"
+
+# 8. going back to 0.8.26 in the middle of a net: that version finds lines by their place in the file
+fresh; tap do=walkin via=RF call=K4DDD op=op-000081 >/dev/null; tap do=edit key=w1 oldcall=K2BBB call=K2BBB remove=1 op=op-000082 >/dev/null
+is "$(php -r '$n = json_decode(file_get_contents($argv[1]), true); $k = array_search("K3CCC", array_column($n["walkins"], "call")); echo array_keys($n["walkins"])[$k] === $k ? "same" : "different";' "$N")" same "a line was deleted: place and number in the file agree, so 0.8.26 deletes the right one"
+has "$(page host '' ok=1 "part=sync&net=$ID&hold=0&v=x&k=")" 'data-k=\"w2\" data-c=\"K3CCC\"' "and on the page K3CCC still has its own number"
 
 [ $fail = 0 ] && echo && echo "All 0.8.27 tests passed." || { echo; echo "Some 0.8.27 tests FAILED."; }
 exit $fail

@@ -31,7 +31,7 @@ What it does, in order:
 Fingerprint (sha256) of `install-net-logger.sh` 0.8.28:
 
 ```
-e8b1e13e265644b27b0af9fa89c51c3642d3ace5809d10e2a8d7a96754d0b9a0
+005483cdd0566a02b94c614065acca584896bdada2e9a5ab21beb1f311b7efac
 ```
 
 When it is done it prints the address of the page, for example
@@ -356,13 +356,7 @@ the red "newer version" notice on the page.
 
 ## Security
 
-- The page needs its password for everything, including old rosters. One exception (0.8.27):
-- **Helpers on your Tailscale come in without the password while you are logged in.** It works for
-  anyone who can reach this node over Tailscale, and they can do what you can do on the page. Only
-  a connection that really comes in on the node's own Tailscale address counts, never your home
-  network, the internet or a proxy. "Logged in" means someone who typed the password had the page
-  open in the last 10 minutes and did not press Log out. A helper who is in can finish the running
-  net if you lose your connection, and is out when you press **Log out**.
+- The page needs its password for everything, including old rosters.
 - Anyone who can open the page and has the password can start and end nets. It cannot
   connect, disconnect or change anything on your node.
 - On a node with a public IP address, keep port 80 closed to the internet and open the
