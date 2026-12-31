@@ -972,7 +972,7 @@ function nl_came_back(array $x) {
         foreach ($x['vs'] as $v) if ($v[0] < $t && $v[1] > $t) { $t = $v[0]; $more = true; }
     } while ($more);
     $before = false;
-    foreach ($x['vs'] as $v) if ($v[1] && $v[1] <= $t && $v[0] < $t) $before = true;
+    foreach ($x['vs'] as $v) if ($v[1] && $v[1] <= $t) $before = true;   // (also when they left and came back within one second)
     return $before;
 }
 
@@ -1946,11 +1946,11 @@ if (!$in) {
     // 0.8.27: taps that could not be sent yet (they are kept and sent by themselves)
     echo '<div id="waitnote" class="offnote waitnote" role="status" hidden></div>';
     // 0.8.29: the notes that come and go have their own place, so the list under it never moves when one shows
-    echo '<div class="pops">';
+    echo '<div class="pops"><div class="popin">';
     // 0.8.18: "just connected" notice (AllStar / EchoLink only), 5 seconds, yellow since 0.8.21
     echo '<p id="joined" class="joined" role="status" hidden></p>';
     echo '<div id="syncnote" class="syncnote" role="status" aria-live="polite" hidden></div>';
-    echo '</div>';
+    echo '</div></div>';
     echo '</div>';
     echo '</section>';
     $sig = nl_list_sig($net);
@@ -3301,20 +3301,29 @@ header h1 { letter-spacing: .01em; }
   .pair > .box { padding-top: .45em; padding-bottom: .45em; }
   .pair .rf p.dim, .pair .findbox p.dim { display: none; }
 }
-/* 0.8.29: the notes that come and go (yellow "just connected", trivia, check-ins) stand one under the other, the yellow one
-   first. Their place in the net box is always one note high. More than one hang down over the boxes under it for those few
-   seconds, so the list never moves while someone is about to tap a button. */
-.pops { position: relative; z-index: 4; height: 2.6rem; display: flex; flex-direction: column; gap: .3em; }
-.box.running .pops > * { flex: 0 0 auto; }
-.pops > [hidden] { display: none !important; }
+/* 0.8.29: the notes that come and go (yellow "just connected", trivia, check-ins). Their place in the net box is always one
+   note high, so the list never moves while someone is about to tap a button. Two or three at once stand side by side over
+   the whole net box, on top of the net's name (Jerry's pick), so Trivia leaders and Chat stay free. */
+.pops { height: 2.6rem; }
+.popin { display: flex; flex-direction: column; gap: .3em; }
+.box.running .popin > * { flex: 0 0 auto; }
+.popin > [hidden] { display: none !important; }
 .pops .sn, .pops .joined { box-shadow: 0 2px 8px rgba(0,0,0,.25); }
 .pops .joined { padding: .1em .8em; border-width: 2px; }
 .notes.float { position: fixed; z-index: 70; top: .5rem; left: .5rem; right: .5rem; pointer-events: none; }
 .notes.float .offnote, .pops .joined, .pops #chatpop { pointer-events: auto; }
 .pops .syncnote { pointer-events: none; }   /* a tap goes through to what is under it */
 .notes.float .pops, .pops #chatpop { position: static; height: auto; transform: none; max-width: none; width: auto; }
+@media (min-width: 701px) {
+  .box.running { position: relative; z-index: 4; }
+  .pops:has(.sn + .sn) .popin, .pops:has(.joined > span + span) .popin, .pops:has(.joined:not([hidden])):has(.syncnote:not([hidden])) .popin {
+    position: absolute; left: .5rem; right: .5rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: .3em .5em; align-items: start; }
+  .pops .popin > .syncnote:not([hidden]) { display: contents; }
+  .pops .joined { order: 1; }   /* yellow stays at the right */
+  .pops .joined:has(> span + span) { display: flex; flex-wrap: wrap; gap: 0 1.5em; }
+}
 @media (max-width: 700px) {   /* phone: at the top of the screen, also when the net box is on the screen */
-  .pops { position: fixed; z-index: 70; top: .5rem; left: .5rem; right: .5rem; height: auto; pointer-events: none; }
+  .pops { position: fixed; z-index: 70; top: .5rem; left: .5rem; right: .5rem; height: auto; pointer-events: none; display: flex; flex-direction: column; gap: .3em; }
 }
 @media print { .pops { display: none; } }
 NL_EOF_CSS

@@ -105,12 +105,15 @@ async function waitShown(p) { for (let i = 0; i < 60; i++) { const t = await sho
     const top0 = await at(), quick = await p.evaluate(() => { const b = [...document.querySelectorAll('#live button.tv:not(.recent)')][0]; b.click(); const n = document.getElementById('syncnote'); return !n.hidden && /trivia point/.test(n.textContent); });
     ok(quick, 'the note is there in the same instant as the tap');
     ok(await at() === top0, 'the list does not move when a note shows');
-    // yellow and blue together, on a computer and on a phone scrolled down: one under the other, never over each other
+    // yellow and blue together, on a computer and on a phone scrolled down: never over each other
+    await p.waitForTimeout(6200);
     await ph.evaluate(() => { document.body.style.paddingBottom = '3000px'; scrollTo(0, 2000); });
     fs.appendFileSync(ev, `${Math.floor(Date.now() / 1000)} J 3999112\n`); fs.appendFileSync(nm, '3999112|KD4BTH\n');
     await waitShown(ph); await ph.evaluate(() => document.querySelector('#live button.tvm:not(:disabled)').click()); await p.waitForTimeout(500);
+    // 0.8.29: on a computer two at once stand side by side in the net box, over the net's name, and cover nothing under it
+    const inBox = q => q.evaluate(() => { const r = [...document.querySelectorAll('#syncnote .sn, #joined')].map(x => x.getBoundingClientRect()), low = document.querySelector('.pair').getBoundingClientRect().top; return r.length >= 2 && r.every(x => x.height > 10 && x.bottom <= low) && r.every((x, i) => r.every((y, j) => i === j || x.right <= y.left || y.right <= x.left)); });
+    ok(await inBox(p), 'computer: yellow and blue at once stand side by side, Trivia leaders and Chat stay free');
     const apart = q => q.evaluate(() => { const y = document.getElementById('joined').getBoundingClientRect(), b = document.getElementById('syncnote').getBoundingClientRect(); return y.height > 10 && b.height > 10 && b.top >= y.bottom && y.top >= 0 && b.bottom < innerHeight; });
-    ok(await apart(p), 'computer: yellow and blue notes at the same time do not cover each other');
     ok(await apart(ph), 'phone scrolled down: yellow and blue notes at the same time do not cover each other');
     ok(await at() === top0, 'two notes at once: the list still does not move');
     await ph.evaluate(() => { document.body.style.paddingBottom = ''; scrollTo(0, 0); });
@@ -135,8 +138,8 @@ async function waitShown(p) { for (let i = 0; i < 60; i++) { const t = await sho
     let two = '';
     for (let i = 0; i < 20 && !/KJ4ABC N4NEW/.test(two); i++) { await q.waitForTimeout(250); two = await lines(); }
     if (process.env.SHOTS) await q.screenshot({ path: process.env.SHOTS + '/joined-two.png', clip: { x: 0, y: 0, width: 1440, height: 260 } });
-    ok(/KJ4ABC N4NEW/.test(two), 'two connect close together: both shown, one under the other (' + two + ')');
-    ok(await q.evaluate(() => { const s = document.querySelectorAll('#joined > span'); return s.length === 2 && s[1].getBoundingClientRect().top >= s[0].getBoundingClientRect().bottom - 1; }), 'second line is under the first');
+    ok(/KJ4ABC N4NEW/.test(two), 'two connect close together: both shown (' + two + ')');
+    ok(await q.evaluate(() => { const s = document.querySelectorAll('#joined > span'); return s.length === 2 && (s[1].getBoundingClientRect().left >= s[0].getBoundingClientRect().right || s[1].getBoundingClientRect().top >= s[0].getBoundingClientRect().bottom - 1); }), 'they do not cover each other');
     ok(/AllStar 2345/.test(await shown(q)), 'AllStar station: notice says AllStar and the node');
     await q.waitForTimeout(3200);
     const left = await lines();

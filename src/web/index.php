@@ -468,11 +468,11 @@ if (!$in) {
     // 0.8.27: taps that could not be sent yet (they are kept and sent by themselves)
     echo '<div id="waitnote" class="offnote waitnote" role="status" hidden></div>';
     // 0.8.29: the notes that come and go have their own place, so the list under it never moves when one shows
-    echo '<div class="pops">';
+    echo '<div class="pops"><div class="popin">';
     // 0.8.18: "just connected" notice (AllStar / EchoLink only), 5 seconds, yellow since 0.8.21
     echo '<p id="joined" class="joined" role="status" hidden></p>';
     echo '<div id="syncnote" class="syncnote" role="status" aria-live="polite" hidden></div>';
-    echo '</div>';
+    echo '</div></div>';
     echo '</div>';
     echo '</section>';
     $sig = nl_list_sig($net);

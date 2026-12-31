@@ -379,7 +379,7 @@ function nl_came_back(array $x) {
         foreach ($x['vs'] as $v) if ($v[0] < $t && $v[1] > $t) { $t = $v[0]; $more = true; }
     } while ($more);
     $before = false;
-    foreach ($x['vs'] as $v) if ($v[1] && $v[1] <= $t && $v[0] < $t) $before = true;
+    foreach ($x['vs'] as $v) if ($v[1] && $v[1] <= $t) $before = true;   // (also when they left and came back within one second)
     return $before;
 }
 

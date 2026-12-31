@@ -12,8 +12,8 @@
 - **Your own trivia taps say so at the top too,** at once, in the same words the other screen gets.
 - **One box for one thing.** Tapping a blue trivia button again and again shows one box, with the seconds
   that are really left, not two or three. The extra taps are not sent, so the score never flickers.
-- **Notices never cover each other,** and the list no longer moves down when one shows. More than one
-  hang down over the boxes under them for those few seconds. On a phone they are at the top of the screen.
+- **Notices never cover each other,** and the list no longer moves down when one shows. Two or
+  three at once stand side by side over the net's name, so Trivia leaders and Chat stay free. On a phone they are at the top of the screen.
 - **A red "Left"** on the button when every connection of a station is gone, checked in, checked out or
   neither. They stay on the list, move to the bottom, and stay counted. When they come on again they are a
   new arrival: notice, beep and yellow line, and their button is what it was before.
