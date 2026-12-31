@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.8.27"
+VERSION="0.8.28"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -579,7 +579,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.8.27';
+const NL_VERSION = '0.8.28';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -1429,6 +1429,7 @@ emit_index() { cat <<'NL_EOF_INDEX'
 // net-logger-installer-v1
 // ASL3 Net Logger - the main page: log in, Start Net, the live check-in list, End Net, past nets.
 require __DIR__ . '/common.php';
+require __DIR__ . '/chat.php';   // 0.8.28: the Chat box
 nl_session();
 header('Cache-Control: no-store');
 header('X-Frame-Options: DENY');
@@ -1546,6 +1547,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
                 else {
                     nl_regulars_add_rf($net);   // 0.8.13: tonight's RF check-ins go on My regulars
                     @unlink(NL_NETS . '/active');
+                    nl_chat_clear($net['id']);   // 0.8.28: the chat ends with the net
                     header('Location: roster.php?id=' . urlencode($net['id'])); exit;
                 }
             } elseif ($do === 'walkin') {
@@ -1796,18 +1798,21 @@ if (($_GET['part'] ?? '') === 'sync') {
     header('Content-Type: application/json');
     if (!$in) { echo '{"login":true}'; exit; }
     if (!$net || $net['id'] !== ($_GET['net'] ?? '')) { echo '{"ended":true}'; exit; }
+    nl_screen_on($_GET['pid'] ?? '');   // 0.8.28: this screen is on; the chat's newest message (c) and the screens counted (s) wait here too (a page opened before 0.8.28 does not send them)
+    $c = max(0, (int)($_GET['c'] ?? 0));
     $till = microtime(true) + min(5, max(0, (int)($_GET['hold'] ?? 0)));
     for (;;) {
         $v = nl_list_sig($net);   // worked out before the list, so a change in between is seen the next time
         $k = nl_talk($net)['k'];
-        if ($v !== ($_GET['v'] ?? '') || implode(',', $k) !== ($_GET['k'] ?? '') || microtime(true) >= $till) break;
+        $ch = nl_chat_news($net['id']);
+        if ($v !== ($_GET['v'] ?? '') || implode(',', $k) !== ($_GET['k'] ?? '') || (isset($_GET['s']) && ($ch['no'] > $c || (string)$ch['on'] !== $_GET['s'])) || microtime(true) >= $till) break;
         usleep(150000);
         clearstatcache();
         $a = nl_active();
         if (!$a || $a[0] !== $net['id']) { echo '{"ended":true}'; exit; }
         $net = nl_load_net($net['id']) ?: $net;
     }
-    $o = ['v' => $v, 'k' => $k];
+    $o = ['v' => $v, 'k' => $k, 'chat' => $ch['no'] > $c ? nl_chat_since($net['id'], $c) : $ch];
     if ($v !== ($_GET['v'] ?? '')) {
         $t = live_table($net);
         $o['full'] = ['table' => $t, 'regs' => regulars_html($ROWS), 'trivia' => nl_trivia_on() ? nl_trivia_box($net, $ROWS) : '', 'sync' => nl_sync_info($net)];
@@ -1888,6 +1893,7 @@ if (!$in) {
     echo '<form method="post" class="box rf">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF">';
     echo '<label>RF check-in (through the repeater) <span class="row"><input name="call" maxlength="15" autocapitalize="characters" autocomplete="off" placeholder="Call sign" list="calls" required' . (!empty($_GET['rf']) && empty($_GET['go']) ? ' autofocus' : '') . '>';
     echo '<button>Add</button></span></label><p class="dim">Type the call sign and press Add (or Enter): they are checked in now. Your regulars are already on the list: just tap their <b>Check in</b>.</p></form>';
+    echo nl_chat_html();   // 0.8.28: right end of the row on a computer, under RF check-in on a phone
     // find a call sign in a long list: filters right here in the browser (no page load), kept through the 10-second refresh
     echo '<div class="box findbox"><label for="sq">Search call sign</label><span class="row"><input type="search" id="sq" maxlength="15" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Like 4JL" enterkeyhint="search">';
     echo '<button type="button" class="small" id="sqx">Clear</button></span><p class="dim" id="sqn">Shows only the stations that match. Clear the box to see everyone.</p></div>';
@@ -1966,7 +1972,7 @@ if (!$in) {
     echo '</section>';
 }
 echo '</main>';
-if ($net) { ?>
+if ($net) { echo nl_chat_js(); ?>
 <script>
 (function () {
   var ed = document.getElementById('ed');
@@ -2213,7 +2219,7 @@ if ($net) { ?>
     if (leaving) return;
     var me1 = { ab: window.AbortController ? new AbortController() : null, at: Date.now() }; cur = me1;
     me1.t = setTimeout(function () { bad(me1); }, 9000);
-    fetch('./?part=sync&hold=5&net=' + NET + '&v=' + encodeURIComponent(ver) + '&k=' + encodeURIComponent(talkK.join(',')), { credentials: 'same-origin', cache: 'no-store', signal: me1.ab ? me1.ab.signal : undefined })
+    fetch('./?part=sync&hold=5&net=' + NET + '&v=' + encodeURIComponent(ver) + '&k=' + encodeURIComponent(talkK.join(',')) + (window.nlChat ? nlChat.ask() : ''), { credentials: 'same-origin', cache: 'no-store', signal: me1.ab ? me1.ab.signal : undefined })
       .then(function (r) { if (!r.ok) throw 0; return r.text(); })
       .then(function (t) {
         if (me1.dead) return;
@@ -2223,6 +2229,7 @@ if ($net) { ?>
         again = setTimeout(ask, 10);
         if (d.full) { ver = d.v; list = d.full; if (list.sync) lastSv = list.sync.sv; draw(); }
         talking(d.k);
+        if (window.nlChat) nlChat.news(d.chat);   // 0.8.28
       }, function () { bad(me1); });
   }
   function bad(m) {
@@ -2649,6 +2656,273 @@ echo '<button>Save my regulars</button></form>';
 echo '</main></body></html>';
 NL_EOF_REGULARS
 }
+emit_chat() { cat <<'NL_EOF_CHAT'
+<?php
+// net-logger-installer-v1
+// ASL3 Net Logger - the Chat box (0.8.28): short messages between the screens that have the net open, and how
+// many screens are on. index.php includes this file; the page also asks it directly to read and send messages.
+// The chat lives beside the net's own file (nets/ID.chat), never in it, so a message can never touch the list,
+// the roster or a save. It is thrown away at End Net.
+require_once __DIR__ . '/common.php';
+
+const NL_CHAT_KEEP = 100;     // the newest 100 messages of the net are kept
+const NL_CHAT_IDS = 500;      // the ids of the newest 500 are remembered longer, so one sent again is never saved twice
+const NL_CHAT_MAX = 200;      // letters in one message
+const NL_CHAT_NAME = 20;      // letters in a name
+const NL_SCREEN_SECS = 16;    // a screen not heard from for this long is off
+const NL_SCREENS = NL_NETS . '/screens';   // one empty file per open screen; its time is when the screen last asked
+
+function nl_chat_file($id) { return NL_NETS . '/' . $id . '.chat'; }
+
+// ['no' => number of the newest message, 'm' => [[no, time, who sent it (browser id), name, text, message id], ...],
+//  'ids' => [message id => its number]]
+function nl_chat_load($id) {
+    $d = preg_match(NL_ID_RE, (string)$id) ? json_decode((string)@file_get_contents(nl_chat_file($id)), true) : null;
+    return is_array($d) && is_array($d['m'] ?? null) ? ['no' => (int)($d['no'] ?? 0), 'm' => $d['m'], 'ids' => is_array($d['ids'] ?? null) ? $d['ids'] : []] : ['no' => 0, 'm' => [], 'ids' => []];
+}
+
+// saves one message; returns its number, or 0 when it could not be saved. The same message id sent again
+// (the answer got lost on the way, so the page tried once more) is not saved twice.
+function nl_chat_say($id, $src, $name, $text, $uid) {
+    if (!preg_match(NL_ID_RE, (string)$id)) return 0;
+    $lock = @fopen(NL_NETS . '/.chatlock', 'c');   // its own lock: chat never holds up a check in
+    if (!$lock || !flock($lock, LOCK_EX)) return 0;
+    $act = nl_active();
+    if (!$act || $act[0] !== $id) return 0;        // the net ended meanwhile
+    $d = nl_chat_load($id);
+    if (isset($d['ids'][$uid])) return (int)$d['ids'][$uid];
+    $d['no'] = max($d['no'] + 1, (int)(microtime(true) * 1000));   // always higher than any number before it, even if the file was lost
+    $d['m'][] = [$d['no'], time(), $src, $name, $text, $uid];
+    $d['m'] = array_slice($d['m'], -NL_CHAT_KEEP);
+    $d['ids'][$uid] = $d['no'];
+    $d['ids'] = array_slice($d['ids'], -NL_CHAT_IDS, null, true);
+    $j = json_encode($d, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+    $f = nl_chat_file($id); $tmp = $f . '.tmp';
+    if (!is_string($j) || @file_put_contents($tmp, $j) !== strlen($j) || !@rename($tmp, $f)) { @unlink($tmp); return 0; }
+    return $d['no'];
+}
+
+// End Net: the chat goes
+function nl_chat_clear($id) {
+    if (!preg_match(NL_ID_RE, (string)$id)) return;
+    $lock = @fopen(NL_NETS . '/.chatlock', 'c');
+    if ($lock) @flock($lock, LOCK_EX);
+    @unlink(nl_chat_file($id));
+}
+
+// this screen is on (called each time it asks for news; written at most every 3 seconds)
+function nl_screen_on($pid) {
+    if (!is_string($pid) || !preg_match('/^[a-z0-9]{8,32}$/', $pid)) return;
+    if (!is_dir(NL_SCREENS)) @mkdir(NL_SCREENS, 0750);
+    $f = NL_SCREENS . '/' . $pid;
+    clearstatcache(true, $f);
+    if (!is_file($f) || time() - (int)@filemtime($f) >= 3) @touch($f);
+}
+// this screen was closed. A reload says the same a moment before it is back, so it counts for 3 more seconds.
+function nl_screen_off($pid) {
+    if (!is_string($pid) || !preg_match('/^[a-z0-9]{8,32}$/', $pid)) return;
+    $f = NL_SCREENS . '/' . $pid;
+    if (is_file($f)) @touch($f, time() - NL_SCREEN_SECS + 3);
+}
+function nl_screens() {
+    $n = 0; $t = time();
+    foreach (@scandir(NL_SCREENS) ?: [] as $x) {
+        if ($x[0] === '.') continue;
+        $f = NL_SCREENS . '/' . $x;
+        clearstatcache(true, $f);
+        $age = $t - (int)@filemtime($f);
+        if ($age < NL_SCREEN_SECS) $n++;
+        elseif ($age > 600) @unlink($f);
+    }
+    return $n;
+}
+
+// the short news every screen gets with its usual answer: newest message number, screens on
+function nl_chat_news($id) { return ['no' => nl_chat_load($id)['no'], 'on' => max(1, nl_screens())]; }
+
+// messages newer than $since, ready for the page
+function nl_chat_since($id, $since) {
+    $d = nl_chat_load($id); $out = [];
+    foreach ($d['m'] as $x) if ((int)$x[0] > $since) $out[] = ['no' => (int)$x[0], 't' => nl_time((int)$x[1]), 'src' => (string)$x[2], 'name' => (string)$x[3], 'text' => (string)$x[4], 'id' => (string)$x[5]];
+    return ['no' => $d['no'], 'on' => max(1, nl_screens()), 'm' => $out];
+}
+
+// the box itself; the messages are filled in by the page
+function nl_chat_html() {
+    return '<section class="box chat" id="chat" aria-label="Chat"><h2>Chat <button type="button" class="link chatwho" id="chatwho" hidden></button>'
+        . '<span class="scr" id="chaton"></span></h2>'
+        . '<div class="msgs" id="chatmsgs" role="log" aria-live="polite" tabindex="0"></div>'
+        . '<form class="row" id="chatf" autocomplete="off"><input id="chatin" maxlength="' . NL_CHAT_MAX . '" autocomplete="off" enterkeyhint="send" aria-label="Message"><button id="chatgo">Send</button></form></section>';
+}
+
+// the page's side of the chat. index.php puts nlChat.ask() in the request that waits at the node (0.8.27) and
+// calls nlChat.news() with what comes back, so a message arrives as fast as a tap does.
+function nl_chat_js() { return <<<'JS'
+<script>
+var nlChat = (function () {
+  var box = document.getElementById('chat'), live = document.getElementById('live');
+  if (!box || !live || !window.fetch) { if (box) box.hidden = true; return { ask: function () { return ''; }, news: function () {} }; }
+  var net = live.getAttribute('data-net'), list = document.getElementById('chatmsgs'), form = document.getElementById('chatf'),
+      inp = document.getElementById('chatin'), go = document.getElementById('chatgo'), whoB = document.getElementById('chatwho'), onEl = document.getElementById('chaton');
+  function get(s, k) { try { return s.getItem(k) || ''; } catch (e) { return ''; } }
+  function put(s, k, v) { try { s.setItem(k, v); } catch (e) {} }
+  function rnd() {
+    var a = new Uint8Array(8);
+    try { crypto.getRandomValues(a); } catch (e) { for (var i = 0; i < 8; i++) a[i] = Math.floor(Math.random() * 256); }
+    return 'c' + Array.prototype.map.call(a, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+  }
+  var pid = get(sessionStorage, 'nlScreen') || rnd();   // this open page (for the count of screens): the same after a reload, never shared with a copied tab
+  try { sessionStorage.removeItem('nlScreen'); } catch (e) {}
+  var name = get(localStorage, 'nlChatName'), naming = false;
+  var last = 0, shown = '', seen = parseInt(get(sessionStorage, 'nlChatSeen' + net), 10), waiting = {}, order = Promise.resolve();
+  var first = isNaN(seen);                           // just opened: older messages are shown, but not as new
+  seen = seen || 0;
+
+  function me() { return get(localStorage, 'nlMe') || get(sessionStorage, 'nlMe'); }   // this browser's id, made by the main script
+  function post(o, ms) {
+    var b = new URLSearchParams(); o.net = net; o.src = me();
+    o.csrf = (document.querySelector('input[name=csrf]') || {}).value || '';
+    Object.keys(o).forEach(function (k) { b.append(k, o[k]); });
+    return call('chat.php', { method: 'POST', body: b }, ms);
+  }
+  function call(url, o, ms) {                        // a stuck connection is given up, so the chat never hangs on it
+    var ab = window.AbortController ? new AbortController() : null, t = ab ? setTimeout(function () { ab.abort(); }, ms || 8000) : 0;
+    o.credentials = 'same-origin'; o.cache = 'no-store'; if (ab) o.signal = ab.signal;
+    return fetch(url, o).then(function (r) { return r.json(); }).then(function (d) { clearTimeout(t); return d; }, function (e) { clearTimeout(t); throw e; });
+  }
+
+  // ---- the name: typed once, kept on this phone/computer (everyone uses the same password, so the node cannot know)
+  function showName() {
+    var ask = naming || !name;
+    whoB.hidden = ask; whoB.textContent = name; whoB.title = 'Change your name'; whoB.setAttribute('aria-label', 'Your name is ' + name + '. Change it');
+    inp.placeholder = ask ? 'Your name, once' : 'Type a message';
+    inp.setAttribute('aria-label', ask ? 'Your name' : 'Message'); inp.maxLength = ask ? 20 : 200;
+    inp.value = ask ? name : get(sessionStorage, 'nlChatDraft'); go.textContent = ask ? 'OK' : 'Send';
+  }
+  whoB.addEventListener('click', function () { naming = true; showName(); inp.focus(); inp.select(); });
+  inp.addEventListener('input', function () { if (name && !naming) put(sessionStorage, 'nlChatDraft', inp.value); });   // kept if the page reloads
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var v = inp.value.replace(/\s+/g, ' ').trim();
+    if (naming || !name) {
+      if (v) { name = v; put(localStorage, 'nlChatName', v); }
+      if (!name) return;
+      naming = false; showName(); inp.focus(); return;
+    }
+    if (!v) return;
+    inp.value = ''; put(sessionStorage, 'nlChatDraft', '');
+    var m = { id: rnd(), name: name, text: v, src: me(), t: 'sending' };
+    waiting[m.id] = line(m); waiting[m.id].classList.add('wait'); list.scrollTop = list.scrollHeight;
+    queue(m, waiting[m.id]);
+  });
+  function queue(m, el) { var t = Date.now(); order = order.then(function () { return send(m, el, t); }); }   // in the order they were typed
+  function send(m, el, from) {
+    if (!waiting[m.id]) return Promise.resolve();     // it came back with the news meanwhile: it is saved
+    return post({ 'do': 'say', id: m.id, name: m.name, text: m.text, since: last }).then(function (d) {
+      if (d.ok) { take(d); sent(d.saved); return; }
+      if (d.why === 'save') throw 0;
+      fail(m, el, d.why === 'ended' ? 'not sent, the net ended' : 'not sent, reload the page', false);
+    }).catch(function () {
+      if (Date.now() - from > 60000) { fail(m, el, 'not sent, tap to try again', true); return; }
+      return new Promise(function (r) { setTimeout(r, 2000); }).then(function () { return send(m, el, from); });
+    });
+  }
+  function sent(id) {                                // saved, but no longer among the newest 100: it stays here as an ordinary line
+    var el = waiting[id]; if (!el) return;
+    delete waiting[id]; el.onclick = null; el.classList.remove('wait', 'bad'); el.querySelector('small').textContent = 'sent';
+  }
+  function fail(m, el, t, retry) {
+    if (!waiting[m.id]) return;
+    el.classList.add('bad'); el.querySelector('small').textContent = t;
+    if (retry) el.onclick = function () { el.onclick = null; el.classList.remove('bad'); el.querySelector('small').textContent = 'sending'; queue(m, el); };
+  }
+
+  // ---- the messages (always put on the page as plain text)
+  function line(m) {
+    var p = document.createElement('p'), b = document.createElement('b'), s = document.createElement('small');
+    b.textContent = m.name; s.textContent = m.t;
+    if (m.src === me()) p.className = 'me';
+    p.appendChild(b); p.appendChild(document.createTextNode(' ' + m.text + ' ')); p.appendChild(s);
+    list.appendChild(p);
+    return p;
+  }
+  function take(d) {
+    if (!d || !d.m) return;
+    var low = list.scrollHeight - list.scrollTop - list.clientHeight < 30, fresh = [];
+    d.m.forEach(function (m) {
+      if (m.no <= last) return;
+      last = m.no;
+      if (waiting[m.id]) { waiting[m.id].remove(); delete waiting[m.id]; }
+      var p = line(m);
+      if (m.src !== me() && !first && m.no > seen) { fresh.push(m); p.classList.add('new'); setTimeout(function () { p.classList.remove('new'); }, 15000); }
+    });
+    Object.keys(waiting).forEach(function (k) { if (waiting[k].parentNode) list.appendChild(waiting[k]); });   // still on their way: at the end
+    if (low || fresh.length) list.scrollTop = list.scrollHeight;
+    first = false; seen = Math.max(last, seen); put(sessionStorage, 'nlChatSeen' + net, String(seen));
+    if (fresh.length) pop(fresh);
+    screens(d.on);
+  }
+  // the chat box is off the screen (a phone scrolled down): the message shows at the top for 8 seconds; a tap goes to the chat
+  function pop(ms) {
+    var r = box.getBoundingClientRect(), h = window.innerHeight;
+    if (r.top >= 0 && r.bottom <= h) return;
+    var n = document.getElementById('chatpop');
+    if (!n) { n = document.createElement('div'); n.id = 'chatpop'; n.setAttribute('role', 'status'); document.body.appendChild(n); }
+    ms.slice(-3).forEach(function (m) {
+      var b = document.createElement('button'), w = document.createElement('b');
+      b.type = 'button'; w.textContent = m.name + ': '; b.appendChild(w); b.appendChild(document.createTextNode(m.text));
+      b.addEventListener('click', function () { n.textContent = ''; box.scrollIntoView({ block: 'center', behavior: 'smooth' }); });
+      n.appendChild(b); while (n.children.length > 3) n.removeChild(n.firstChild);
+      setTimeout(function () { b.remove(); }, 8000);
+    });
+  }
+  function screens(n) {
+    if (typeof n !== 'number') return;
+    shown = String(n);
+    onEl.textContent = n === 1 ? 'Only this screen on' : n + ' screens on'; onEl.classList.toggle('alone', n === 1);
+  }
+  addEventListener('resize', function () { list.scrollTop = list.scrollHeight; });
+  addEventListener('pageshow', function (e) { if (e.persisted) try { sessionStorage.removeItem('nlScreen'); } catch (x) {} });
+  addEventListener('pagehide', function () {
+    put(sessionStorage, 'nlScreen', pid);
+    try { var b = new URLSearchParams(); b.append('do', 'bye'); b.append('pid', pid); b.append('csrf', (document.querySelector('input[name=csrf]') || {}).value || ''); navigator.sendBeacon('chat.php', b); } catch (e) {}
+  });
+  showName();
+  return {
+    ask: function () { return '&pid=' + pid + '&c=' + last + '&s=' + shown; },
+    news: function (c) { if (!c) return; if (c.m) take(c); else { if (first) { first = false; put(sessionStorage, 'nlChatSeen' + net, String(seen)); } screens(c.on); } }
+  };
+})();
+</script>
+JS;
+}
+
+// ---------------------------------------------------------------- asked by the page
+if (realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) === __FILE__) {
+    header('Content-Type: application/json'); header('Cache-Control: no-store'); header('X-Frame-Options: DENY');
+    $in = nl_logged_in(); $post = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'; $good = $post && nl_csrf_ok();
+    $src = nl_src();
+    session_write_close();   // never hold up this browser's other requests
+    $act = nl_active();
+    if (!$in) { http_response_code(403); echo '{"ok":false,"why":"login"}'; exit; }
+    if ($post && !$good) { http_response_code(403); echo '{"ok":false,"why":"old"}'; exit; }
+    $net = (string)($_REQUEST['net'] ?? '');
+    if ($post && ($_POST['do'] ?? '') === 'bye') { nl_screen_off($_POST['pid'] ?? ''); echo '{"ok":true}'; exit; }
+    if (!$act || $act[0] !== $net) { http_response_code(409); echo '{"ok":false,"why":"ended"}'; exit; }
+    $saved = [];
+    if ($post) {
+        $name = nl_clean(is_string($_POST['name'] ?? '') ? $_POST['name'] ?? '' : '', NL_CHAT_NAME);
+        $text = nl_clean(is_string($_POST['text'] ?? '') ? $_POST['text'] ?? '' : '', NL_CHAT_MAX);
+        $uid = is_string($_POST['id'] ?? '') ? $_POST['id'] ?? '' : '';
+        if ($name === '' || $text === '' || !preg_match('/^[a-z0-9]{8,40}$/', $uid)) { http_response_code(400); echo '{"ok":false,"why":"empty"}'; exit; }
+        if (!nl_chat_say($net, $src, $name, $text, $uid)) { http_response_code(503); echo '{"ok":false,"why":"save"}'; exit; }
+        $saved = ['saved' => $uid];   // said in so many words: the message itself may be older than what this screen asks for
+    }
+    echo json_encode(['ok' => true] + $saved + nl_chat_since($net, max(0, (int)($_REQUEST['since'] ?? 0))), JSON_INVALID_UTF8_SUBSTITUTE);
+}
+NL_EOF_CHAT
+}
 emit_css() { cat <<'NL_EOF_CSS'
 /* net-logger-installer-v1 */
 * { box-sizing: border-box; }
@@ -2897,6 +3171,32 @@ header h1 { letter-spacing: .01em; }
 .waitnote { background: #ffe0b0; color: #3d2600; }
 /* 0.8.27: a line being deleted, until the node has answered */
 .list tr.going td { opacity: .4; }
+/* 0.8.28: the Chat box (purple), beside Trivia leaders; on a phone between RF check-in and Search */
+.pair > .chat { flex: 2 1 0; border-left: 6px solid #6b3fa0; padding: .6em .9em; display: flex; flex-direction: column; gap: .4em; }
+.pair > .rf { flex: 1.7 1 0; } .pair > .trivia { flex: 1.5 1 0; } .pair > .findbox { flex: 1.1 1 0; }
+.pair .chat h2 { margin: 0; font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #4a5568; display: flex; align-items: baseline; gap: .6em; }
+.chat .scr { margin-left: auto; text-transform: none; letter-spacing: 0; font-size: .82rem; color: #1e6b3f; }
+.chat .scr:not(:empty)::before { content: ""; display: inline-block; width: .65em; height: .65em; border-radius: 50%; background: #2e8b57; margin-right: .35em; }
+.chat .msgs { flex: 1 0 6.2em; height: 0; overflow-y: auto; overflow-wrap: anywhere; background: #fff; border: 1px solid #d5dbe5; border-radius: 6px; padding: .2em; font-size: .9rem; line-height: 1.3; }
+.chat .msgs p { margin: 0; padding: .2em .4em; border-radius: 5px; }
+.chat .msgs b { color: #6b3fa0; margin-right: .25em; } .chat .msgs .me b { color: #1f3a5f; }
+.chat .msgs small { color: #7a8496; margin-left: .5em; white-space: nowrap; font-size: .75em; }
+.chat .msgs .new { background: #e6d9f7; font-weight: 600; }
+.pair .chat .row input { flex: 1 1 auto; width: auto; min-width: 0; font-size: 1rem; }
+.pair .chat .row button { background: #6b3fa0; }
+.chat .scr.alone { color: #5a6b85; } .chat .scr.alone::before { background: #9aa3b0; }
+.chat .chatwho { font-size: .82rem; text-transform: none; letter-spacing: 0; font-weight: 600; max-width: 8em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat .msgs .wait { opacity: .6; } .chat .msgs .bad { opacity: 1; background: #fff3e6; cursor: pointer; } .chat .msgs .bad small { color: #8a2b00; }
+#chatpop { position: fixed; z-index: 65; top: .5rem; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 1rem); display: grid; gap: .3em; }
+#chatpop button { background: #6b3fa0; color: #fff; text-align: left; border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.3); overflow-wrap: anywhere; }
+@media (min-width: 701px) { .pair .rf .row input { width: 9.5em; } .pair > .chat { order: 1; } }
+@media print { .chat, #chatpop { display: none; } }
+/* 0.8.28: a tablet or a narrow window: two and two, without the small help lines, so all four boxes still fit */
+@media (min-width: 701px) and (max-width: 1180px) {
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: .6em 1em; }
+  .pair > .box { padding-top: .45em; padding-bottom: .45em; }
+  .pair .rf p.dim, .pair .findbox p.dim { display: none; }
+}
 NL_EOF_CSS
 }
 
@@ -3105,6 +3405,7 @@ emit_common > "$WEB/common.php"
 emit_index  > "$WEB/index.php"
 emit_roster > "$WEB/roster.php"
 emit_regulars > "$WEB/regulars.php"
+emit_chat   > "$WEB/chat.php"
 emit_css    > "$WEB/style.css"
 chmod 644 "$WEB"/*
 note "web page installed in $WEB"

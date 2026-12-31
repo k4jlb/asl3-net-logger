@@ -28,10 +28,10 @@ What it does, in order:
 5. The installer asks once more, then asks for **your call sign** (shown as net control;
    press Enter to skip) and a **password for the page** (typed twice, not shown).
 
-Fingerprint (sha256) of `install-net-logger.sh` 0.8.27:
+Fingerprint (sha256) of `install-net-logger.sh` 0.8.28:
 
 ```
-1d34e3db28c3308b4f9e9aee8fb3cf392e62d416b222a68724e692c642c24a85
+465fa5157c97bd91924e3a2fecae93892760e157831a267340703acd0e401028
 ```
 
 When it is done it prints the address of the page, for example
@@ -254,6 +254,14 @@ The Start Net screen then lets you pick the node.
    sign in the **RF check-in** box and press **Add** (that checks them in).
    When a station checks out (RF, EchoLink or AllStar), tap its green **✓** (it turns to **Out**).
 6. Press **End Net**. The roster opens. Press **Print**, or **Save as spreadsheet**.
+
+### Chat between the screens
+
+The purple **Chat** box sends short messages between the screens that have the net open. The first
+time it asks for your name (once on each phone or computer; tap the name to change it). **2 screens
+on** counts the open pages, so your own phone and computer count as two. Everyone who is on the page
+can read the chat. The newest 100 messages are kept while the net runs, and all of it is erased at
+**End Net**: it is never in the roster.
 
 ### A helper in another town (two screens on one net)
 

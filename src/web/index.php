@@ -2,6 +2,7 @@
 // net-logger-installer-v1
 // ASL3 Net Logger - the main page: log in, Start Net, the live check-in list, End Net, past nets.
 require __DIR__ . '/common.php';
+require __DIR__ . '/chat.php';   // 0.8.28: the Chat box
 nl_session();
 header('Cache-Control: no-store');
 header('X-Frame-Options: DENY');
@@ -119,6 +120,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
                 else {
                     nl_regulars_add_rf($net);   // 0.8.13: tonight's RF check-ins go on My regulars
                     @unlink(NL_NETS . '/active');
+                    nl_chat_clear($net['id']);   // 0.8.28: the chat ends with the net
                     header('Location: roster.php?id=' . urlencode($net['id'])); exit;
                 }
             } elseif ($do === 'walkin') {
@@ -369,18 +371,21 @@ if (($_GET['part'] ?? '') === 'sync') {
     header('Content-Type: application/json');
     if (!$in) { echo '{"login":true}'; exit; }
     if (!$net || $net['id'] !== ($_GET['net'] ?? '')) { echo '{"ended":true}'; exit; }
+    nl_screen_on($_GET['pid'] ?? '');   // 0.8.28: this screen is on; the chat's newest message (c) and the screens counted (s) wait here too (a page opened before 0.8.28 does not send them)
+    $c = max(0, (int)($_GET['c'] ?? 0));
     $till = microtime(true) + min(5, max(0, (int)($_GET['hold'] ?? 0)));
     for (;;) {
         $v = nl_list_sig($net);   // worked out before the list, so a change in between is seen the next time
         $k = nl_talk($net)['k'];
-        if ($v !== ($_GET['v'] ?? '') || implode(',', $k) !== ($_GET['k'] ?? '') || microtime(true) >= $till) break;
+        $ch = nl_chat_news($net['id']);
+        if ($v !== ($_GET['v'] ?? '') || implode(',', $k) !== ($_GET['k'] ?? '') || (isset($_GET['s']) && ($ch['no'] > $c || (string)$ch['on'] !== $_GET['s'])) || microtime(true) >= $till) break;
         usleep(150000);
         clearstatcache();
         $a = nl_active();
         if (!$a || $a[0] !== $net['id']) { echo '{"ended":true}'; exit; }
         $net = nl_load_net($net['id']) ?: $net;
     }
-    $o = ['v' => $v, 'k' => $k];
+    $o = ['v' => $v, 'k' => $k, 'chat' => $ch['no'] > $c ? nl_chat_since($net['id'], $c) : $ch];
     if ($v !== ($_GET['v'] ?? '')) {
         $t = live_table($net);
         $o['full'] = ['table' => $t, 'regs' => regulars_html($ROWS), 'trivia' => nl_trivia_on() ? nl_trivia_box($net, $ROWS) : '', 'sync' => nl_sync_info($net)];
@@ -461,6 +466,7 @@ if (!$in) {
     echo '<form method="post" class="box rf">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF">';
     echo '<label>RF check-in (through the repeater) <span class="row"><input name="call" maxlength="15" autocapitalize="characters" autocomplete="off" placeholder="Call sign" list="calls" required' . (!empty($_GET['rf']) && empty($_GET['go']) ? ' autofocus' : '') . '>';
     echo '<button>Add</button></span></label><p class="dim">Type the call sign and press Add (or Enter): they are checked in now. Your regulars are already on the list: just tap their <b>Check in</b>.</p></form>';
+    echo nl_chat_html();   // 0.8.28: right end of the row on a computer, under RF check-in on a phone
     // find a call sign in a long list: filters right here in the browser (no page load), kept through the 10-second refresh
     echo '<div class="box findbox"><label for="sq">Search call sign</label><span class="row"><input type="search" id="sq" maxlength="15" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Like 4JL" enterkeyhint="search">';
     echo '<button type="button" class="small" id="sqx">Clear</button></span><p class="dim" id="sqn">Shows only the stations that match. Clear the box to see everyone.</p></div>';
@@ -539,7 +545,7 @@ if (!$in) {
     echo '</section>';
 }
 echo '</main>';
-if ($net) { ?>
+if ($net) { echo nl_chat_js(); ?>
 <script>
 (function () {
   var ed = document.getElementById('ed');
@@ -786,7 +792,7 @@ if ($net) { ?>
     if (leaving) return;
     var me1 = { ab: window.AbortController ? new AbortController() : null, at: Date.now() }; cur = me1;
     me1.t = setTimeout(function () { bad(me1); }, 9000);
-    fetch('./?part=sync&hold=5&net=' + NET + '&v=' + encodeURIComponent(ver) + '&k=' + encodeURIComponent(talkK.join(',')), { credentials: 'same-origin', cache: 'no-store', signal: me1.ab ? me1.ab.signal : undefined })
+    fetch('./?part=sync&hold=5&net=' + NET + '&v=' + encodeURIComponent(ver) + '&k=' + encodeURIComponent(talkK.join(',')) + (window.nlChat ? nlChat.ask() : ''), { credentials: 'same-origin', cache: 'no-store', signal: me1.ab ? me1.ab.signal : undefined })
       .then(function (r) { if (!r.ok) throw 0; return r.text(); })
       .then(function (t) {
         if (me1.dead) return;
@@ -796,6 +802,7 @@ if ($net) { ?>
         again = setTimeout(ask, 10);
         if (d.full) { ver = d.v; list = d.full; if (list.sync) lastSv = list.sync.sv; draw(); }
         talking(d.k);
+        if (window.nlChat) nlChat.news(d.chat);   // 0.8.28
       }, function () { bad(me1); });
   }
   function bad(m) {
