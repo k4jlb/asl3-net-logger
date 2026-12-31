@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.8.27 (2026-12-31)
+
+Made for two people on one net over the internet: faster both ways, and no lost taps.
+
+- **Changes show on the other screen almost at once.** Each page now keeps one request waiting at
+  the node. The moment anything changes, the answer goes out with the new list in it.
+- **Stations that link in show up in a second or two** (up to about 15 seconds before), with
+  their notice and beep.
+- **Your own tap shows at once.** Check in, Out, Add, trivia and Edit are sent in the background.
+  The page no longer reloads, so a second quick tap, or the next call sign you are already
+  typing, is not lost, and notes stay up.
+- **A bad connection loses nothing.** Taps wait in line, in order, and are sent by themselves when
+  the node answers again. A tap that is sent twice counts once. After 2 minutes without an answer
+  a tap is dropped, and the page says which one.
+- **A tap can not land on the wrong station.** Every typed-in line has its own number for the whole
+  net, and the node checks the call sign too. A tap for a net that has ended is never put in the
+  next one.
+- **The list is not redrawn while your finger is on it**, so that tap still counts.
+- **A wrong password no longer holds up everyone else's taps** for 2 seconds.
+- The red "Not updating" note comes after about 15 seconds (it was 25).
+- **No accidental check-outs.** A nervous double tap on Check in counts as one tap. And when both of
+  you tap Check in for the same station, the second tap does not check it out: a button that the
+  other screen just turned does not listen for 1.5 seconds, and the page says so.
+
 ## 0.8.26 (2026-12-27)
 
 - **End Net is on the thin settings line at the very top**, at the far right end, red and as small

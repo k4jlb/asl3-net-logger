@@ -34,21 +34,54 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'lookup') 
     exit;
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+// 0.8.27: the login has nothing to do with the net's file, so it does not wait in line with the taps: someone
+// typing a wrong password (it waits 2 seconds) never holds up anybody else
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
+    if (!nl_try_login($_POST['pw'] ?? '')) $msg = 'Wrong password.';
+    else { header('Location: ./'); exit; }
+} elseif ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'logout' && nl_logged_in() && nl_csrf_ok()) {
+    $_SESSION = []; session_destroy();
+    header('Location: ./'); exit;
+} elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    // 0.8.27: Check in, Out, Add, trivia and Edit are sent in the background (ajax=1). Every tap has its own id
+    // ("op"): when the answer got lost and the page sends the tap again, it is answered again but never done
+    // twice. "net" says which net the tap was for, "age" how long ago (in ms) the finger was on the button.
+    $ajax = !empty($_POST['ajax']);
+    ignore_user_abort(true);
+    $say = function (array $r) { header('Content-Type: application/json'); echo json_encode($r); exit; };
+    $inNow = nl_logged_in(); $csrfOk = $inNow && nl_csrf_ok();
+    if ($ajax && !$csrfOk) $say(['ok' => false, 'why' => $inNow ? 'csrf' : 'login']);
+    if ($ajax) session_write_close();   // the page's other requests do not wait for this one
+    $op = preg_match('/^[a-z0-9-]{8,60}$/', (string)($_POST['op'] ?? '')) ? (string)$_POST['op'] : '';
+    $when = time() - (int)round(min(120000, max(0, (int)($_POST['age'] ?? 0))) / 1000);
     $lock = nl_lock();   // one change at a time, so a background lookup and an Add never overwrite each other
     $do = $_POST['do'] ?? '';
-    if ($do === 'login') {
-        if (!nl_try_login($_POST['pw'] ?? '')) $msg = 'Wrong password.';
-        else { header('Location: ./'); exit; }
-    } elseif (!nl_logged_in()) {
+    // the end of every tap: save (with the tap's id in the same save), then answer the page or go back to it
+    $fin = function (array &$net, array $r = [], $url = './', $changed = true, $again = false) use ($ajax, $op, $say) {
+        $r += ['ok' => true];
+        // 0.8.27: a tap that changed nothing (not counted, line gone) is remembered too: when its answer gets lost and it
+        // is sent again later, it must not count then
+        if ($changed || ($op !== '' && !$again)) {
+            if ($op !== '') {
+                $ops = array_filter(is_array($net['ops'] ?? null) ? $net['ops'] : [], function ($o) { return is_array($o) && time() - (int)($o[0] ?? 0) < 600; });
+                $ops[$op] = [time(), $r];
+                $net['ops'] = array_slice($ops, -300, null, true);
+            }
+            if (!nl_save_net($net, !$changed)) $r = ['ok' => false, 'why' => 'save'];
+        }
+        if ($ajax) $say($r + ['sv' => (int)($net['sv'] ?? 0)]);
+        header('Location: ' . $url); exit;
+    };
+    if (!$inNow) {
         $msg = 'Please log in.';
-    } elseif (!nl_csrf_ok()) {
+    } elseif (!$csrfOk) {
         $msg = 'The page was out of date. Please try again.';
     } else {
         $act = nl_active();
-        if ($do === 'logout') {
-            $_SESSION = []; session_destroy();
-            header('Location: ./'); exit;
+        $late = isset($_POST['net']) && (!$act || $act[0] !== $_POST['net']);   // for a net that has ended: never put in the next one
+        if ($ajax && (!$act || $late)) $say(['ok' => false, 'why' => 'ended']);
+        if ($late) {
+            $msg = 'That net has ended, so nothing was changed.';
         } elseif ($do === 'start' && !$act) {
             $nodes = nl_conf()['NODES'];
             $node = (string)($_POST['node'] ?? '');
@@ -77,9 +110,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             elseif (!is_file(nl_net_file($id)) || !@unlink(nl_net_file($id))) $msg = 'Could not delete that net.';
             else { header('Location: ./'); exit; }
         } elseif ($act && ($net = nl_load_net($act[0]))) {
+            if ($op !== '' && isset($net['ops'][$op][1])) $fin($net, (array)$net['ops'][$op][1] + ['again' => true], './', false, true);   // this tap is already in
             if ($do === 'end') {
                 $net['end'] = time();
-                unset($net['summary']);
+                unset($net['summary'], $net['ops']);
                 nl_summary($net);   // what it logged, for next time's regulars and fill-in
                 if (!nl_save_net($net)) $msg = 'The net could not be saved, so it is still running. Check that the node\'s disk is not full, then press End Net again.';   // 0.8.24
                 else {
@@ -89,7 +123,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             } elseif ($do === 'walkin') {
                 $c = strtoupper(nl_clean($_POST['call'] ?? '', 15));
-                if ($c === '') $msg = 'Type a call sign for the check-in.';
+                if ($c === '') { $msg = 'Type a call sign for the check-in.'; if ($ajax) $say(['ok' => false, 'why' => 'gone']); }
                 else {
                     // a call sign seen in an earlier net gets its name and place filled in
                     $kn = nl_known()[nl_callsign($c)] ?? null;
@@ -102,7 +136,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if (nl_clean($_POST['name'] ?? '') === '') $_POST['name'] = $kw[0];
                     if (nl_clean($_POST['loc'] ?? '') === '') $_POST['loc'] = $kw[1] ?: $kw[2];
                     $wl = ['call' => $c, 'name' => nl_clean($_POST['name'] ?? ''), 'loc' => nl_clean($_POST['loc'] ?? ''),
-                           'note' => nl_clean($_POST['note'] ?? ''), 'via' => (($_POST['via'] ?? 'RF') === 'RF' ? 'RF' : 'hand'), 'time' => time()];
+                           'note' => nl_clean($_POST['note'] ?? ''), 'via' => (($_POST['via'] ?? 'RF') === 'RF' ? 'RF' : 'hand'), 'time' => max((int)$net['start'], $when)];
                     // One line per call sign: a call sign already on the list (waiting, checked in or checked out)
                     // never gets a second line. Waiting or checked out: that line is checked in now. Already
                     // checked in: nothing changes (blank name or town filled in). Two people pressing Add at the
@@ -116,7 +150,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         if (trim((string)($d['name'] ?? '')) === '' && $wl['name'] !== '') $d['name'] = $wl['name'];
                         if (trim((string)($d['loc'] ?? '')) === '' && $wl['loc'] !== '') $d['loc'] = $wl['loc'];
                         if (!empty($d['wait']) || !empty($d['out'])) {
-                            if (!empty($d['wait'])) $d['time'] = time();
+                            if (!empty($d['wait'])) $d['time'] = max((int)$net['start'], $when);
                             unset($d['wait'], $d['out']);
                             nl_note_change($net, $d['call'] ?? $c, 'in');
                         } elseif ($back) nl_note_change($net, $d['call'] ?? $c, 'in');
@@ -124,35 +158,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $go = strtoupper((string)($d['call'] ?? $c));
                         unset($d);
                     } else {
-                        $net['walkins'][] = $wl;
+                        nl_add_line($net, $wl);
                         nl_note_change($net, $c, $back ? 'in' : 'add');
                     }
-                    nl_save_net($net);
-                    header('Location: ./?rf=1&go=' . rawurlencode($go) . ($already !== '' ? '&already=' . rawurlencode($already) : '')); exit;   // the RF box is ready for the next call sign
+                    $fin($net, ['go' => $go] + ($already !== '' ? ['already' => $already] : []),
+                        './?rf=1&go=' . rawurlencode($go) . ($already !== '' ? '&already=' . rawurlencode($already) : ''));   // the RF box is ready for the next call sign
                 }
             } elseif ($do === 'rfout') {
                 // an RF (typed-in) check-in checks out: the time out is stamped now. Tap again = back in.
                 // 0.8.8: a checked-in linked station (EchoLink, AllStar, web) checks out the same way.
                 $keys = array_slice(array_filter(explode(',', (string)($_POST['key'] ?? ''))), 0, 20);
                 $out = !empty($_POST['out']);
-                $lc = (string)($_POST['call'] ?? ''); $lch = false;
+                $lc = (string)($_POST['call'] ?? ''); $lch = false; $hit = false;
                 foreach ($keys as $k) if ($k[0] !== 'w' && preg_match('/^[0-9A-Za-z-]{1,20}$/', $k) && !empty($net['edits'][$k]['ci'])) {
+                    $hit = true;
                     $e = &$net['edits'][$k];
-                    if ($out && empty($e['co'])) { $e['co'] = time(); $lch = true; }
+                    if ($out && empty($e['co'])) { $e['co'] = $when; $lch = true; }
                     elseif (!$out && !empty($e['co'])) { unset($e['co']); $lch = true; }
                     unset($e);
                 }
                 if ($lch) nl_note_change($net, $lc, $out ? 'out' : 'in');
-                foreach ($keys as $k) if (preg_match('/^w([0-9]+)$/', $k, $m) && isset($net['walkins'][(int)$m[1]])) {
-                    $w = &$net['walkins'][(int)$m[1]];
+                foreach ($keys as $k) if (($wi = nl_tapped_line($net, $k, $lc)) !== null) {
+                    $hit = true;
+                    $w = &$net['walkins'][$wi];
                     $wc = (string)($w['call'] ?? '');
-                    if (!empty($w['wait'])) { if (!$out) { unset($w['wait'], $w['out']); $w['time'] = time(); nl_note_change($net, $wc, 'in'); } }   // on the list: Check in now
-                    elseif ($out) { if (empty($w['out'])) nl_note_change($net, $wc, 'out'); $w['out'] = time(); }
+                    if (!empty($w['wait'])) { if (!$out) { unset($w['wait'], $w['out']); $w['time'] = max((int)$net['start'], $when); nl_note_change($net, $wc, 'in'); } }   // on the list: Check in now
+                    elseif ($out) { if (empty($w['out'])) { nl_note_change($net, $wc, 'out'); $w['out'] = max((int)($w['time'] ?? 0), $when, 1); } }
                     elseif (!empty($w['out'])) { unset($w['out']); nl_note_change($net, $wc, 'in'); }
                     unset($w);
                 }
-                nl_save_net($net);
-                header('Location: ./'); exit;
+                $fin($net, $hit ? [] : ['ok' => false, 'why' => 'gone'], './', $hit);
             } elseif ($do === 'ci') {
                 // tap to mark a linked station as an official check-in (tap again to take it back)
                 $keys = array_slice(array_filter(explode(',', (string)($_POST['key'] ?? ''))), 0, 20);
@@ -160,8 +195,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $was = false;
                 foreach ($keys as $k) if (preg_match('/^[0-9A-Za-z-]{1,20}$/', $k)) { $was = $was || !empty($net['edits'][$k]['ci']); $net['edits'][$k] = array_merge($net['edits'][$k] ?? [], ['ci' => $on]); unset($net['edits'][$k]['co']); }
                 if ($keys && $was !== $on) nl_note_change($net, (string)($_POST['call'] ?? ''), $on ? 'in' : 'undo');
-                nl_save_net($net);
-                header('Location: ./'); exit;
+                $fin($net);
             } elseif ($do === 'trivia') {
                 // a trivia point for a correct answer (d=1), or one taken back (d=-1). The page sends it in the
                 // background (ajax=1) so there is no reload; without JavaScript it is a normal form.
@@ -175,17 +209,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $tvout = false;
                 if ($tc !== '' && $td > 0) foreach (nl_roster($net, true, false)['rows'] as $x) if (nl_callsign($x['call']) === $tc && !empty($x['rfout'])) $tvout = true;
                 if ($tvout) $sc = nl_trivia_score($net, $tc);
-                elseif ($tc !== '' && $td > 0 && time() - (int)($net['tvlast'][$tc] ?? 0) < NL_TRIVIA_GAP) { $dup = true; $sc = nl_trivia_score($net, $tc); }
+                elseif ($tc !== '' && $td > 0 && abs($when - (int)($net['tvlast'][$tc] ?? 0)) < NL_TRIVIA_GAP) { $dup = true; $sc = nl_trivia_score($net, $tc); }
                 else {
                     $sc = nl_trivia_add($net, $tc, $td);
                     if ($sc !== null) {
-                        if ($td > 0) $net['tvlast'][$tc] = time(); else unset($net['tvlast'][$tc]);   // taken back: a new tap counts at once
+                        if ($td > 0) $net['tvlast'][$tc] = max($when, (int)($net['tvlast'][$tc] ?? 0)); else unset($net['tvlast'][$tc]);   // taken back: a new tap counts at once
                         nl_note_change($net, $tc, $td > 0 ? 'trivia' : 'untrivia');
-                        nl_save_net($net);
                     }
                 }
-                if (!empty($_POST['ajax'])) { header('Content-Type: application/json'); echo json_encode(['ok' => $sc !== null, 'score' => (int)$sc, 'dup' => $dup] + ($tvout ? ['out' => true] : [])); exit; }
-                header('Location: ./'); exit;
+                $fin($net, ['ok' => $sc !== null, 'score' => (int)$sc, 'dup' => $dup] + ($tvout ? ['out' => true] : []) + ($sc === null ? ['why' => 'gone'] : []), './', $sc !== null && !$dup && !$tvout);
             } elseif ($do === 'trivia_set') {
                 nl_save_setting('trivia', !empty($_POST['on']) ? 'on' : 'off');   // only hides or shows the column; scores are kept
                 header('Location: ./'); exit;
@@ -204,7 +236,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $vals = ['call' => strtoupper(nl_clean($_POST['call'] ?? '', 15)), 'name' => nl_clean($_POST['name'] ?? ''),
                          'loc' => nl_clean($_POST['loc'] ?? ''), 'note' => nl_clean($_POST['note'] ?? '')];
                 // one line can stand for several (one line per call sign): change them all.
-                // Hand-added lines are removed from the end backwards, so the other numbers stay right.
                 // Delete: a typed check-in is removed; a linked station is left off this net's list and roster
                 // (its link times stay in the log, so nothing else changes).
                 $del = !empty($_POST['remove']);
@@ -214,16 +245,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($vals['name'] === '') $vals['name'] = $kw[0];
                     if ($vals['loc'] === '') $vals['loc'] = $kw[1] ?: $kw[2];
                 }
-                $drop = [];
+                $oc = (string)($_POST['oldcall'] ?? ''); $hit = false;
                 foreach ($keys as $k) {
-                    if (preg_match('/^w([0-9]+)$/', $k, $m) && isset($net['walkins'][(int)$m[1]])) {
-                        if ($del) $drop[] = (int)$m[1];
-                        else { foreach ($vals as $f => $v) $net['walkins'][(int)$m[1]][$f] = $v; unset($net['walkins'][(int)$m[1]]['lk']); }
+                    if ($k[0] === 'w' && ctype_digit(substr($k, 1))) {
+                        if (($wi = nl_tapped_line($net, $k, $oc)) === null) continue;   // deleted or changed on another screen meanwhile
+                        $hit = true;
+                        if ($del) nl_drop_line($net, $wi);
+                        else { foreach ($vals as $f => $v) $net['walkins'][$wi][$f] = $v; unset($net['walkins'][$wi]['lk']); }
                     } elseif (preg_match('/^[0-9A-Za-z-]{1,20}$/', $k)) {
+                        $hit = true;
                         $net['edits'][$k] = $del ? array_merge($net['edits'][$k] ?? [], ['hide' => true, 'ci' => false])
                                                  : array_merge($net['edits'][$k] ?? [], $vals, ['hide' => false]);
                     }
                 }
+                if (!$hit) $fin($net, ['ok' => false, 'why' => 'gone'], './', false);
                 if (!$del && $vals['call'] !== '') nl_trivia_move($net, (string)($_POST['oldcall'] ?? ''), $vals['call']);   // points follow the fixed call sign
                 if ($del && $keys) nl_note_change($net, (string)($_POST['oldcall'] ?? '') ?: (string)($_POST['call'] ?? ''), 'del');
                 // 0.8.14: Add to My regulars (the call sign and name in the box; a name already there is kept unless one is typed)
@@ -235,10 +270,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if (nl_save_my_regulars($rl)) $reg = $rc;
                 }
                 if ($del && $keys) nl_regulars_remove((string)($_POST['oldcall'] ?? '') ?: (string)($_POST['call'] ?? ''));   // 0.8.13: off My regulars too
-                rsort($drop);
-                foreach ($drop as $i) array_splice($net['walkins'], $i, 1);
-                nl_save_net($net);
-                header('Location: ./' . ($reg !== '' ? '?reg=' . rawurlencode($reg) : '')); exit;
+                $fin($net, $reg !== '' ? ['reg' => $reg] : [], './' . ($reg !== '' ? '?reg=' . rawurlencode($reg) : ''));
             }
         }
     }
@@ -269,7 +301,7 @@ function live_table(array $net) {
         $call = $x['call'] !== '' ? '<a href="https://www.qrz.com/db/' . rawurlencode($x['call']) . '" target="_blank" rel="noopener">' . h($x['call']) . '</a>' : '<span class="dim">?</span>';
         $tok = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="ci"><input type="hidden" name="key" value="' . h(implode(',', $x['keys'])) . '"><input type="hidden" name="call" value="' . h($x['call']) . '">';
         $rfk = h(implode(',', array_filter($x['keys'], function ($k) { return $k[0] === 'w'; })));
-        $rft = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="rfout"><input type="hidden" name="key" value="' . $rfk . '">';
+        $rft = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="rfout"><input type="hidden" name="key" value="' . $rfk . '"><input type="hidden" name="call" value="' . h($x['call']) . '">';
         $rfa = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '"><input type="hidden" name="do" value="rfout"><input type="hidden" name="key" value="' . h(implode(',', $x['keys'])) . '"><input type="hidden" name="call" value="' . h($x['call']) . '">';
         $rfl = strpos($x['via'], 'RF') !== false ? 'RF' : 'In';
         if ($x['hand'] && !empty($x['waiting'])) $cib = '<form method="post">' . $rft . '<button class="ci" title="Not in yet. Tap when they are on the air">Check in<small>out now</small></button></form>';
@@ -328,7 +360,37 @@ if ($in && $net && ($_GET['part'] ?? '') === 'talk') {
     echo json_encode(nl_talk($net) + ['sv' => (int)($net['sv'] ?? 0)]);
     exit;
 }
-if ($in && $net && ($_GET['part'] ?? '') === 'table') {
+// 0.8.27: the one request that keeps a screen up to date ("long poll"). The page says which list it has (v) and who
+// it shows as talking (k). Nothing new: the answer waits here, up to 5 seconds, looking about 7 times a second.
+// The moment anything changes the answer goes out with the new list in it, so there is no second trip.
+// It only reads: no lock is held, and the login session is let go first, so a tap never waits for it.
+if (($_GET['part'] ?? '') === 'sync') {
+    if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+    header('Content-Type: application/json');
+    if (!$in) { echo '{"login":true}'; exit; }
+    if (!$net || $net['id'] !== ($_GET['net'] ?? '')) { echo '{"ended":true}'; exit; }
+    $till = microtime(true) + min(5, max(0, (int)($_GET['hold'] ?? 0)));
+    for (;;) {
+        $v = nl_list_sig($net);   // worked out before the list, so a change in between is seen the next time
+        $k = nl_talk($net)['k'];
+        if ($v !== ($_GET['v'] ?? '') || implode(',', $k) !== ($_GET['k'] ?? '') || microtime(true) >= $till) break;
+        usleep(150000);
+        clearstatcache();
+        $a = nl_active();
+        if (!$a || $a[0] !== $net['id']) { echo '{"ended":true}'; exit; }
+        $net = nl_load_net($net['id']) ?: $net;
+    }
+    $o = ['v' => $v, 'k' => $k];
+    if ($v !== ($_GET['v'] ?? '')) {
+        $t = live_table($net);
+        $o['full'] = ['table' => $t, 'regs' => regulars_html($ROWS), 'trivia' => nl_trivia_on() ? nl_trivia_box($net, $ROWS) : '', 'sync' => nl_sync_info($net)];
+    }
+    if (extension_loaded('zlib') && !ini_get('zlib.output_compression')) ob_start('ob_gzhandler');   // about a tenth of the size on a slow link
+    echo json_encode($o);
+    exit;
+}
+if ($in && $net && ($_GET['part'] ?? '') === 'table') {   // (pages opened before 0.8.27 still ask for this)
+    if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
     header('Content-Type: application/json');
     $t = live_table($net);
     echo json_encode(['table' => $t, 'regs' => regulars_html($ROWS), 'trivia' => nl_trivia_on() ? nl_trivia_box($net, $ROWS) : '', 'sync' => nl_sync_info($net)]);
@@ -344,7 +406,7 @@ echo '</header><main>';
 if ($msg !== '') echo '<p class="warn">' . h($msg) . '</p>';
 if ($in && $msg === '' && ($rg = nl_callsign($_GET['reg'] ?? '')) !== '') echo '<p class="ok">' . h($rg) . ' is on My regulars now.</p>';   // 0.8.14
 if ($in && $msg === '' && ($al = nl_callsign($_GET['already'] ?? '')) !== '') echo '<p class="warn">' . h($al) . ' was already checked in. Nothing was added (one line per call sign).</p>';
-$tok = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf'] ?? '') . '">';
+$tok = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf'] ?? '') . '">' . ($net ? '<input type="hidden" name="net" value="' . h($net['id']) . '">' : '');
 
 if (!$in) {
     echo '<form method="post" class="box"><h2>Log in</h2><input type="hidden" name="do" value="login">';
@@ -384,11 +446,14 @@ if (!$in) {
     echo '<div class="notes">';
     // 0.8.24: shown when the page cannot reach the node, so an old list is never taken for a live one
     echo '<div id="offnote" class="offnote" role="alert" hidden></div>';
+    // 0.8.27: taps that could not be sent yet (they are kept and sent by themselves)
+    echo '<div id="waitnote" class="offnote waitnote" role="status" hidden></div>';
     echo '<div id="syncnote" class="syncnote" role="status" aria-live="polite" hidden></div>';
     // 0.8.18: "just connected" notice (AllStar / EchoLink only), 5 seconds, yellow since 0.8.21
     echo '<p id="joined" class="joined" role="status" hidden></p>';
     echo '</div>';
     echo '</section>';
+    $sig = nl_list_sig($net);
     $live = live_table($net);
     // 0.8.3: RF check-in, Search call sign (half as wide) and Trivia leaders side by side (one under the other on a phone)
     echo '<div class="pair">';
@@ -404,7 +469,7 @@ if (!$in) {
     echo '</div>';
     echo '</div>';   // .stick
     echo '<form method="post" class="box regbox" id="regs">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF"><div id="regin">' . regulars_html($ROWS) . '</div></form>';
-    echo '<section id="live" data-net="' . h($net['id']) . '" data-sync="' . h(json_encode(nl_sync_info($net))) . '">' . $live . '</section>';
+    echo '<section id="live" data-net="' . h($net['id']) . '" data-v="' . h($sig) . '" data-sync="' . h(json_encode(nl_sync_info($net))) . '">' . $live . '</section>';
     // fill-in list for the call sign boxes: everyone seen in earlier nets
     echo '<datalist id="calls">';
     foreach (nl_known() as $c => $v) echo '<option value="' . h($c) . '">' . h(trim($v['name'] . ', ' . $v['loc'], ', ')) . '</option>';
@@ -568,12 +633,12 @@ if ($net) { ?>
     var o = document.getElementById('offnote'); if (o) o.classList.toggle('float', s.getBoundingClientRect().bottom < 0);
   }
   addEventListener('scroll', floatJoined, { passive: true });
-  // 0.8.22: who is talking. About once a second the page asks which stations linked STRAIGHT to the node are
+  // 0.8.22: who is talking. The node tells the page at once (0.8.27) which stations linked STRAIGHT to the node are
   // keyed up (never a hub or anyone behind one: the node cannot tell who that is). Their line turns green with
   // a "Talking" tag for 5 seconds, then fades (0.8.23: the green bar at the top is gone). When someone starts
   // talking, the page goes to their line, but only if nobody touched the page in the last 5 seconds (so it
   // never moves while you type or tap). "Go to who is talking" turns that off on this phone/computer.
-  var talkK = [], talkGo = localStorage.getItem('nlTalkGo') !== 'off', lastTouch = 0, talkBusy = false;
+  var talkK = [], talkGo = localStorage.getItem('nlTalkGo') !== 'off', lastTouch = 0;
   ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(function (ev) { addEventListener(ev, function () { lastTouch = Date.now(); }, { passive: true, capture: true }); });
   function showTgo() { document.getElementById('tgostate').textContent = talkGo ? 'On' : 'Off'; document.getElementById('tgobtn').textContent = talkGo ? 'Turn off' : 'Turn on'; }
   document.getElementById('tgobtn').addEventListener('click', function () { talkGo = !talkGo; localStorage.setItem('nlTalkGo', talkGo ? 'on' : 'off'); showTgo(); });
@@ -599,23 +664,11 @@ if ($net) { ?>
     });
     if (jump && talkGo && t - lastTouch > 5000 && !ed.open) jump.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
-  function talk() {
-    if (talkBusy || document.hidden) return;
-    talkBusy = true;
-    fetch('./?part=talk', { credentials: 'same-origin', cache: 'no-store' })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (d) {
-        talkBusy = false;
-        var k = d && Array.isArray(d.k) ? d.k.map(String) : [];
-        var fresh = k.filter(function (x) { return talkK.indexOf(x) < 0; });
-        talkK = k; applyTalk(fresh);
-        // 0.8.25: something was saved since this list was made (a check in, a point, an edit on another screen):
-        // get the new list now, not at the next 10-second refresh. One at a time, so a slow link never piles up.
-        if (d && typeof d.sv === 'number' && lastSv !== null && d.sv !== lastSv && !listBusy) refresh();
-      })
-      .catch(function () { talkBusy = false; });
+  setInterval(function () { if (Object.keys(talkFrom).length) applyTalk([]); }, 500);   // the green ends by itself
+  function talking(list) {
+    var k = (list || []).map(String), fresh = k.filter(function (x) { return talkK.indexOf(x) < 0; });
+    talkK = k; applyTalk(fresh);
   }
-  setInterval(talk, 1000);
   // 0.8.3: after an RF Add the page goes down to that station's line and lights it up for 2 seconds.
   // The cursor still waits in the RF box (without scrolling back up), ready for the next call sign.
   var goCall = '', goUntil = 0;
@@ -660,7 +713,11 @@ if ($net) { ?>
   sq.addEventListener('input', function () { saveFind(); find(); });
   sq.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); var h = find(); if (h) h.scrollIntoView({ block: 'center' }); } });
   document.getElementById('sqx').addEventListener('click', function () { sq.value = ''; saveFind(); find(); sq.focus(); });
-  document.getElementById('live').addEventListener('submit', function () { sq.value = ''; saveFind(); });
+  document.getElementById('live').addEventListener('submit', function (e) {
+    if (!sq.value) return;
+    sq.value = ''; saveFind(); find();
+    var tr = e.target.closest('tr'); if (tr) tr.scrollIntoView({ block: 'center' });   // everyone is back on the list: stay with this line
+  });
   find();
   showSnd(); justIn();
   // names and towns for call signs just typed in: asked in the background (up to 3 at once), then the list is
@@ -673,107 +730,39 @@ if ($net) { ?>
       asking[k + c] = 1; busy++;
       var b = new URLSearchParams(); b.append('do', 'lookup'); b.append('csrf', csrf); b.append('key', k); b.append('call', c);
       fetch('./', { method: 'POST', body: b, credentials: 'same-origin', cache: 'no-store' })
-        .then(function () { busy--; refresh(); }, function () { busy--; });
+        .then(function () { busy--; }, function () { busy--; });   // the new name comes with the next list
     });
   }
-  // 0.8.24: "Not updating": when no answer has come from the node for about 25 seconds, a red note says so and
+  // 0.8.24: "Not updating": when no answer has come from the node for about 15 seconds (25 before 0.8.27), a red note says so and
   // since when the list is old. It goes away by itself with the next answer. Time the page was asleep (phone
-  // locked, another tab) or the Edit box was open does not count.
-  var lastGood = Date.now(), lastTick = Date.now(), OFF_MS = 25000;
+  // locked, another tab) does not count.
+  var lastGood = Date.now(), lastTick = Date.now(), OFF_MS = 15000;
   function gotAnswer() { lastGood = Date.now(); document.getElementById('offnote').hidden = true; }
   function offCheck() {
     var t = Date.now(), n = document.getElementById('offnote');
-    if (t - lastTick > 15000 || document.hidden || ed.open) { if (n.hidden) lastGood = t; }
+    if (t - lastTick > 15000 || document.hidden) { if (n.hidden) lastGood = t; }
     lastTick = t;
     if (t - lastGood < OFF_MS || !n.hidden) return;
     n.textContent = 'Not updating: this page cannot reach the node. The list is from ' + new Date(lastGood).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '. It keeps trying.';
     n.hidden = false; floatJoined();
   }
   setInterval(offCheck, 2000);
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) { lastTick = 0; offCheck(); refresh(); } });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { lastTick = 0; offCheck(); wake(); } });
   // 0.8.24: a brand-new call sign gets its name a moment after Add, and its line then moves to its A to Z place:
   // the page goes along and lights it up again, unless someone already touched the page (typed, tapped, scrolled).
   var goLine = -1, goLoad = Date.now();
   function goRow() { var r = null; if (goCall) document.querySelectorAll('#live tr[data-c]').forEach(function (x) { if (!r && x.getAttribute('data-c') === goCall) r = x; }); return r; }
   function goFollow() {
     var r = goRow(), i = r ? r.rowIndex : -1;
-    if (goLine >= 0 && i >= 0 && i !== goLine && !lastTouch && !r.hidden && Date.now() - goLoad < 15000) {
+    if (goLine >= 0 && i >= 0 && i !== goLine && lastTouch <= goLoad && !r.hidden && Date.now() - goLoad < 15000) {
       goUntil = Date.now() + 2000; relight(); r.scrollIntoView({ block: 'center' }); setTimeout(relight, 2050);
     }
     goLine = i;
   }
   goFollow();
-  var lastSv = null, listBusy = 0;   // 0.8.25: the save number of the list on the screen; lists on their way
-  function refresh() {
-    if (ed.open || tvBusy) return;   // only the list is replaced, so typing in the boxes is never lost
-    var g = tvGen;   // a trivia tap while this was on its way: drop this answer, a fresh one follows the tap
-    var ab = window.AbortController ? new AbortController() : null, abT = ab ? setTimeout(function () { ab.abort(); }, 20000) : 0;   // a dead connection is given up after 20 seconds
-    listBusy++;
-    fetch('./?part=table', { credentials: 'same-origin', cache: 'no-store', signal: ab ? ab.signal : undefined })
-      .then(function (r) { return r.ok ? r.text() : null; })
-      .then(function (t) {
-        clearTimeout(abT);
-        if (t !== null) gotAnswer();
-        if (t === null || g !== tvGen || tvBusy) return;
-        var d; try { d = JSON.parse(t); } catch (e) { location.reload(); return; }   // the net ended or the login ran out
-        // 0.8.24: on a phone the list slides sideways: it stays where it was slid to (before, each redraw put it back)
-        var lt = document.querySelector('#live table.live'), slid = lt ? lt.scrollLeft : 0;
-        document.getElementById('live').innerHTML = d.table;
-        if (slid && (lt = document.querySelector('#live table.live'))) lt.scrollLeft = slid;
-        document.getElementById('regin').innerHTML = d.regs;
-        document.getElementById('trivbox').innerHTML = d.trivia || '';
-        find(); justIn(); lookups(); sync(d.sync); relight(); goFollow(); tvBlue(); applyTalk([]);
-      })
-      .catch(function () {})
-      .then(function () { listBusy--; });
-  }
-  // trivia taps: the number on the button changes at once, the point is saved in the background (no page
-  // reload), then the list and the leaders are refreshed from what the node saved, so nothing is ever lost.
-  var tvBusy = 0, tvGen = 0;
-  document.getElementById('live').addEventListener('submit', function (e) {
-    var f = e.target; if (!f.classList || !f.classList.contains('tvf') || !window.fetch) return;
-    e.preventDefault();
-    var btn = e.submitter, d = btn && btn.value === '-1' ? -1 : 1, b = f.querySelector('button.tv b'), m = f.querySelector('button.tvm');
-    var n = Math.max(0, (parseInt(b.textContent, 10) || 0) + d);
-    if (d < 0 && n === (parseInt(b.textContent, 10) || 0)) return;   // already 0
-    b.textContent = n; f.querySelector('button.tv').classList.toggle('has', n > 0); m.disabled = n === 0;
-    f.querySelector('button.tv').classList.remove('pop'); void f.offsetWidth; if (d > 0) f.querySelector('button.tv').classList.add('pop');
-    if (d > 0) { var tb = f.querySelector('button.tv'); if (!tb.classList.contains('recent')) { tb.classList.add('recent'); tb.setAttribute('data-left', '15'); tvBlue(); } }
-    else f.querySelector('button.tv').classList.remove('recent');
-    var p = new URLSearchParams(new FormData(f)); p.set('d', d); p.set('ajax', '1');
-    tvBusy++; tvGen++;
-    fetch('./', { method: 'POST', body: p, credentials: 'same-origin', cache: 'no-store' })
-      .then(function (r) { return r.json(); })
-      .then(function (j) {
-        if (!j || !j.ok) throw 0;
-        if (j.out) {   // 0.8.17: that station was checked out (on another screen): no point, the button goes at the next refresh
-          b.textContent = j.score; f.querySelector('button.tv').classList.toggle('has', j.score > 0); f.querySelector('button.tv').classList.remove('recent'); m.disabled = !j.score;
-          tvNote(f.querySelector('input[name=call]').value + ' is checked out, so no more trivia points. The points they have are kept.');
-        } else if (j.dup) {   // 0.8.6: someone (here or on another screen) already gave this point in the last 15 seconds
-          b.textContent = j.score; f.querySelector('button.tv').classList.toggle('has', j.score > 0); m.disabled = !j.score;
-          tvNote(f.querySelector('input[name=call]').value + ' already got that point (tapped in the last 15 seconds). Counted once. Wait 15 seconds for the next answer.');
-        }
-      })
-      .catch(function () { alertTv(); })
-      .then(function () { tvBusy--; if (!tvBusy) refresh(); });
-  });
-  // 0.8.7: a trivia button stays blue for the 15 seconds after a point (given here or on another screen),
-  // so everyone sees that answer already counted. The node says how many seconds are left (data-left).
-  function tvBlue() {
-    live.querySelectorAll('button.tv.recent[data-left]').forEach(function (bt) {
-      var s = parseInt(bt.getAttribute('data-left'), 10) || 0;
-      bt.removeAttribute('data-left');
-      setTimeout(function () { bt.classList.remove('recent'); }, s * 1000);
-    });
-  }
-  function tvNote(t) { addNote(t, false, 4000); }
-  function alertTv() {
-    var p = document.getElementById('tvwarn');
-    if (!p) { p = document.createElement('p'); p.id = 'tvwarn'; p.className = 'warn'; document.getElementById('live').before(p); }
-    p.textContent = 'A trivia tap could not be saved (the node did not answer). Check the number on the button and tap again if needed.';
-  }
+  var lastSv = 0;   // 0.8.25: the save number of the list on the screen
   // Helper sync: this browser's own id (kept on this phone/computer) goes with every change it sends.
-  // Each refresh compares the net's change numbers: lines someone ELSE added or checked in flash about
+  // Each new list compares the net's change numbers: lines someone ELSE added or checked in flash about
   // 2 seconds, with a short note at the top. Changes made here never flash here.
   var me = null, live = document.getElementById('live'), revKey = 'nlRev' + live.getAttribute('data-net'), lastRev = null, flashUntil = {};
   try { me = localStorage.getItem('nlMe'); } catch (e) {}
@@ -786,6 +775,200 @@ if ($net) { ?>
     }
     try { localStorage.setItem('nlMe', me); } catch (e) { try { sessionStorage.setItem('nlMe', me); } catch (e2) {} }
   }
+  // 0.8.27: keeping up to date. One request is always waiting at the node; the moment anything changes it answers
+  // with the new list in it, and the next one goes out. A request that gets stuck is given up after 9 seconds.
+  // When the node cannot be reached: try again after 0.5, 1, 2, 4, then every 5 seconds.
+  var NET = live.getAttribute('data-net'), ver = live.getAttribute('data-v') || '', cur = null, again = 0, fails = 0, leaving = false;
+  function leave() { if (!leaving) { leaving = true; location.reload(); } }   // the net ended or the login ran out
+  function drop() { if (cur) { cur.dead = true; clearTimeout(cur.t); if (cur.ab) cur.ab.abort(); cur = null; } }
+  function ask() {
+    clearTimeout(again); drop();
+    if (leaving) return;
+    var me1 = { ab: window.AbortController ? new AbortController() : null, at: Date.now() }; cur = me1;
+    me1.t = setTimeout(function () { bad(me1); }, 9000);
+    fetch('./?part=sync&hold=5&net=' + NET + '&v=' + encodeURIComponent(ver) + '&k=' + encodeURIComponent(talkK.join(',')), { credentials: 'same-origin', cache: 'no-store', signal: me1.ab ? me1.ab.signal : undefined })
+      .then(function (r) { if (!r.ok) throw 0; return r.text(); })
+      .then(function (t) {
+        if (me1.dead) return;
+        var d; try { d = JSON.parse(t); } catch (e) { leave(); return; }
+        cur = null; clearTimeout(me1.t); fails = 0; gotAnswer();
+        if (d.login || d.ended) { leave(); return; }
+        again = setTimeout(ask, 10);
+        if (d.full) { ver = d.v; list = d.full; if (list.sync) lastSv = list.sync.sv; draw(); }
+        talking(d.k);
+      }, function () { bad(me1); });
+  }
+  function bad(m) {
+    if (m.dead) return;
+    if (cur === m) drop();
+    again = setTimeout(ask, [500, 1000, 2000, 4000, 5000][Math.min(fails++, 4)]);
+  }
+  function wake() { fails = 0; ask(); qFails = 0; clearTimeout(qT); send(); }   // the phone woke up or the internet is back: do not wait
+  addEventListener('online', wake);
+  addEventListener('pageshow', function (e) { if (e.persisted) wake(); });
+  // The list is never replaced while a finger or the mouse button is down on it (the tap would be lost).
+  // The newest list waits and is put up as soon as the button is let go.
+  var list = { table: live.innerHTML, regs: document.getElementById('regin').innerHTML, trivia: document.getElementById('trivbox').innerHTML, sync: null }, press = 0, waiting = false;
+  live.addEventListener('pointerdown', function () { press = Date.now(); }, true);
+  ['pointerup', 'pointercancel'].forEach(function (ev) { addEventListener(ev, function () { if (press) setTimeout(letGo, 60); }, true); });
+  // Two people tap Check in for the same station: the first tap turns the button on both screens, and the second
+  // finger, already on its way, would then check the station out. So a button that was just turned by the OTHER
+  // screen does not listen for 1.5 seconds.
+  var flipAt = {}, mineAt = {};
+  function faces() { var f = {}; live.querySelectorAll('tr[data-c]').forEach(function (tr) { var b = tr.querySelector('button.ci'); if (b) f[tr.getAttribute('data-c')] = /\bout\b/.test(b.className) ? 'out' : /\byes\b/.test(b.className) ? 'in' : 'no'; }); return f; }
+  function letGo() { press = 0; if (waiting) draw(); }
+  function draw() {
+    if (press && Date.now() - press < 3000) { waiting = true; setTimeout(function () { if (waiting && press && Date.now() - press >= 3000) letGo(); }, 3050); return; }
+    waiting = false;
+    var was = faces();
+    // 0.8.24: on a phone the list slides sideways: it stays where it was slid to (before, each redraw put it back)
+    var lt = document.querySelector('#live table.live'), slid = lt ? lt.scrollLeft : 0;
+    live.innerHTML = list.table;
+    if (slid && (lt = document.querySelector('#live table.live'))) lt.scrollLeft = slid;
+    document.getElementById('regin').innerHTML = list.regs;
+    document.getElementById('trivbox').innerHTML = list.trivia || '';
+    done = done.filter(function (o) { return o.sv > lastSv && Date.now() - o.did < 15000; });   // the list has these now
+    overlay();
+    var is = faces(), t0 = Date.now();
+    Object.keys(is).forEach(function (c) { if (was[c] && was[c] !== is[c] && t0 - (mineAt[c] || 0) > 3000) flipAt[c] = t0; });
+    find(); justIn(); lookups(); if (list.sync) sync(list.sync); goNow(); relight(); goFollow(); tvBlue(); applyTalk([]);
+  }
+  // 0.8.27: every tap (Check in, Out, Add, trivia, Edit) shows at once, then waits its turn in a line that is sent
+  // in the background, one after the other, in the order tapped. The line is kept through a reload. Without an
+  // answer a tap is sent again; it has its own id, so the node never counts it twice. A tap that could not be
+  // sent for 2 minutes is dropped, and the page says so.
+  var Q_KEEP = 120000, q = [], done = [], sending = false, qFails = 0, qT = 0, qKey = 'nlQ' + NET, qNo = 0, tapped = {}, lastBtn = null;
+  try { q = (JSON.parse(sessionStorage.getItem(qKey) || '[]') || []).filter(function (o) { return o && o.id && o.b; }); } catch (e) { q = []; }
+  function keepQ() { try { if (q.length) sessionStorage.setItem(qKey, JSON.stringify(q)); else sessionStorage.removeItem(qKey); } catch (e) {} }
+  function send() {
+    if (sending || !q.length || leaving) return;
+    var o = q[0], p = new URLSearchParams(o.b), over = false;
+    p.set('csrf', csrf); p.set('ajax', '1'); p.set('op', o.id); p.set('net', NET); p.set('src', me); p.set('age', Math.max(0, Date.now() - o.at));
+    sending = true;
+    var ab = window.AbortController ? new AbortController() : null;
+    var t = setTimeout(function () { if (ab) ab.abort(); fail(); }, 10000);
+    function fail() { if (over) return; over = true; clearTimeout(t); sending = false; qT = setTimeout(send, [500, 1000, 2000, 4000, 5000][Math.min(qFails++, 4)]); }
+    fetch('./', { method: 'POST', body: p, credentials: 'same-origin', cache: 'no-store', signal: ab ? ab.signal : undefined })
+      .then(function (r) { if (!r.ok) throw 0; return r.json(); })
+      .then(function (j) {
+        if (over) return;
+        if (!j || typeof j.ok !== 'boolean') { fail(); return; }
+        over = true; clearTimeout(t); sending = false; qFails = 0;
+        if (j.why === 'login' || j.why === 'csrf' || j.why === 'ended') { leave(); return; }   // the line is kept; the next page sends it or says it was not used
+        q.shift(); keepQ();
+        if (j.ok && !j.dup && !j.out) { o.sv = j.sv; o.did = Date.now(); if (j.sv > lastSv) done.push(o); }
+        else draw();   // not used: the button goes back to what the node has
+        answer(o, j); qTick(); send();
+      }, fail);
+  }
+  function answer(o, j) {
+    var c = o.b.call || o.b.oldcall || 'That station';
+    if (j.why === 'gone') addNote(c + ': that line was changed or deleted on another screen, so your tap was not used. Look at the list and tap again.', false, 8000);
+    else if (j.why === 'save') addNote(c + ' could not be saved. The node\'s disk may be full.', false, 10000);
+    else if (j.out) tvNote(c + ' is checked out, so no more trivia points. The points they have are kept.');
+    else if (j.dup) tvNote(c + ' already got that point (tapped in the last 15 seconds). Counted once. Wait 15 seconds for the next answer.');
+    if (j.already) addNote(j.already + ' was already checked in. Nothing was added (one line per call sign).', false, 6000);
+    if (j.reg) addNote(j.reg + ' is on My regulars now.', false, 6000);
+    if (j.go && j.ok) { goCall = String(j.go).toUpperCase(); goWant = Date.now(); goNow(); }
+  }
+  // the line of the call sign just added: go there and light it up, but never pull the page away from the next call sign being typed
+  var goWant = 0;
+  function goNow() {
+    if (!goWant) return;
+    if (Date.now() - goWant > 15000) { goWant = 0; return; }
+    var r = goRow(); if (!r) return;
+    var rf = document.querySelector('form.box.rf input[name=call]'), typing = rf && rf.value !== '';
+    goWant = 0; goLoad = Date.now(); goLine = r.rowIndex; goUntil = Date.now() + 2000; relight(); setTimeout(relight, 2050);
+    if (!r.hidden && !typing) r.scrollIntoView({ block: 'center' }); else if (typing) goLoad = 0;
+  }
+  // a tap whose answer got lost may be in the list already: it is not shown a second time
+  function overlay() { var has = (list.sync && list.sync.ops) || []; done.concat(q).forEach(function (o) { if (has.indexOf(o.id) < 0) show(o); }); }
+  // what a waiting tap does to the line on this screen, before the node has answered
+  function show(o) {
+    var b = o.b, tr = null, ks = (b.key || '').split(',');
+    live.querySelectorAll('tr[data-k]').forEach(function (x) {
+      if (tr) return;
+      if (b.key ? x.getAttribute('data-k').split(',').some(function (k) { return ks.indexOf(k) >= 0; }) : plain(x.getAttribute('data-c')) === plain(b.call)) tr = x;
+    });
+    if (!tr) return;
+    if (b.do === 'trivia') {
+      var n = tr.querySelector('button.tv b'), bt = tr.querySelector('button.tv'), m = tr.querySelector('button.tvm'); if (!n) return;
+      var v = Math.max(0, (parseInt(n.textContent, 10) || 0) + (b.d === '-1' ? -1 : 1));
+      n.textContent = v; bt.classList.toggle('has', v > 0); m.disabled = v === 0;
+      if (b.d === '-1') bt.classList.remove('recent'); else if (!bt.classList.contains('recent')) { bt.classList.add('recent'); bt.setAttribute('data-left', '15'); tvBlue(); }
+    } else if (b.do === 'edit') { if (b.remove) tr.classList.add('going'); }
+    else {
+      var out = b.do === 'rfout' && !!b.out, f = tr.cells[1].querySelector('form'), g = f && f.querySelector('button.ci'); if (!g) return;
+      var rf = b.do === 'walkin' || f.elements['do'].value === 'rfout' && (tr.classList.contains('waiting') || /RF/.test(tr.cells[5].textContent));
+      f.elements['do'].value = 'rfout';
+      var ou = f.querySelector('input[name=out]'), on = f.querySelector('input[name=on]'); if (on) on.remove();
+      if (out) { if (ou) ou.remove(); } else if (!ou) { ou = document.createElement('input'); ou.type = 'hidden'; ou.name = 'out'; ou.value = '1'; f.appendChild(ou); }
+      g.className = 'ci ' + (out ? 'out' : 'yes'); g.textContent = out ? 'Out' : '\u2713 ' + (rf ? 'RF' : 'In');
+      var sm = document.createElement('small'); sm.textContent = out ? 'tap = back in' : 'tap = out'; g.appendChild(sm);
+      tr.classList.remove('waiting', 'justin', 'flash'); tr.classList.add('isci'); tr.classList.toggle('rfout', out);
+      var tag = tr.querySelector('.justtag'); if (tag) tag.remove();
+      var ny = tr.cells[7] && tr.cells[7].querySelector('.dim'); if (ny) ny.remove();   // "not in yet"
+    }
+  }
+  // taps still waiting: said on the page after 3 seconds, dropped after 2 minutes
+  function qTick() {
+    var t = Date.now(), n = document.getElementById('waitnote'), gone = [];
+    q = q.filter(function (o, i) { if (t - o.at < Q_KEEP || (sending && i === 0)) return true; gone.push(o.b.call || o.b.oldcall || '?'); return false; });
+    if (gone.length) { keepQ(); draw(); addNote('No answer from the node for 2 minutes. Check these lines and tap again if needed: ' + gone.join(', '), false, 60000); }
+    var old = q.length && t - q[0].at > 3000;
+    if (old) n.textContent = 'Slow connection: ' + (q.length === 1 ? '1 tap is' : q.length + ' taps are') + ' waiting (' + q.slice(0, 4).map(function (o) { return o.b.call || o.b.oldcall || '?'; }).join(', ') + (q.length > 4 ? ', ...' : '') + '). Sent by itself as soon as the node answers.';
+    if (n.hidden === !!old) { n.hidden = !old; floatJoined(); }
+  }
+  setInterval(qTick, 1000);
+  document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('button'); if (b) lastBtn = b; }, true);
+  document.addEventListener('submit', function (e) {
+    var f = e.target; if (e.defaultPrevented || !window.fetch || !window.URLSearchParams || !f.elements) return;
+    var btn = e.submitter || (lastBtn && lastBtn.form === f ? lastBtn : null), p = {};
+    new FormData(f).forEach(function (v, k) { p[k] = String(v); });
+    if (btn && btn.name) p[btn.name] = btn.value;
+    if (p['do'] === 'end' && q.length) { e.preventDefault(); addNote('Still sending your last tap. Press End Net again in a moment.', false, 6000); return; }
+    if (['walkin', 'rfout', 'ci', 'trivia', 'edit'].indexOf(p['do']) < 0) {
+      // End Net, a setting or Log out: the browser is on its way to the next page. The waiting request must not answer
+      // "the net has ended" now and reload this page instead of the roster. (Still here after 15 seconds: go on.)
+      leaving = true; clearTimeout(again); drop();
+      setTimeout(function () { leaving = false; ask(); send(); }, 15000);
+      return;
+    }
+    e.preventDefault();
+    delete p.csrf; delete p.src; delete p.net;
+    var t = Date.now();
+    if (p['do'] === 'rfout' || p['do'] === 'ci') {   // the button turns at once: a nervous double tap must not check in and right out again
+      if (t - (tapped[p.key] || 0) < 500) return;
+      var pc = (p.call || '').toUpperCase();
+      if (t - (flipAt[pc] || 0) < 1500) { addNote(pc + ' was just changed on the other screen, so your tap was not used. Tap again if you still want to.', false, 5000); return; }
+      mineAt[pc] = t;
+      tapped[p.key] = t;
+    }
+    if (p['do'] === 'trivia') {
+      if (!p.d) p.d = '1';
+      var tv = f.querySelector('button.tv');
+      if (p.d === '-1' && !(parseInt(tv.textContent.replace(/[^0-9]/g, ''), 10) > 0)) return;   // already 0
+      tv.classList.remove('pop'); void f.offsetWidth; if (p.d !== '-1') tv.classList.add('pop');
+    }
+    if (p['do'] === 'walkin') {
+      if (!(p.call || '').trim()) return;
+      p.call = p.call.trim().toUpperCase(); mineAt[p.call] = t;
+      f.reset(); if (f.classList.contains('rf')) { var c = f.querySelector('input[name=call]'); c.value = ''; try { c.focus({ preventScroll: true }); } catch (er) { c.focus(); } }
+    }
+    if (p['do'] === 'edit') { ed.close(); }
+    var o = { id: me.slice(0, 20) + '-' + t.toString(36) + '-' + (qNo++).toString(36) + Math.floor(Math.random() * 1e6).toString(36), at: t, b: p };
+    q.push(o); keepQ(); show(o); send();
+  });
+  // 0.8.7: a trivia button stays blue for the 15 seconds after a point (given here or on another screen),
+  // so everyone sees that answer already counted. The node says how many seconds are left (data-left).
+  function tvBlue() {
+    live.querySelectorAll('button.tv.recent[data-left]').forEach(function (bt) {
+      var s = parseInt(bt.getAttribute('data-left'), 10) || 0;
+      bt.removeAttribute('data-left');
+      setTimeout(function () { bt.classList.remove('recent'); }, s * 1000);
+    });
+  }
+  function tvNote(t) { addNote(t, false, 4000); }
   document.addEventListener('submit', function (e) {   // every form on the page says which browser sent it
     var f = e.target; if (!f || (f.method || '').toLowerCase() !== 'post') return;
     var s = f.querySelector('input[name=src]');
@@ -812,7 +995,7 @@ if ($net) { ?>
   }
   function sync(s) {
     if (!s || typeof s.rev !== 'number') return;
-    lastSv = typeof s.sv === 'number' ? s.sv : null;
+    if (typeof s.sv === 'number') lastSv = s.sv;
     var mine = lastRev, said = [];
     if (lastRev === null || s.rev < lastRev) mine = s.rev;   // first look at this net (or a new net): nothing to flash
     if (s.on) (s.chg || []).forEach(function (c) {
@@ -839,10 +1022,29 @@ if ($net) { ?>
     n.hidden = false; floatJoined();
     setTimeout(function () { d.remove(); if (!n.firstChild) n.hidden = true; }, ms);
   }
-  try { sync(JSON.parse(live.getAttribute('data-sync'))); } catch (e) {}
+  try { list.sync = JSON.parse(live.getAttribute('data-sync')); sync(list.sync); } catch (e) {}
   tvBlue();
   lookups();
-  setInterval(refresh, 10000);
+  overlay(); ask(); send();   // taps kept from before a reload go out now
+})();
+</script>
+<?php }
+if ($in) { ?>
+<script>
+// 0.8.27: taps still waiting when their net ended (or another one started) are never put in another net: say so once
+(function () {
+  try {
+    var l = document.getElementById('live'), now = 'nlQ' + (l ? l.getAttribute('data-net') : ''), no = [];
+    Object.keys(sessionStorage).forEach(function (k) {
+      if (k.indexOf('nlQ') !== 0 || k === now) return;
+      (JSON.parse(sessionStorage.getItem(k) || '[]') || []).forEach(function (o) { no.push((o.b && (o.b.call || o.b.oldcall)) || '?'); });
+      sessionStorage.removeItem(k);
+    });
+    if (!no.length) return;
+    var p = document.createElement('p'); p.className = 'warn'; p.id = 'notused';
+    p.textContent = 'That net has ended. ' + (no.length === 1 ? 'This tap was' : 'These taps were') + ' still waiting and not used: ' + no.join(', ') + '.';
+    document.querySelector('main').prepend(p);
+  } catch (e) {}
 })();
 </script>
 <?php }

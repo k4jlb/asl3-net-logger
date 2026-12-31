@@ -27,7 +27,7 @@ fs.writeFileSync(ev, `${now - 300} J 612345\n`);   // already linked when the pa
 fs.writeFileSync(nm, '612345|W7LNK\n');
 
 const port = 18000 + Math.floor(Math.random() * 2000);
-const srv = spawn('php', ['-d', `session.save_path=${T}/sess`, '-S', `127.0.0.1:${port}`, '-t', path.join(T, 'root')], { stdio: 'ignore' });
+const srv = spawn('php', ['-d', `session.save_path=${T}/sess`, '-S', `127.0.0.1:${port}`, '-t', path.join(T, 'root')], { stdio: 'ignore', env: { ...process.env, PHP_CLI_SERVER_WORKERS: '12' } });
 const url = `http://127.0.0.1:${port}/net-logger/`;
 let fail = 0;
 const ok = (good, what) => { console.log((good ? 'ok   ' : 'FAIL ') + what); if (!good) fail = 1; };
@@ -52,7 +52,7 @@ async function waitShown(p) { for (let i = 0; i < 60; i++) { const t = await sho
     ok(await shown(p) === '', 'page opens: no notice for stations already linked');
     // RF Add: no notice (net control checked them in by hand)
     await p.fill('form.box.rf input[name=call]', 'w1aw');
-    await Promise.all([p.waitForNavigation(), p.click('form.box.rf button')]);
+    await p.click('form.box.rf button'); await p.waitForTimeout(700);
     await p.waitForTimeout(500);
     ok(await shown(p) === '', 'RF Add: no notice');
 
@@ -91,7 +91,7 @@ async function waitShown(p) { for (let i = 0; i < 60; i++) { const t = await sho
     ok(await p.evaluate(() => /Just in: tap Check in/.test(document.querySelector('#live tr[data-c="KD4HZN"]').textContent)), 'tag says Just in: tap Check in');
 
     // tapping Check in puts the line back in its place (no longer yellow)
-    await Promise.all([p.waitForNavigation(), p.click('#live tr[data-c="KD4HZN"] button.ci')]);
+    await p.click('#live tr[data-c="KD4HZN"] button.ci'); await p.waitForTimeout(500);
     await p.waitForTimeout(300);
     ok(await p.evaluate(() => { const tr = document.querySelector('#live tr[data-c="KD4HZN"]'); return !!tr && !tr.classList.contains('justin') && tr.classList.contains('isci'); }), 'after Check in: line no longer yellow, checked in');
 
@@ -134,14 +134,14 @@ async function waitShown(p) { for (let i = 0; i < 60; i++) { const t = await sho
     ok(await shown(r) === '', 'page opened fresh: no notice for stations that connected before');
     fs.appendFileSync(ev, `${Math.floor(Date.now() / 1000)} J 3555666\n`); fs.appendFileSync(nm, '3555666|KK4RLD\n');
     await r.fill('form.box.rf input[name=call]', 'n4aa');
-    await Promise.all([r.waitForNavigation(), r.click('form.box.rf button')]);   // RF Add reloads the page
+    await r.click('form.box.rf button'); await r.waitForTimeout(700);   // RF Add reloads the page
     await r.waitForTimeout(400);
     ok(/KK4RLD just connected/.test(await shown(r)), 'connected just before an RF Add: notice shows after the reload');
     await r.waitForTimeout(5300);
     await r.reload(); await r.waitForTimeout(400);
     ok(await shown(r) === '', 'reload again: not announced a second time');
     fs.appendFileSync(ev, `${Math.floor(Date.now() / 1000)} J 2468\n`); fs.appendFileSync(nm, '2468|W4CHK\n');
-    await Promise.all([r.waitForNavigation(), r.click('#live tr[data-c="N4AA"] button.ci')]);   // tap Out on a line
+    await r.click('#live tr[data-c="N4AA"] button.ci'); await r.waitForTimeout(500);   // tap Out on a line
     await r.waitForTimeout(400);
     ok(/W4CHK just connected/.test(await shown(r)), 'connected just before a tap on Out: notice shows after the reload');
   } catch (e) { console.log('FAIL ' + e.message); fail = 1; }

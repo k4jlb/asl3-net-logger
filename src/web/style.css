@@ -242,3 +242,6 @@ header h1 { letter-spacing: .01em; }
 /* 0.8.26: End Net at the far right end of the settings line, well away from the Sort button */
 .settings .endnet { margin-left: auto; }
 .settings button.end { background: #b03030; }   /* stays red (small buttons are gray) */
+.waitnote { background: #ffe0b0; color: #3d2600; }
+/* 0.8.27: a line being deleted, until the node has answered */
+.list tr.going td { opacity: .4; }

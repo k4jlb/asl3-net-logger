@@ -112,7 +112,21 @@ function nl_load_net($id) {
     $f = nl_net_file($id);
     if (!is_readable($f)) return null;
     $n = json_decode((string)@file_get_contents($f), true);
-    return is_array($n) ? $n : null;
+    if (!is_array($n)) return null;
+    // 0.8.27: in the file the lines stand one after the other, each with its own permanent number "n". Here they are
+    // put under that number. (Lines from an older version have none: they get their place, or the next free number.)
+    $w = is_array($n['walkins'] ?? null) ? $n['walkins'] : []; $by = []; $new = [];
+    $next = (int)($n['wn'] ?? 0);
+    foreach ($w as $x) if (is_array($x) && isset($x['n'])) $next = max($next, (int)$x['n'] + 1);
+    foreach ($w as $i => $x) {
+        if (!is_array($x)) continue;
+        if (isset($x['n']) && !isset($by[(int)$x['n']])) $k = (int)$x['n'];
+        else $k = $next ? $next++ : null;
+        if ($k === null) $new[(int)$i] = $x; else $by[$k] = $x;
+    }
+    $n['walkins'] = $by ?: $new;
+    if ($next) $n['wn'] = $next;
+    return $n;
 }
 
 // one change to the nets at a time (released when the request ends)
@@ -122,14 +136,19 @@ function nl_lock() {
     return $h;
 }
 
-function nl_save_net(array $n) {
+// $quiet: nothing on the list changed (only a tap's id is kept), so the other screens need not redraw
+function nl_save_net(array &$n, $quiet = false) {
     if (!preg_match(NL_ID_RE, $n['id'] ?? '')) return false;
-    $n['sv'] = (int)($n['sv'] ?? 0) + 1;   // 0.8.25: goes up with every save, so the other screens know at once that the list changed
+    if (!$quiet) $n['sv'] = (int)($n['sv'] ?? 0) + 1;   // 0.8.25: goes up with every save, so the other screens know at once that the list changed
     $f = nl_net_file($n['id']);
     $tmp = $f . '.tmp' . getmypid();
     // 0.8.24: never put an empty or half-written file in place of a good one (before, one badly stored letter
     // made the whole net unreadable, and the empty result was saved over it)
-    $j = json_encode($n, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+    // the lines are written one after the other (0, 1, 2 ...) with their number in "n", so 0.8.26 and older, which
+    // find a line by its place, stay right when someone goes back to them in the middle of a net
+    $f0 = $n; $f0['walkins'] = [];
+    foreach ($n['walkins'] ?? [] as $i => $w) if (is_array($w)) $f0['walkins'][] = ['n' => (int)$i] + array_diff_key($w, ['n' => 1]);
+    $j = json_encode($f0, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
     if (!is_string($j) || $j === '') return false;
     if (@file_put_contents($tmp, $j) !== strlen($j)) { @unlink($tmp); return false; }
     return @rename($tmp, $f);
@@ -650,7 +669,9 @@ function nl_note_change(array &$net, $call, $what) {
 }
 // what a screen needs to flash other people's changes: on/off, the newest change number, the recent changes
 function nl_sync_info(array $net) {
-    return ['on' => nl_sync_on(), 'rev' => (int)($net['rev'] ?? 0), 'sv' => (int)($net['sv'] ?? 0), 'chg' => array_values(is_array($net['chg'] ?? null) ? $net['chg'] : [])];
+    return ['on' => nl_sync_on(), 'rev' => (int)($net['rev'] ?? 0), 'sv' => (int)($net['sv'] ?? 0),
+            'ops' => array_slice(array_map('strval', array_keys(is_array($net['ops'] ?? null) ? $net['ops'] : [])), -40),   // 0.8.27: the taps already in this list
+            'chg' => array_values(is_array($net['chg'] ?? null) ? $net['chg'] : [])];
 }
 // One line per call sign for typed check-ins: the line already on the list for this call sign
 // (waiting, checked in, or checked out), or null. Call signs are compared the way the rest of the
@@ -662,6 +683,38 @@ function nl_find_walkin(array $net, $call) {
         return null; }
     foreach ($net['walkins'] ?? [] as $i => $w) if (nl_callsign($w['call'] ?? '') === $c) return $i;
     return null;
+}
+
+// 0.8.27: a line's number is its own for the whole net (w3 stays w3): it is not moved up when another line is
+// deleted, and a deleted line's number is never given to someone else. 'wn' = the next free number.
+function nl_next_line(array $net) {
+    $k = array_filter(array_keys($net['walkins'] ?? []), 'is_int');
+    return max((int)($net['wn'] ?? 0), $k ? max($k) + 1 : 0);
+}
+function nl_add_line(array &$net, array $w) {
+    $i = nl_next_line($net);
+    $net['walkins'][$i] = $w; $net['wn'] = $i + 1;
+    return $i;
+}
+function nl_drop_line(array &$net, $i) {
+    $net['wn'] = nl_next_line($net);
+    unset($net['walkins'][$i]);
+}
+// the typed-in line a tap is meant for: its number must still be there AND still have the call sign the person
+// saw. Otherwise null, and nobody else's line is touched. ($call '' = a page from before 0.8.27.)
+function nl_tapped_line(array $net, $key, $call) {
+    if (!preg_match('/^w([0-9]{1,6})$/', (string)$key, $m) || !isset($net['walkins'][(int)$m[1]])) return null;
+    $same = function ($s) { return nl_callsign($s) ?: strtoupper(trim((string)$s)); };
+    if ((string)$call !== '' && $same($call) !== $same($net['walkins'][(int)$m[1]]['call'] ?? '')) return null;
+    return (int)$m[1];
+}
+// 0.8.27: one short text that changes whenever the list would look different: a save, a station linking in or
+// out, a name found, a page setting. The time part redraws the minutes about every 20 seconds.
+function nl_list_sig(array $net) {
+    clearstatcache();
+    $st = function ($f) { $s = @stat($f); return $s ? $s['mtime'] . '.' . $s['size'] : '0'; };
+    return (int)($net['sv'] ?? 0) . '-' . substr(md5(implode('|', [$net['id'], $st(NL_LIVE . '/' . $net['id'] . '.events'), $st(NL_LIVE . '/' . $net['id'] . '.names'),
+        $st(NL_LOOKUP), $st(NL_NETS . '/settings.json'), $st(NL_REGFILE), intdiv(time(), 20)])), 0, 12);
 }
 
 function nl_clean($s, $max = 60) {

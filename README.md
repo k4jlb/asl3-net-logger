@@ -28,10 +28,10 @@ What it does, in order:
 5. The installer asks once more, then asks for **your call sign** (shown as net control;
    press Enter to skip) and a **password for the page** (typed twice, not shown).
 
-Fingerprint (sha256) of `install-net-logger.sh` 0.8.26:
+Fingerprint (sha256) of `install-net-logger.sh` 0.8.27:
 
 ```
-50ad82421961f351a40875618570889caf0d8281d766c09388d2f07988b641b5
+1d34e3db28c3308b4f9e9aee8fb3cf392e62d416b222a68724e692c642c24a85
 ```
 
 When it is done it prints the address of the page, for example
@@ -115,8 +115,8 @@ your secure address with `/net-logger/` on the end.
   **Check in** on the roster page after the net.
 - Past nets are kept on the node, so you can open or print an old roster any time. Search them
   by net name, call sign or date.
-- Works on a phone. The list updates by itself every 10 seconds, and within about a second when
-  someone changes something on another screen.
+- Works on a phone. The list updates by itself, almost at once when someone changes something on another
+  screen or a station links in.
 
 ## What it cannot see
 
@@ -263,7 +263,10 @@ with the same password, and add or check in call signs while you run the net.
 - When the **other** person adds or checks in a call sign, that line **flashes** with a blue
   outline for about 2 seconds on your screen, and a short note at the top says, for example,
   **K7XYZ was added** (check-ins are green, trivia points blue). It works both ways. The person who typed it sees nothing special. It
-  shows up within about a second.
+  shows up almost at once.
+- **Taps are never lost on a bad connection.** The button changes right away. If the node does not
+  answer, the page says how many taps are waiting and sends them by itself, in order, each one
+  counted once. After 2 minutes without an answer it drops them and names them.
 - A **check-out** shows on the other screen just as fast (the line turns to **Out**), but with no
   note at the top.
 - **One line per call sign.** If a call sign is already on the list (waiting, checked in or

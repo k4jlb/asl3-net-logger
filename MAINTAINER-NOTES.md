@@ -82,6 +82,24 @@ Needs php and Playwright (about 20 seconds):
 node tests/test-0825-browser.js
 ```
 
+Background taps, the waiting request, permanent line numbers and going back to 0.8.26 (0.8.27). The
+browser one runs its parts side by side (about 45 seconds):
+
+```
+bash tests/test-0827.sh
+```
+
+```
+node tests/test-0827-browser.js
+```
+
+How it works: `?part=sync` in `index.php` holds each page's request up to 5 seconds (one Apache worker
+per open page) and never holds a lock. Every tap is a POST with `ajax=1`, its own id `op`, the net's id
+`net` and its `age`; answers are kept in the net's file under `ops` for 10 minutes, saved together with
+the change. In memory the keys of `walkins` are permanent line numbers (`wn` = the next one); in the file the lines stand
+one after the other with that number in `n`, so 0.8.26 can still work on the file. `nl_load_net` and
+`nl_save_net` turn one into the other: always go through them.
+
 `test-lookup.sh` tests the instant lookup of the web page (Add / Edit) against fake HamDB and
 QRZ sites (`tests/fake-sites.py`) on 127.0.0.1. Never put a real QRZ login in the repo.
 
