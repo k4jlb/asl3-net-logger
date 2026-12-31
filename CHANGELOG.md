@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.30 (2026-12-31)
+
+- **The yellow notice and yellow line come up for every new connection,** also when that call sign is
+  checked in already, or has another connection on. In 0.8.29 a checked-in station got them only after all of
+  its connections had been gone. Their check-in stays as it is.
+
 ## 0.8.29 (2026-12-31)
 
 - **The yellow "just connected" notice comes up every time.** Before, someone who left and came on again got

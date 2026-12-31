@@ -328,7 +328,7 @@ function live_table(array $net) {
         elseif ($x['ci']) $cib = '<form method="post">' . $rfa . '<input type="hidden" name="out" value="1"><button class="ci yes" title="Checked in. Tap to check out">&#10003; In<small>tap = out</small></button></form>';
         else $cib = '<form method="post">' . $tok . '<input type="hidden" name="on" value="1"><button class="ci">Check in</button></form>';
         if (!empty($x['new'])) $call .= ' <span class="newtag">New</span>';
-        if (!empty($x['justin'])) $call .= ' <span class="justtag">' . ($x['back'] ? 'Back on' : 'Just in: tap Check in') . '</span>';
+        if (!empty($x['justin'])) $call .= ' <span class="justtag">' . ($x['ci'] ? 'Just in' : 'Just in: tap Check in') . '</span>';
         // a typed-in line with no name or town that was not asked about yet: the page looks it up in the background
         $lkk = ($x['hand'] && empty($x['lk']) && nl_callsign($x['call']) !== '' && ($x['name'] === '' || $x['loc'] === '')) ? implode(',', array_filter($x['keys'], function ($k) { return $k[0] === 'w'; })) : '';
         echo '<tr' . ($lkk !== '' ? ' data-lk="' . h($lkk) . '"' : '') . ' class="' . $cls . ($x['ci'] ? ' isci' : '') . (!empty($x['new']) ? ' isnew' : '') . (!empty($x['justin']) ? ' justin" data-n="' . h($x['name']) . '" data-v="' . h($newest($x['lnk'])) : '') . '" data-j="' . h(implode(',', $x['lnk'])) . '" data-k="' . h(implode(',', $x['keys'])) . '" data-c="' . h(strtoupper($x['call'])) . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
@@ -945,6 +945,7 @@ if ($net) { echo nl_chat_js(); ?>
       if (out) { if (ou) ou.remove(); } else if (!ou) { ou = document.createElement('input'); ou.type = 'hidden'; ou.name = 'out'; ou.value = '1'; f.appendChild(ou); }
       g.className = 'ci ' + (out ? 'out' : 'yes'); g.textContent = out ? 'Out' : '\u2713 ' + (rf ? 'RF' : 'In');
       var sm = document.createElement('small'); sm.textContent = out ? 'tap = back in' : 'tap = out'; g.appendChild(sm);
+      links(tr).forEach(function (k) { delete brightAt[k]; });   // checked in or out here: seen, so the yellow ends now
       tr.classList.remove('waiting', 'justin', 'flash'); tr.classList.add('isci'); tr.classList.toggle('rfout', out);
       var tag = tr.querySelector('.justtag'); if (tag) tag.remove();
       var ny = tr.cells[7] && tr.cells[7].querySelector('.dim'); if (ny) ny.remove();   // "not in yet"

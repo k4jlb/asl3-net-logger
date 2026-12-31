@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.8.29"
+VERSION="0.8.30"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -599,7 +599,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.8.29';
+const NL_VERSION = '0.8.30';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -894,7 +894,7 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
             'name' => $pp[0], 'loc' => $pp[1] ?: $nm['loc'] ?: $pp[2], 'desc' => $nm['desc'],
             'in' => $first, 'out' => $on ? 0 : $last, 'mins' => (int)round($secs / 60),
             'lastin' => $vs[count($vs) - 1][0],   // when they last linked (a station can leave and come back)
-            'vs' => $vs, 'lo' => $on ? 0 : $last,   // every time they were on: [from, until or 0]; and when they left
+            'lo' => $on ? 0 : $last,   // when they left
             'visits' => count($vs), 'on' => $on, 'note' => '', 'hand' => false, 'ci' => !empty($edits[$st]['ci']),
             'via' => preg_match('/^3[0-9]{6}$/', $st) ? 'EchoLink' : (ctype_digit($st) ? $st : 'web'),
             'echolink' => (bool)preg_match('/^3[0-9]{6}$/', $st),
@@ -950,30 +950,15 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
     // Only while the net runs. The page makes the line yellow for a few seconds when it first sees it (0.8.29).
     foreach ($rows as &$x)
         {
-        // Checked in (or out) already, then left, and now on again: a new arrival too (0.8.29, Jerry's ask)
-        $x['back'] = !$end && $x['ci'] && $x['lnk'] && nl_came_back($x);
-        $x['justin'] = !$end && $x['lnk'] && (!$x['ci'] || $x['back']);
+        // 0.8.30 (Jerry's ask): every new connection is an arrival, also when the call sign is checked in already or has
+        // another one on (Jerry's nodes, then the phone app). Until 0.8.29 checked-in stations got it only after they had left.
+        $x['justin'] = !$end && $x['lnk'];
         // 0.8.29 (Jerry's ask): linked before, and now every link of theirs is gone: the button is a red "Left", checked in,
         // checked out or neither. It goes back by itself when they come on again. (Checked in on RF too: still here.)
         $x['gone'] = !$end && !$x['hand'] && !$x['act'];
     }
     unset($x);
     return ['rows' => $rows, 'gaps' => $gaps];
-}
-
-// Did this station come on again after every link of theirs was gone (the button said "Left")? Looks at the start of the
-// time they are on now: they were on before it, and nothing of theirs was on at that moment.
-function nl_came_back(array $x) {
-    if (array_intersect(['RF', 'by hand'], $x['act'])) return false;   // here on RF all along
-    $t = 0; foreach ($x['vs'] as $v) if (!$v[1] && ($t === 0 || $v[0] < $t)) $t = $v[0];   // the first of the links that are on now
-    if (!$t) return false;
-    do {   // another one was still on when that one started: go back to where the other one started
-        $more = false;
-        foreach ($x['vs'] as $v) if ($v[0] < $t && $v[1] > $t) { $t = $v[0]; $more = true; }
-    } while ($more);
-    $before = false;
-    foreach ($x['vs'] as $v) if ($v[1] && $v[1] <= $t) $before = true;   // (also when they left and came back within one second)
-    return $before;
 }
 
 // One line per call sign: a station that came in on two nodes (or on a node and on RF) is shown once.
@@ -1003,7 +988,7 @@ function nl_merge_rows(array $rows) {
         $m['ci'] = $m['ci'] || $x['ci'];
         $m['lastin'] = max($m['lastin'], $x['lastin']);
         $m['lnk'] = array_merge($m['lnk'], $x['lnk']);
-        $m['vs'] = array_merge($m['vs'] ?? [], $x['vs'] ?? []); $m['lo'] = max($m['lo'] ?? 0, $x['lo'] ?? 0);
+        $m['lo'] = max($m['lo'] ?? 0, $x['lo'] ?? 0);
         $m['act'] = array_values(array_unique(array_merge($m['act'], $x['act'])));
         $m['new'] = !empty($m['new']) && !empty($x['new']);
         $m['echolink'] = $m['echolink'] && $x['echolink'];
@@ -1806,7 +1791,7 @@ function live_table(array $net) {
         elseif ($x['ci']) $cib = '<form method="post">' . $rfa . '<input type="hidden" name="out" value="1"><button class="ci yes" title="Checked in. Tap to check out">&#10003; In<small>tap = out</small></button></form>';
         else $cib = '<form method="post">' . $tok . '<input type="hidden" name="on" value="1"><button class="ci">Check in</button></form>';
         if (!empty($x['new'])) $call .= ' <span class="newtag">New</span>';
-        if (!empty($x['justin'])) $call .= ' <span class="justtag">' . ($x['back'] ? 'Back on' : 'Just in: tap Check in') . '</span>';
+        if (!empty($x['justin'])) $call .= ' <span class="justtag">' . ($x['ci'] ? 'Just in' : 'Just in: tap Check in') . '</span>';
         // a typed-in line with no name or town that was not asked about yet: the page looks it up in the background
         $lkk = ($x['hand'] && empty($x['lk']) && nl_callsign($x['call']) !== '' && ($x['name'] === '' || $x['loc'] === '')) ? implode(',', array_filter($x['keys'], function ($k) { return $k[0] === 'w'; })) : '';
         echo '<tr' . ($lkk !== '' ? ' data-lk="' . h($lkk) . '"' : '') . ' class="' . $cls . ($x['ci'] ? ' isci' : '') . (!empty($x['new']) ? ' isnew' : '') . (!empty($x['justin']) ? ' justin" data-n="' . h($x['name']) . '" data-v="' . h($newest($x['lnk'])) : '') . '" data-j="' . h(implode(',', $x['lnk'])) . '" data-k="' . h(implode(',', $x['keys'])) . '" data-c="' . h(strtoupper($x['call'])) . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
@@ -2423,6 +2408,7 @@ if ($net) { echo nl_chat_js(); ?>
       if (out) { if (ou) ou.remove(); } else if (!ou) { ou = document.createElement('input'); ou.type = 'hidden'; ou.name = 'out'; ou.value = '1'; f.appendChild(ou); }
       g.className = 'ci ' + (out ? 'out' : 'yes'); g.textContent = out ? 'Out' : '\u2713 ' + (rf ? 'RF' : 'In');
       var sm = document.createElement('small'); sm.textContent = out ? 'tap = back in' : 'tap = out'; g.appendChild(sm);
+      links(tr).forEach(function (k) { delete brightAt[k]; });   // checked in or out here: seen, so the yellow ends now
       tr.classList.remove('waiting', 'justin', 'flash'); tr.classList.add('isci'); tr.classList.toggle('rfout', out);
       var tag = tr.querySelector('.justtag'); if (tag) tag.remove();
       var ny = tr.cells[7] && tr.cells[7].querySelector('.dim'); if (ny) ny.remove();   // "not in yet"

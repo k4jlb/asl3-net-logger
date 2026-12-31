@@ -118,10 +118,11 @@ async function waitShown(p) { for (let i = 0; i < 60; i++) { const t = await sho
     ok(await at() === top0, 'two notes at once: the list still does not move');
     await ph.evaluate(() => { document.body.style.paddingBottom = ''; scrollTo(0, 0); });
 
-    // tapping Check in puts the line back in its place (no longer yellow)
+    // tapping Check in ends the yellow at once, also when they came on a moment ago
+    await p.evaluate(() => { const b = document.querySelector('#joined button.go'); if (b) b.click(); });
     await p.click('#live tr[data-c="KD4HZN"] button.ci'); await p.waitForTimeout(500);
     await p.waitForTimeout(300);
-    ok(await p.evaluate(() => { const tr = document.querySelector('#live tr[data-c="KD4HZN"]'); return !!tr && !tr.classList.contains('justin') && tr.classList.contains('isci'); }), 'after Check in: line no longer yellow, checked in');
+    ok(await p.evaluate(() => { const tr = document.querySelector('#live tr[data-c="KD4HZN"]'); return !!tr && !tr.classList.contains('flash') && getComputedStyle(tr.cells[3]).boxShadow === 'none' && tr.classList.contains('isci'); }), 'after Check in: line no longer yellow, checked in');
 
     // 0.8.19: two stations close together: stacked, each keeps its own 5 seconds (this screen refreshes every second)
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 800 } });
@@ -196,7 +197,7 @@ async function waitShown(p) { for (let i = 0; i < 60; i++) { const t = await sho
     fs.appendFileSync(ev, `${T()} J 3999111\n`); await q.waitForTimeout(1200);
     ok(/^\u2713 In/.test(await btn('KD4HZN')) && await cnt() === c0, 'back on: the green check again, counted all along');
     ok((await calls()).indexOf('KD4HZN') < (await calls()).indexOf('W7LNK'), 'and back in their place, above who has left');
-    ok(/KD4HZN/.test(await shown(q)) && await q.evaluate(() => { const r = document.querySelector('#live tr[data-c="KD4HZN"]'); return r.classList.contains('flash') && /Back on/.test(r.textContent); }), 'a checked-in station that left and comes back: a new arrival again, notice and yellow line');
+    ok(/KD4HZN/.test(await shown(q)) && await q.evaluate(() => { const r = document.querySelector('#live tr[data-c="KD4HZN"]'); return r.classList.contains('flash') && /Just in(?!:)/.test(r.textContent); }), 'a checked-in station that left and comes back: a new arrival again, notice and yellow line');
     // checked out while linked, then gone (ChatGPT's finding): Left too, at the bottom; back on = Out again
     await q.click('#live tr[data-c="KD4HZN"] button.ci'); await q.waitForTimeout(700);
     ok(/^Out/.test(await btn('KD4HZN')), 'checked out while still linked: Out');
@@ -206,6 +207,17 @@ async function waitShown(p) { for (let i = 0; i < 60; i++) { const t = await sho
     ok(/^Out/.test(await btn('KD4HZN')) && /KD4HZN/.test(await shown(q)), 'back on: Out again as it was, with the notice');
     await q.click('#live tr[data-c="W7LNK"] button.ci'); await q.waitForTimeout(700);
     ok(/checked in/.test(await btn('W7LNK')) && +await cnt() === +c0 + 1, 'tapping Left checks them in (' + await btn('W7LNK') + ')');
+    // 0.8.30: checked in, one node on all along, then the phone app comes on too: notice and yellow all the same (Jerry's live test)
+    fs.appendFileSync(ev, `${T()} J 612345\n`); await q.waitForTimeout(8000);
+    ok(/^\u2713/.test(await btn('W7LNK')) && await shown(q) === '', 'checked in, on with one node, notice over');
+    fs.appendFileSync(ev, `${T()} J W7LNK-W\n`); await q.waitForTimeout(1000);
+    ok(/W7LNK.*just connected.*web/.test(await shown(q)) && await q.evaluate(() => document.querySelector('#live tr[data-c="W7LNK"]').classList.contains('flash')) && /^\u2713/.test(await btn('W7LNK')), 'checked in and on already, a second connection comes on: notice and yellow line, still checked in');
+    await q.waitForTimeout(5500);
+    fs.appendFileSync(ev, `${T()} J 3666777\n`); fs.appendFileSync(nm, '3666777|KF4NOW\n'); await q.waitForTimeout(900);
+    const fl = () => q.evaluate(() => document.querySelector('#live tr[data-c="KF4NOW"]').classList.contains('flash'));
+    const f0 = await fl(); await q.click('#live tr[data-c="KF4NOW"] button.ci'); await q.waitForTimeout(900);
+    ok(f0 && !await fl(), 'checked in while still yellow: the yellow ends, also after the list is redrawn');
+    await q.waitForTimeout(5000);
     // the page is behind another window: the notice waits until someone looks
     const hide = h => q.evaluate(h => { Object.defineProperty(document, 'hidden', { value: h, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, h);
     await hide(true); fs.appendFileSync(ev, `${T()} J 3777888\n`); fs.appendFileSync(nm, '3777888|KE4HID\n'); await q.waitForTimeout(7000);
