@@ -209,7 +209,7 @@ var nlChat = (function () {
     var r = box.getBoundingClientRect(), h = window.innerHeight;
     if (r.top >= 0 && r.bottom <= h) return;
     var n = document.getElementById('chatpop');
-    if (!n) { n = document.createElement('div'); n.id = 'chatpop'; n.setAttribute('role', 'status'); document.body.appendChild(n); }
+    if (!n) { n = document.createElement('div'); n.id = 'chatpop'; n.setAttribute('role', 'status'); (document.querySelector('.box.running .pops') || document.body).appendChild(n); }   // 0.8.29: under the other notes, not over them
     ms.slice(-3).forEach(function (m) {
       var b = document.createElement('button'), w = document.createElement('b');
       b.type = 'button'; w.textContent = m.name + ': '; b.appendChild(w); b.appendChild(document.createTextNode(m.text));

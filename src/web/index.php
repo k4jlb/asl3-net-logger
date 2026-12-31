@@ -290,12 +290,22 @@ function live_table(array $net) {
     $myRegs = nl_my_regulars();   // 0.8.14: the Edit box shows whether a station is on My regulars
     $tv = nl_trivia_on();
     if (nl_sort_mode() === 'name') $rows = nl_sort_by_name($rows);
+    // 0.8.29 (Jerry's ask): whoever has left goes to the bottom, the newest at the very end; back on = back in their place
+    $left = array_filter($rows, function ($x) { return $x['gone']; });
+    usort($left, function ($a, $b) { return $a['lo'] <=> $b['lo']; });
+    $rows = array_merge(array_values(array_filter($rows, function ($x) { return !$x['gone']; })), $left);
     $on = 0; $ci = 0; $nw = 0; foreach ($rows as $x) { if ($x['on'] || !empty($x['linked'])) $on++; if ($x['ci']) $ci++; if (!empty($x['new'])) $nw++; }
     ob_start();
     echo '<p class="count"><b>' . $ci . '</b> checked in, <b>' . $on . '</b> linked now, <b>' . count($rows) . '</b> stations in all' . ($nw ? ', <b class="newc">' . $nw . ' new</b>' : '') . '. Updated ' . h(date('g:i:s A')) . '.</p>';
     echo '<p class="dim">Tap <b>Check in</b> when a linked station checks in on the air. Lines put on the list ahead of time are not checked in until you tap their <b>Check in</b>. Tap a checked-in station\'s green <b>&#10003;</b> to check them out (tap <b>Out</b> to check back in). This works for RF, EchoLink and AllStar.</p>';
     if (!$rows) { echo '<p class="dim">No one yet. Stations show up here a few seconds after they link to node ' . h($net['node']) . '.</p>'; return ob_get_clean(); }
     echo '<table class="list live"><thead><tr><th>#</th><th></th><th>Call</th><th>Name</th><th>Location</th><th>Node</th><th>In</th><th>Out</th><th>Min</th><th></th>' . ($tv ? '<th class="tvh">Trivia</th>' : '') . '<th class="endc">Call</th></tr></thead><tbody>';
+    // the link that came on last, for the notice at the top
+    $newest = function ($l) {
+        usort($l, function ($a, $b) { return (int)substr(strrchr($b, '@'), 1) <=> (int)substr(strrchr($a, '@'), 1); });
+        $n = (string)strstr($l[0] ?? '', '@', true);
+        return preg_match('/^3[0-9]{6}$/', $n) ? 'EchoLink' : (ctype_digit($n) ? 'AllStar ' . $n : 'web');
+    };
     $i = 0;
     foreach ($rows as $x) {
         $i++;
@@ -310,16 +320,20 @@ function live_table(array $net) {
         elseif ($x['hand'] && !empty($x['rfout'])) $cib = '<form method="post">' . $rft . '<button class="ci out" title="Checked out. Tap to check back in">Out<small>tap = back in</small></button></form>';
         elseif ($x['hand']) $cib = '<form method="post">' . $rft . '<input type="hidden" name="out" value="1"><button class="ci yes" title="Checked in. Tap to check out">&#10003; ' . $rfl . '<small>tap = out</small></button></form>';
         // 0.8.8: linked stations (EchoLink, AllStar, web) check out like RF once checked in
+        // 0.8.29: every connection of theirs is gone: a red "Left", whatever they were. A tap does what it did before
+        elseif ($x['gone'] && !empty($x['rfout'])) $cib = '<form method="post">' . $rfa . '<button class="ci out gone" title="Checked out, and has left (not linked any more). Tap to check back in">Left<small>checked out</small></button></form>';
         elseif ($x['ci'] && !empty($x['rfout'])) $cib = '<form method="post">' . $rfa . '<button class="ci out" title="Checked out. Tap to check back in">Out<small>tap = back in</small></button></form>';
+        elseif ($x['ci'] && $x['gone']) $cib = '<form method="post">' . $rfa . '<input type="hidden" name="out" value="1"><button class="ci yes gone" title="Checked in, and has left (not linked any more). Tap to check out">Left<small>&#10003; checked in</small></button></form>';
+        elseif ($x['gone']) $cib = '<form method="post">' . $tok . '<input type="hidden" name="on" value="1"><button class="ci gone" title="Has left (not linked any more), was not checked in. Tap to check in">Left<small>tap = check in</small></button></form>';
         elseif ($x['ci']) $cib = '<form method="post">' . $rfa . '<input type="hidden" name="out" value="1"><button class="ci yes" title="Checked in. Tap to check out">&#10003; In<small>tap = out</small></button></form>';
         else $cib = '<form method="post">' . $tok . '<input type="hidden" name="on" value="1"><button class="ci">Check in</button></form>';
         if (!empty($x['new'])) $call .= ' <span class="newtag">New</span>';
-        if (!empty($x['justin'])) $call .= ' <span class="justtag">Just in: tap Check in</span>';
+        if (!empty($x['justin'])) $call .= ' <span class="justtag">' . ($x['back'] ? 'Back on' : 'Just in: tap Check in') . '</span>';
         // a typed-in line with no name or town that was not asked about yet: the page looks it up in the background
         $lkk = ($x['hand'] && empty($x['lk']) && nl_callsign($x['call']) !== '' && ($x['name'] === '' || $x['loc'] === '')) ? implode(',', array_filter($x['keys'], function ($k) { return $k[0] === 'w'; })) : '';
-        echo '<tr' . ($lkk !== '' ? ' data-lk="' . h($lkk) . '"' : '') . ' class="' . $cls . ($x['ci'] ? ' isci' : '') . (!empty($x['new']) ? ' isnew' : '') . (!empty($x['justin']) ? ' justin" data-n="' . h($x['name']) . '" data-v="' . h($x['echolink'] ? 'EchoLink' : (ctype_digit((string)$x['node']) && $x['node'] !== '' ? 'AllStar ' . $x['node'] : $x['via'])) : '') . '" data-k="' . h(implode(',', $x['keys'])) . '" data-c="' . h(strtoupper($x['call'])) . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
+        echo '<tr' . ($lkk !== '' ? ' data-lk="' . h($lkk) . '"' : '') . ' class="' . $cls . ($x['ci'] ? ' isci' : '') . (!empty($x['new']) ? ' isnew' : '') . (!empty($x['justin']) ? ' justin" data-n="' . h($x['name']) . '" data-v="' . h($newest($x['lnk'])) : '') . '" data-j="' . h(implode(',', $x['lnk'])) . '" data-k="' . h(implode(',', $x['keys'])) . '" data-c="' . h(strtoupper($x['call'])) . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
         echo '<td>' . h($x['name']) . '</td><td>' . h($x['loc']) . '</td>';
-        echo '<td>' . ($x['hand'] ? '<span class="via">' . h($x['via']) . '</span>' : h($x['via'])) . '</td>';
+        echo '<td>' . ($x['hand'] ? '<span class="via">' . h($x['via']) . '</span>' : h($x['act'] ? implode(', ', $x['act']) : $x['via'])) . '</td>';   // 0.8.29: only what is on now ("web" goes away when the phone app does); left = all of it
         echo '<td>' . (!empty($x['waiting']) ? '' : h(nl_time($x['in']))) . '</td><td>' . ($x['on'] ? '<b>on now</b>' : (!empty($x['waiting']) ? '<span class="dim">not in yet</span>' : h(nl_time($x['out'])))) . '</td>';
         echo '<td>' . h($x['mins'] === null ? '' : $x['mins']) . '</td>';
         echo '<td><button type="button" class="small" data-edit="' . h(json_encode(['key' => implode(',', $x['keys']), 'call' => $x['call'], 'name' => $x['name'], 'loc' => $x['loc'], 'note' => $x['note'], 'reg' => isset($myRegs[nl_callsign($x['call'])])])) . '">Edit</button></td>';
@@ -453,9 +467,12 @@ if (!$in) {
     echo '<div id="offnote" class="offnote" role="alert" hidden></div>';
     // 0.8.27: taps that could not be sent yet (they are kept and sent by themselves)
     echo '<div id="waitnote" class="offnote waitnote" role="status" hidden></div>';
-    echo '<div id="syncnote" class="syncnote" role="status" aria-live="polite" hidden></div>';
+    // 0.8.29: the notes that come and go have their own place, so the list under it never moves when one shows
+    echo '<div class="pops"><div class="popin">';
     // 0.8.18: "just connected" notice (AllStar / EchoLink only), 5 seconds, yellow since 0.8.21
     echo '<p id="joined" class="joined" role="status" hidden></p>';
+    echo '<div id="syncnote" class="syncnote" role="status" aria-live="polite" hidden></div>';
+    echo '</div></div>';
     echo '</div>';
     echo '</section>';
     $sig = nl_list_sig($net);
@@ -582,21 +599,38 @@ if ($net) { echo nl_chat_js(); ?>
       o.start(); o.stop(ac.currentTime + 0.25);
     } catch (e) {}
   }
-  // 0.8.21: a station that just linked in is bright yellow for 5 seconds (kept through the list's redraws),
-  // then pale yellow at the top of the list until Check in
-  var brightUntil = {};
+  // 0.8.21: a station that just linked in is bright yellow for 5 seconds (kept through the list's redraws).
+  // 0.8.29 (Jerry's ask): then the yellow and the "Just in" tag fade away in 1.5 seconds, like the green of who is
+  // talking, so with several linking in the yellow is always the newest. (It stayed pale yellow until Check in.)
+  // Told apart by the link and the time it linked (data-j), not by the line: before, someone who left and came on
+  // again got no notice while the same call sign had another link on (Jerry's own nodes and the phone app).
+  var brightAt = {}, JN_MS = 6500, heard = {};
+  try { if (seen) brightAt = JSON.parse(sessionStorage.getItem(seenKey)).b || {}; } catch (e) {}
+  function links(tr) { return (tr.getAttribute('data-j') || '').split(',').filter(Boolean); }
   function justIn() {
-    var now = {}, fresh = false, who = [], t = Date.now();
-    document.querySelectorAll('#live tr.justin').forEach(function (tr) {
-      var k = tr.getAttribute('data-k'); now[k] = 1;
-      if (seen && !seen[k]) { fresh = true; who.push(tr); brightUntil[k] = t + 5000; setTimeout(justIn, 5100); }
-      tr.classList.toggle('flash', (brightUntil[k] || 0) > t);
+    var now = {}, ring = false, who = [], t = Date.now(), away = document.hidden && seen;
+    document.querySelectorAll('#live tr[data-j]').forEach(function (tr) {
+      var ks = links(tr), isNew = false, at = 0, just = tr.classList.contains('justin');
+      ks.forEach(function (k) {
+        now[k] = 1;
+        if (!seen || seen[k] || !just) return;
+        isNew = true; if (!heard[k]) { heard[k] = 1; ring = true; }
+        if (!away) brightAt[k] = t;
+      });
+      if (away) return;
+      if (isNew) who.push(tr);
+      ks.forEach(function (k) { if (brightAt[k] && t - brightAt[k] < JN_MS) at = Math.max(at, brightAt[k]); });
+      if (just && at) { if (!tr.classList.contains('flash')) tr.style.setProperty('--jn', (at - t) + 'ms'); setTimeout(justIn, at + JN_MS - t + 20); }   // a redrawn line picks up where it was
+      tr.classList.toggle('flash', just && at > 0);
     });
-    if (fresh && snd) beep();
+    if (ring && snd) beep();
+    if (away) return;   // nobody is looking (another tab or window is in front): beep now, show it when they are back
     if (who.length) joined(who);
-    seen = now;   // someone who leaves and links in again later beeps again
-    try { sessionStorage.setItem(seenKey, JSON.stringify({ t: Date.now(), k: now })); } catch (e) {}
+    seen = now;
+    Object.keys(brightAt).forEach(function (k) { if (t - brightAt[k] >= JN_MS) delete brightAt[k]; });
+    try { sessionStorage.setItem(seenKey, JSON.stringify({ t: t, k: now, b: brightAt })); } catch (e) {}
   }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) justIn(); });
   // 0.8.18: a station that just connected over the internet (AllStar or EchoLink, never RF) is named for 5 seconds
   // in the blank space under End Net. Their line still waits for net control to tap Check in, as before.
   // 0.8.19: 5 seconds. Each station gets its own line and its own 5 seconds, so when two or three connect
@@ -620,7 +654,7 @@ if ($net) { echo nl_chat_js(); ?>
       go.type = 'button'; go.className = 'go'; go.textContent = 'Show line';
       go.addEventListener('click', function () {
         var r = null; document.querySelectorAll('#live tr.justin, #live tr[data-k]').forEach(function (x) { if (!r && x.getAttribute('data-k') === k) r = x; });
-        if (r) { r.scrollIntoView({ block: 'center', behavior: 'smooth' }); brightUntil[k] = Date.now() + 3000; justIn(); setTimeout(justIn, 3100); }
+        if (r) { r.scrollIntoView({ block: 'center', behavior: 'smooth' }); r.classList.remove('flash'); void r.offsetWidth; links(r).forEach(function (x) { brightAt[x] = Date.now(); }); justIn(); }   // yellow again from the start
       });
       d.appendChild(go);
       j.appendChild(d);
@@ -630,13 +664,11 @@ if ($net) { echo nl_chat_js(); ?>
     j.hidden = !j.firstChild;
     floatJoined();
   }
-  // 0.8.21: scrolled down so the space under End Net is off the screen: the notice floats at the top of the screen
+  // 0.8.21: scrolled down so the net box is off the screen (phone): the notes float at the top of the screen.
+  // 0.8.29: all of them together, one under the other (before, each floated by itself and the yellow one covered the blue one)
   function floatJoined() {
-    var j = document.getElementById('joined'), s = document.querySelector('.box.running'); if (!j || !s) return;   // 0.8.23: the notes live in the net box now
-    j.classList.toggle('float', s.getBoundingClientRect().bottom < 0);
-    var r = document.querySelector('.box.running'), n = document.getElementById('syncnote');   // the blue note: in the net box, or floating when it is off the screen
-    if (r && n) n.classList.toggle('float', r.getBoundingClientRect().bottom < 0);
-    var o = document.getElementById('offnote'); if (o) o.classList.toggle('float', s.getBoundingClientRect().bottom < 0);
+    var s = document.querySelector('.box.running'), n = document.querySelector('.box.running .notes');
+    if (s && n) n.classList.toggle('float', s.getBoundingClientRect().bottom < 0);
   }
   addEventListener('scroll', floatJoined, { passive: true });
   // 0.8.22: who is talking. The node tells the page at once (0.8.27) which stations linked STRAIGHT to the node are
@@ -844,7 +876,7 @@ if ($net) { echo nl_chat_js(); ?>
   // in the background, one after the other, in the order tapped. The line is kept through a reload. Without an
   // answer a tap is sent again; it has its own id, so the node never counts it twice. A tap that could not be
   // sent for 2 minutes is dropped, and the page says so.
-  var Q_KEEP = 120000, q = [], done = [], sending = false, qFails = 0, qT = 0, qKey = 'nlQ' + NET, qNo = 0, tapped = {}, lastBtn = null;
+  var Q_KEEP = 120000, q = [], done = [], sending = false, qFails = 0, qT = 0, qKey = 'nlQ' + NET, qNo = 0, tapped = {}, lastBtn = null, myNote = {};
   try { q = (JSON.parse(sessionStorage.getItem(qKey) || '[]') || []).filter(function (o) { return o && o.id && o.b; }); } catch (e) { q = []; }
   function keepQ() { try { if (q.length) sessionStorage.setItem(qKey, JSON.stringify(q)); else sessionStorage.removeItem(qKey); } catch (e) {} }
   function send() {
@@ -869,11 +901,12 @@ if ($net) { echo nl_chat_js(); ?>
       }, fail);
   }
   function answer(o, j) {
+    if (myNote[o.id]) { if (!j.ok || j.dup || j.out) unNote(myNote[o.id]); delete myNote[o.id]; }   // not counted after all
     var c = o.b.call || o.b.oldcall || 'That station';
     if (j.why === 'gone') addNote(c + ': that line was changed or deleted on another screen, so your tap was not used. Look at the list and tap again.', false, 8000);
     else if (j.why === 'save') addNote(c + ' could not be saved. The node\'s disk may be full.', false, 10000);
-    else if (j.out) tvNote(c + ' is checked out, so no more trivia points. The points they have are kept.');
-    else if (j.dup) tvNote(c + ' already got that point (tapped in the last 15 seconds). Counted once. Wait 15 seconds for the next answer.');
+    else if (j.out) tvNote(c, c + ' is checked out, so no more trivia points. The points they have are kept.');
+    else if (j.dup) tvDup(c, 0);
     if (j.already) addNote(j.already + ' was already checked in. Nothing was added (one line per call sign).', false, 6000);
     if (j.reg) addNote(j.reg + ' is on My regulars now.', false, 6000);
     if (j.go && j.ok) { goCall = String(j.go).toUpperCase(); goWant = Date.now(); goNow(); }
@@ -954,6 +987,7 @@ if ($net) { echo nl_chat_js(); ?>
     if (p['do'] === 'trivia') {
       if (!p.d) p.d = '1';
       var tv = f.querySelector('button.tv');
+      if (p.d !== '-1' && tv.classList.contains('recent')) { tvDup(p.call, tv.tvEnd); return; }   // 0.8.29: still blue = that answer already counted; not sent again
       if (p.d === '-1' && !(parseInt(tv.textContent.replace(/[^0-9]/g, ''), 10) > 0)) return;   // already 0
       tv.classList.remove('pop'); void f.offsetWidth; if (p.d !== '-1') tv.classList.add('pop');
     }
@@ -964,18 +998,32 @@ if ($net) { echo nl_chat_js(); ?>
     }
     if (p['do'] === 'edit') { ed.close(); }
     var o = { id: me.slice(0, 20) + '-' + t.toString(36) + '-' + (qNo++).toString(36) + Math.floor(Math.random() * 1e6).toString(36), at: t, b: p };
-    q.push(o); keepQ(); show(o); send();
+    // 0.8.29 (Jerry's ask): your own trivia tap says so at the top too, at once, in the same words as the other
+    // screen gets.
+    q.push(o); keepQ(); show(o);
+    if (p['do'] === 'trivia' && (!list.sync || list.sync.on)) {
+      var w = p.d === '-1' ? 'untrivia' : 'trivia', x = who(plain(p.call), w);
+      myNote[o.id] = addNote(x[0] + ' ' + WHAT[w] + x[1], false, 6000, 'tv ' + plain(p.call));
+    }
+    send();
   });
   // 0.8.7: a trivia button stays blue for the 15 seconds after a point (given here or on another screen),
   // so everyone sees that answer already counted. The node says how many seconds are left (data-left).
   function tvBlue() {
     live.querySelectorAll('button.tv.recent[data-left]').forEach(function (bt) {
       var s = parseInt(bt.getAttribute('data-left'), 10) || 0;
-      bt.removeAttribute('data-left');
+      bt.removeAttribute('data-left'); bt.tvEnd = Date.now() + s * 1000;
       setTimeout(function () { bt.classList.remove('recent'); }, s * 1000);
     });
   }
-  function tvNote(t) { addNote(t, false, 4000); }
+  function tvNote(c, t) { return addNote(t, false, 4000, 'tv ' + plain(c)); }
+  // one box, with the seconds that are really left, counting down
+  function tvDup(c, end) {
+    if (!end) live.querySelectorAll('tr[data-c]').forEach(function (tr) { var b = tr.querySelector('button.tv.recent'); if (b && plain(tr.getAttribute('data-c')) === plain(c)) end = b.tvEnd; });
+    function text() { var s = Math.ceil(((end || 0) - Date.now()) / 1000); return c + ' already got that point. Counted once.' + (s > 0 ? ' ' + s + (s === 1 ? ' second' : ' seconds') + ' left.' : ''); }
+    var d = tvNote(c, text());
+    d.count = setInterval(function () { if (d.parentNode) d.textContent = text(); else clearInterval(d.count); }, 250);
+  }
   document.addEventListener('submit', function (e) {   // every form on the page says which browser sent it
     var f = e.target; if (!f || (f.method || '').toLowerCase() !== 'post') return;
     var s = f.querySelector('input[name=src]');
@@ -1010,25 +1058,32 @@ if ($net) { echo nl_chat_js(); ?>
       if (c[3] !== 'del') flashUntil[c[2]] = Date.now() + 2200;
       if (c[3] === 'out') return;   // 0.8.25 (Jerry's ask): no note for a check-out; the line itself still shows it
       var w = who(c[2], c[3]);
-      said.push([w[0] + ' ' + (WHAT[c[3]] || 'was changed') + w[1], c[3] === 'in' || c[3] === 'add' || c[3] === 'undo']);
+      said.push([w[0] + ' ' + (WHAT[c[3]] || 'was changed') + w[1], c[3] === 'in' || c[3] === 'add' || c[3] === 'undo', /trivia/.test(c[3]) ? 'tv ' + c[2] : '']);
     });
     lastRev = s.rev;
     try { sessionStorage.setItem(revKey, String(lastRev)); } catch (e) {}
     applyFlash();
     if (said.length) {
-      said.slice(-3).forEach(function (x) { addNote(x[0], x[1], 6000); });   // 0.8.21: 6 seconds (was 4)
+      said.slice(-3).forEach(function (x) { addNote(x[0], x[1], 6000, x[2]); });   // 0.8.21: 6 seconds (was 4)
       setTimeout(applyFlash, 2300);   // take the outline off again
     }
   }
   // 0.8.25: each note has its own color (check-ins green, trivia points and the rest blue) and its own time on the
   // screen. Changes now come in one by one within a second, so a new note stands beside the last one, never over it.
-  function addNote(t, ci, ms) {
-    var n = document.getElementById('syncnote'), d = document.createElement('span');
-    d.className = 'sn' + (ci ? ' chk' : ''); d.textContent = t; n.appendChild(d);
+  // 0.8.29 (Jerry's ask): one box for one thing. The same note again (or, for trivia, the same station again: key)
+  // goes in the box that is already there, with its time started over.
+  function addNote(t, ci, ms, key) {
+    var n = document.getElementById('syncnote'), d = null;
+    key = key || t;
+    [].forEach.call(n.children, function (x) { if (x.noteKey === key) d = x; });
+    if (d) { clearTimeout(d.noteT); clearInterval(d.count); } else { d = document.createElement('span'); d.noteKey = key; n.appendChild(d); }
+    d.className = 'sn' + (ci ? ' chk' : ''); d.textContent = t;
     while (n.children.length > 3) n.removeChild(n.firstChild);   // the newest 3
     n.hidden = false; floatJoined();
-    setTimeout(function () { d.remove(); if (!n.firstChild) n.hidden = true; }, ms);
+    d.noteT = setTimeout(function () { unNote(d); }, ms);
+    return d;
   }
+  function unNote(d) { var n = document.getElementById('syncnote'); d.remove(); if (!n.firstChild) n.hidden = true; }
   try { list.sync = JSON.parse(live.getAttribute('data-sync')); sync(list.sync); } catch (e) {}
   tvBlue();
   lookups();

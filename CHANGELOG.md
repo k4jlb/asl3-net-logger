@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.8.29 (2026-12-31)
+
+- **The yellow "just connected" notice comes up every time.** Before, someone who left and came on again got
+  no notice while the same call sign had another connection on (your own nodes and the phone app), and
+  their line stayed yellow. A notice that comes while the page is behind another window waits until you look.
+- **The yellow on a line fades after 5 seconds**, with its *Just in* tag (it stayed until Check in), so the
+  yellow is always the newest.
+- **Faster:** the logger looks twice a second who linked in (it was once). On a node with StumpyWare it
+  also watches the small file StumpyWare writes the moment the links change. StumpyWare is only read.
+- **Your own trivia taps say so at the top too,** at once, in the same words the other screen gets.
+- **One box for one thing.** Tapping a blue trivia button again and again shows one box, with the seconds
+  that are really left, not two or three. The extra taps are not sent, so the score never flickers.
+- **Notices never cover each other,** and the list no longer moves down when one shows. Two or
+  three at once stand side by side over the net's name, so Trivia leaders and Chat stay free. On a phone they are at the top of the screen.
+- **A red "Left"** on the button when every connection of a station is gone, checked in, checked out or
+  neither. They stay on the list, move to the bottom, and stay counted. When they come on again they are a
+  new arrival: notice, beep and yellow line, and their button is what it was before.
+- **The Node column shows how they are on right now:** *web* goes away when the phone app does. The roster
+  still lists every way they came in.
+
 ## 0.8.28 (2026-12-31)
 
 - **A Chat box between the screens.** Type a short message and it shows on the other screen almost at

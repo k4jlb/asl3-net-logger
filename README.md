@@ -28,10 +28,10 @@ What it does, in order:
 5. The installer asks once more, then asks for **your call sign** (shown as net control;
    press Enter to skip) and a **password for the page** (typed twice, not shown).
 
-Fingerprint (sha256) of `install-net-logger.sh` 0.8.28:
+Fingerprint (sha256) of `install-net-logger.sh` 0.8.29:
 
 ```
-465fa5157c97bd91924e3a2fecae93892760e157831a267340703acd0e401028
+a529678c9dfa9660644428e6d70b2a62a636eb499daace93bcf6c132fda05e63
 ```
 
 When it is done it prints the address of the page, for example
@@ -82,8 +82,11 @@ your secure address with `/net-logger/` on the end.
   Switch it off on the net page, or on the roster with *Show every node on its own line*.
 - **Just in**: anyone who links in after the net started gets a big yellow notice for 5
   seconds with a **Show line** button, and a short beep you can turn off. Their line stays in
-  its place: bright yellow for 5 seconds, then pale yellow with a **Just in: tap Check in**
-  tag until you tap Check in. Blue **New** means first time ever; yellow **Just in** means they just arrived.
+  its place: bright yellow with a **Just in: tap Check in** tag for 5 seconds, then it fades
+  (0.8.29). Blue **New** means first time ever; yellow **Just in** means they just arrived.
+- **Left** (0.8.29): when a linked station leaves, its button turns red and says **Left**, checked in,
+  checked out or neither, and its line goes to the bottom of the list. It stays on the list and stays counted. When
+  they come on again the line goes back to its place, and they get the yellow notice again.
 - **Who is talking**: when a station linked straight to your node (AllStar or EchoLink) keys
   up, its line turns green with a **Talking** tag for 5 seconds, then the green fades out, and
   the page goes to their line if you have not touched the page for 5 seconds (**Go to who is
