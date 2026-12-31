@@ -7,6 +7,7 @@
 require_once __DIR__ . '/common.php';
 
 const NL_CHAT_KEEP = 100;     // the newest 100 messages of the net are kept
+const NL_CHAT_IDS = 500;      // the ids of the newest 500 are remembered longer, so one sent again is never saved twice
 const NL_CHAT_MAX = 200;      // letters in one message
 const NL_CHAT_NAME = 20;      // letters in a name
 const NL_SCREEN_SECS = 16;    // a screen not heard from for this long is off
@@ -14,10 +15,11 @@ const NL_SCREENS = NL_NETS . '/screens';   // one empty file per open screen; it
 
 function nl_chat_file($id) { return NL_NETS . '/' . $id . '.chat'; }
 
-// ['no' => number of the newest message, 'm' => [[no, time, who sent it (browser id), name, text, message id], ...]]
+// ['no' => number of the newest message, 'm' => [[no, time, who sent it (browser id), name, text, message id], ...],
+//  'ids' => [message id => its number]]
 function nl_chat_load($id) {
     $d = preg_match(NL_ID_RE, (string)$id) ? json_decode((string)@file_get_contents(nl_chat_file($id)), true) : null;
-    return is_array($d) && is_array($d['m'] ?? null) ? ['no' => (int)($d['no'] ?? 0), 'm' => $d['m']] : ['no' => 0, 'm' => []];
+    return is_array($d) && is_array($d['m'] ?? null) ? ['no' => (int)($d['no'] ?? 0), 'm' => $d['m'], 'ids' => is_array($d['ids'] ?? null) ? $d['ids'] : []] : ['no' => 0, 'm' => [], 'ids' => []];
 }
 
 // saves one message; returns its number, or 0 when it could not be saved. The same message id sent again
@@ -29,10 +31,12 @@ function nl_chat_say($id, $src, $name, $text, $uid) {
     $act = nl_active();
     if (!$act || $act[0] !== $id) return 0;        // the net ended meanwhile
     $d = nl_chat_load($id);
-    foreach ($d['m'] as $x) if (($x[5] ?? '') === $uid) return (int)$x[0];
+    if (isset($d['ids'][$uid])) return (int)$d['ids'][$uid];
     $d['no'] = max($d['no'] + 1, (int)(microtime(true) * 1000));   // always higher than any number before it, even if the file was lost
     $d['m'][] = [$d['no'], time(), $src, $name, $text, $uid];
     $d['m'] = array_slice($d['m'], -NL_CHAT_KEEP);
+    $d['ids'][$uid] = $d['no'];
+    $d['ids'] = array_slice($d['ids'], -NL_CHAT_IDS, null, true);
     $j = json_encode($d, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
     $f = nl_chat_file($id); $tmp = $f . '.tmp';
     if (!is_string($j) || @file_put_contents($tmp, $j) !== strlen($j) || !@rename($tmp, $f)) { @unlink($tmp); return 0; }
@@ -155,8 +159,9 @@ var nlChat = (function () {
   });
   function queue(m, el) { var t = Date.now(); order = order.then(function () { return send(m, el, t); }); }   // in the order they were typed
   function send(m, el, from) {
+    if (!waiting[m.id]) return Promise.resolve();     // it came back with the news meanwhile: it is saved
     return post({ 'do': 'say', id: m.id, name: m.name, text: m.text, since: last }).then(function (d) {
-      if (d.ok) { take(d); return; }
+      if (d.ok) { take(d); sent(d.saved); return; }
       if (d.why === 'save') throw 0;
       fail(m, el, d.why === 'ended' ? 'not sent, the net ended' : 'not sent, reload the page', false);
     }).catch(function () {
@@ -164,8 +169,12 @@ var nlChat = (function () {
       return new Promise(function (r) { setTimeout(r, 2000); }).then(function () { return send(m, el, from); });
     });
   }
+  function sent(id) {                                // saved, but no longer among the newest 100: it stays here as an ordinary line
+    var el = waiting[id]; if (!el) return;
+    delete waiting[id]; el.onclick = null; el.classList.remove('wait', 'bad'); el.querySelector('small').textContent = 'sent';
+  }
   function fail(m, el, t, retry) {
-    if (!el.parentNode) return;
+    if (!waiting[m.id]) return;
     el.classList.add('bad'); el.querySelector('small').textContent = t;
     if (retry) el.onclick = function () { el.onclick = null; el.classList.remove('bad'); el.querySelector('small').textContent = 'sending'; queue(m, el); };
   }
@@ -242,12 +251,14 @@ if (realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) === __FILE__) {
     $net = (string)($_REQUEST['net'] ?? '');
     if ($post && ($_POST['do'] ?? '') === 'bye') { nl_screen_off($_POST['pid'] ?? ''); echo '{"ok":true}'; exit; }
     if (!$act || $act[0] !== $net) { http_response_code(409); echo '{"ok":false,"why":"ended"}'; exit; }
+    $saved = [];
     if ($post) {
         $name = nl_clean(is_string($_POST['name'] ?? '') ? $_POST['name'] ?? '' : '', NL_CHAT_NAME);
         $text = nl_clean(is_string($_POST['text'] ?? '') ? $_POST['text'] ?? '' : '', NL_CHAT_MAX);
         $uid = is_string($_POST['id'] ?? '') ? $_POST['id'] ?? '' : '';
         if ($name === '' || $text === '' || !preg_match('/^[a-z0-9]{8,40}$/', $uid)) { http_response_code(400); echo '{"ok":false,"why":"empty"}'; exit; }
         if (!nl_chat_say($net, $src, $name, $text, $uid)) { http_response_code(503); echo '{"ok":false,"why":"save"}'; exit; }
+        $saved = ['saved' => $uid];   // said in so many words: the message itself may be older than what this screen asks for
     }
-    echo json_encode(['ok' => true] + nl_chat_since($net, max(0, (int)($_REQUEST['since'] ?? 0))), JSON_INVALID_UTF8_SUBSTITUTE);
+    echo json_encode(['ok' => true] + $saved + nl_chat_since($net, max(0, (int)($_REQUEST['since'] ?? 0))), JSON_INVALID_UTF8_SUBSTITUTE);
 }

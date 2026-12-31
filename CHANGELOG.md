@@ -10,7 +10,7 @@
 - The first time, the box asks for your name, once on each phone or computer. Tap your name to
   change it.
 - A message typed while the connection is down is sent by itself when it comes back, and is never
-  there twice. After a minute it says *not sent, tap to try again*.
+  there twice, even when the node's answer got lost. After a minute it says *not sent, tap to try again*.
 - The chat is erased at End Net. It is never in the roster or the saved net.
 - On a tablet or in a narrow window the four boxes at the top are two and two.
 

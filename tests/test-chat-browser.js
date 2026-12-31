@@ -68,6 +68,30 @@ const count = (p, t) => p.$$eval('#chatmsgs p', (x, t) => x.filter(e => e.textCo
     ok(await has(b, 'and then this', 8000) && await count(b, 'only once') === 1, 'lost answer: sent again, counted once, order kept');
     await a.waitForTimeout(300); ok(await count(a, 'only once') === 1 && !(await a.$('#chatmsgs .wait')), 'and once on the sender\'s screen'); await a.unroute('**/chat.php');
 
+    // ChatGPT's review: the node saved the message but every answer to the sender is lost, while the other screen goes on talking
+    await a.route('**/chat.php', async r => { if (r.request().method() === 'POST') { await r.fetch(); await r.abort(); } else await r.continue(); });
+    await say(a, 'answer never came'); await has(b, 'answer never came'); for (const x of ['b one', 'b two', 'b three']) await say(b, x);
+    ok(await has(a, 'b three') && await count(a, 'answer never came') === 1 && !(await a.$('#chatmsgs .wait')), 'answers lost while others talk: not stuck on "sending"');
+    await a.reload(); await a.unroute('**/chat.php');
+    ok(await has(a, 'answer never came') && await count(a, 'answer never came') === 1, 'reload before the answer came: there once');
+    // sent again after more than 100 newer messages: still not saved twice, and the sender hears that it was saved
+    const raw = o => a.evaluate(async o => { const b = new URLSearchParams(o); b.set('csrf', document.querySelector('input[name=csrf]').value); return (await fetch('chat.php', { method: 'POST', body: b })).json(); }, o);
+    const M = i => ({ do: 'say', net: ID, name: 'Bot', text: 'flood ' + i, id: 'floodflood' + i, src: 'botbotbot1', since: '9999999999999' });
+    for (let i = 0; i < 105; i++) await raw(M(i));
+    const re = await raw(M(0)), all = JSON.parse(fs.readFileSync(chatf)).m;
+    ok(all.length === 100 && !all.some(x => x[5] === 'floodflood0'), 'sent again after 100 newer ones: not saved twice');
+    ok(re.ok && re.saved === 'floodflood0', 'and the node says that it was already saved');
+    // a screen that was away meanwhile: its own message has left the newest 100, so only the node's word can clear it
+    await a.route('**/*part=sync*', r => r.abort()); let cut = 1;
+    await a.route('**/chat.php', async r => { if (r.request().method() === 'POST' && cut) { cut = 0; await r.fetch(); for (let i = 200; i < 301; i++) await b.evaluate(async o => { const q = new URLSearchParams(o); q.set('csrf', document.querySelector('input[name=csrf]').value); await fetch('chat.php', { method: 'POST', body: q }); }, M(i)); await r.abort(); } else await r.continue(); });
+    await say(a, 'left behind'); await a.waitForTimeout(5000);
+    ok(await count(a, 'left behind') === 1 && !(await a.$('#chatmsgs .wait')) && !JSON.parse(fs.readFileSync(chatf)).m.some(x => x[4] === 'left behind'), 'left behind by 100 newer ones: shown as sent, not stuck, not twice');
+    await a.unroute('**/*part=sync*'); await a.unroute('**/chat.php');
+    // a copied tab gets a copy of the tab's own storage: it must still count as a screen of its own
+    const [dup] = await Promise.all([a.waitForEvent('popup'), a.evaluate(() => { window.open(location.href); })]);
+    ok(await till(b, () => document.getElementById('chaton').textContent === '3 screens on', null, 8000), 'a copied tab counts as its own screen');
+    await dup.close(); await a.waitForTimeout(5000); ok(await b.textContent('#chaton') === '2 screens on', 'closing the copy: back to 2, the first tab still counts');
+
     await a.context().setOffline(true); await say(a, 'typed while offline'); await a.waitForTimeout(1500);
     ok(!!(await a.$('#chatmsgs .wait')), 'offline: shows as sending'); await a.context().setOffline(false);
     ok(await has(b, 'typed while offline', 6000), 'back online: it goes out by itself');
@@ -83,6 +107,7 @@ const count = (p, t) => p.$$eval('#chatmsgs p', (x, t) => x.filter(e => e.textCo
     // nothing new: the request waits at the node (never a flood), and a page still open from 0.8.27 waits too
     let asks = 0; const cnt = r => { if (r.url().includes('part=sync')) asks++; }; a.on('request', cnt); await a.waitForTimeout(6000); a.off('request', cnt);
     ok(asks <= 3, 'quiet: ' + asks + ' requests in 6 seconds');
+    while (Date.now() % 20000 > 16000) await a.waitForTimeout(200);   // the list is redrawn every 20 seconds on purpose: not in the middle of this
     const ms = await a.evaluate(async id => { const q = async x => { const t = Date.now(), r = await (await fetch('./?part=sync&hold=2&net=' + id + x)).json(); return [Date.now() - t, r.v]; }; const v = (await q('&v=&k='))[1]; return (await q('&v=' + encodeURIComponent(v) + '&k='))[0]; }, ID);
     ok(ms >= 1900, 'a page opened before 0.8.28 still waits its turn (' + ms + ' ms)');
     for (const w of [720, 820, 1000, 1190]) { await a.setViewportSize({ width: w, height: 760 }); ok(await a.evaluate(() => [...document.querySelectorAll('.pair > .box')].every(b => b.scrollWidth <= b.clientWidth + 1) && document.querySelector('.pair').scrollWidth <= innerWidth), 'boxes fit at width ' + w); if (process.env.SHOT) await a.screenshot({ path: `${process.env.SHOT}-${w}.png` }); }
