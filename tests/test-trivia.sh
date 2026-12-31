@@ -48,13 +48,13 @@ tap() { later; tapnow "$@"; }
 score() { php -r '$n = json_decode(file_get_contents($argv[1]), true); echo (int)($n["trivia"][$argv[2]] ?? 0);' "$T/base/nets/$ID.json" "$1"; }
 
 # 1. tapping adds one, saved at once in the net's file, the answer is short JSON (no page reload)
-o=$(tap K4JLB); [ "$o" = '{"ok":true,"score":1,"dup":false}' ] && ok "tap +1 answers at once" || bad "tap +1 answers at once ($o)"
+o=$(tap K4JLB); [[ $o == '{"ok":true,"score":1,"dup":false,"sv":'* ]] && ok "tap +1 answers at once" || bad "tap +1 answers at once ($o)"
 tap K4JLB >/dev/null; tap k4jlb >/dev/null
 [ "$(score K4JLB)" = 3 ] && ok "three taps = 3 (call sign in any case)" || bad "three taps = 3 ($(score K4JLB))"
-o=$(tap K4JLB -1); [ "$o" = '{"ok":true,"score":2,"dup":false}' ] && ok "minus takes one back" || bad "minus takes one back ($o)"
+o=$(tap K4JLB -1); [[ $o == '{"ok":true,"score":2,"dup":false,"sv":'* ]] && ok "minus takes one back" || bad "minus takes one back ($o)"
 tap W1AW >/dev/null; tap W1AW -1 >/dev/null; tap W1AW -1 >/dev/null
 [ "$(score W1AW)" = 0 ] && ok "never below 0" || bad "never below 0 ($(score W1AW))"
-o=$(tap 'not a call'); [ "$o" = '{"ok":false,"score":0,"dup":false}' ] && ok "not a call sign: nothing saved" || bad "not a call sign ($o)"
+o=$(tap 'not a call'); [[ $o == '{"ok":false,"score":0,"dup":false,'* ]] && ok "not a call sign: nothing saved" || bad "not a call sign ($o)"
 # 0.8.6: net control and a helper both tap for the same answer: counted once; a different station still counts;
 # after a take-back a new tap counts at once; the other screen is told (a 'trivia' change for the helper flash)
 later; o1=$(tapnow N4AA); o2=$(page index.php '' do=trivia call=N4AA d=1 ajax=1 src=helperscreen1)
@@ -89,7 +89,7 @@ v=$(php -r '$d = json_decode($argv[1], true); echo $d["trivia"] ?? "";' "$o")
 [[ $t == *'<th class="tvh">Trivia</th>'* ]] && ok "Trivia column on the live list" || bad "Trivia column on the live list"
 [[ $t == *'value="K4JLB"><button class="tv has"'*'<b>2</b>'* ]] && ok "score shown on the button" || bad "score shown on the button"
 [[ $t == *'class="tvm"'* ]] && ok "take-back button there" || bad "take-back button there"
-[[ $t != *'value="KB1WAIT"'* ]] && ok "no trivia button on a line not checked in yet" || bad "no trivia button on a waiting line"
+[[ $t != *'value="KB1WAIT"><button class="tv'* ]] && ok "no trivia button on a line not checked in yet" || bad "no trivia button on a waiting line"
 [[ $t == *'data-c="W7LNK"'* && $t != *'value="W7LNK"><button class="tv'* ]] && ok "linked but not checked in: no trivia button" || bad "linked but not checked in: no trivia button"
 [[ $t == *'<b>4</b> checked in'* ]] && ok "linked station not counted as checked in" || bad "linked station not counted as checked in"
 page index.php '' do=ci key=612345 call=W7LNK on=1 >/dev/null

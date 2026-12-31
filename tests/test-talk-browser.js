@@ -27,7 +27,7 @@ const tk = `${base}/live/${ID}.talk`;
 const talkNow = (...k) => fs.writeFileSync(tk, `${Math.floor(Date.now() / 1000)} 0${k.map(x => ' ' + x).join('')}\n`);
 
 const port = 18000 + Math.floor(Math.random() * 2000);
-const srv = spawn('php', ['-d', `session.save_path=${T}/sess`, '-S', `127.0.0.1:${port}`, '-t', path.join(T, 'root')], { stdio: 'ignore' });
+const srv = spawn('php', ['-d', `session.save_path=${T}/sess`, '-S', `127.0.0.1:${port}`, '-t', path.join(T, 'root')], { stdio: 'ignore', env: { ...process.env, PHP_CLI_SERVER_WORKERS: '12' } });
 const url = `http://127.0.0.1:${port}/net-logger/`;
 let fail = 0;
 const ok = (good, what) => { console.log((good ? 'ok   ' : 'FAIL ') + what); if (!good) fail = 1; };
@@ -70,9 +70,11 @@ const ok = (good, what) => { console.log((good ? 'ok   ' : 'FAIL ') + what); if 
     ok(/talking/.test(await row('KD4HZN')), 'EchoLink station talking: their line is green');
     ok(await p.evaluate(() => scrollY) === 0, 'page touched in the last 5 seconds: it does not move');
 
-    // the list redraws every 10 seconds: the mark stays on
+    // the list redraws when something changes: the mark stays on
     const keep = setInterval(() => talkNow('3999111'), 1000);
-    await p.waitForResponse(r => r.url().includes('part=table'), { timeout: 15000 }); await p.waitForTimeout(300);
+    const nf = fs.readdirSync(base + '/nets').filter(f => /^[0-9-]+\.json$/.test(f))[0], nj = JSON.parse(fs.readFileSync(`${base}/nets/${nf}`)); nj.sv = (nj.sv || 0) + 1;
+    setTimeout(() => fs.writeFileSync(`${base}/nets/${nf}`, JSON.stringify(nj)), 300);
+    await p.waitForResponse(async r => r.url().includes('part=sync') && r.ok() && (await r.text()).includes('"full"'), { timeout: 25000 }); await p.waitForTimeout(300);
     clearInterval(keep);
     ok(/talking.*TAG/.test(await row('KD4HZN')), 'mark kept after the list redraws');
 

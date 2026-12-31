@@ -78,7 +78,79 @@ function nl_session() {
     if (empty($_SESSION['csrf'])) $_SESSION['csrf'] = bin2hex(random_bytes(16));
 }
 
-function nl_logged_in() { nl_session(); return !empty($_SESSION['ok']); }
+function nl_logged_in() {
+    static $r = null;
+    if ($r !== null) return $r;
+    nl_session();
+    if (empty($_SESSION['ok'])) return $r = nl_guest_in();
+    if (!empty($_SESSION['guest'])) return $r = nl_guest_stays();
+    nl_host_seen();
+    return $r = true;
+}
+
+// ---------------------------------------------------------------- 0.8.27: a helper over Tailscale needs no password while someone is logged in
+// Someone who typed the password leaves a small mark, nets/.in-<id>, renewed while their page is open and removed
+// by Log out. While such a mark is fresh, a visitor who really comes in over this node's Tailscale is let in
+// without the password (a "guest"). A guest never leaves a mark, so a guest cannot keep the door open.
+const NL_HOST_FRESH = 600;     // the door is open this long after the last sign of someone who typed the password
+const NL_HOST_KEEP = 43200;    // marks older than 12 hours are thrown away
+function nl_host_file() { return NL_NETS . '/.in-' . substr(hash('sha256', (string)session_id()), 0, 24); }
+function nl_host_seen() {
+    $f = nl_host_file();
+    if (time() - (int)@filemtime($f) >= 30) @touch($f);
+}
+// seconds since anyone who typed the password (and did not log out) was last here, or null
+function nl_host_age() {
+    clearstatcache();
+    $best = null;
+    foreach (glob(NL_NETS . '/.in-*') ?: [] as $f) {
+        $a = time() - (int)@filemtime($f);
+        if ($a > NL_HOST_KEEP) { @unlink($f); continue; }
+        if ($best === null || $a < $best) $best = max(0, $a);
+    }
+    return $best;
+}
+function nl_is_ts_ip($ip) {   // Tailscale's own address ranges
+    $b = @inet_pton((string)$ip);
+    if ($b === false) return false;
+    if (strlen($b) === 16 && substr($b, 0, 12) === str_repeat("\0", 10) . "\xff\xff") $b = substr($b, 12);
+    if (strlen($b) === 4) return ord($b[0]) === 100 && (ord($b[1]) & 0xC0) === 64;   // 100.64.0.0/10
+    return substr($b, 0, 6) === "\xfd\x7a\x11\x5c\xa1\xe0";                        // fd7a:115c:a1e0::/48
+}
+// true only when this request came in on the node's Tailscale address, from a Tailscale address. The address
+// alone is not enough (some internet providers use 100.64.x.x too): it must sit on the Tailscale interface.
+// Through a proxy nobody can tell who is really asking, and a web page under some other name could be a trick
+// (DNS rebinding): both get the password form.
+function nl_over_tailscale() {
+    $me = (string)($_SERVER['SERVER_ADDR'] ?? ''); $you = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+    if (!nl_is_ts_ip($me) || !nl_is_ts_ip($you)) return false;
+    foreach (['HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP', 'HTTP_FORWARDED', 'HTTP_VIA'] as $k) if (!empty($_SERVER[$k])) return false;
+    $host = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
+    $host = $host !== '' && $host[0] === '[' ? substr($host, 1, max(0, (int)strpos($host, ']') - 1)) : preg_replace('/:[0-9]+$/', '', $host);
+    if ($host !== $me && !preg_match('/^[a-z0-9-]+$/', $host) && !preg_match('/^[a-z0-9.-]+\.ts\.net$/', $host)) return false;
+    $on = getenv('NL_TEST_TS_ADDR');   // for the tests only
+    if ($on !== false) return $on === $me;
+    if (!function_exists('net_get_interfaces')) return false;
+    foreach (net_get_interfaces() ?: [] as $name => $if)
+        if (strpos((string)$name, 'tailscale') === 0) foreach ($if['unicast'] ?? [] as $u)
+            if (isset($u['address']) && @inet_pton($u['address']) === @inet_pton($me)) return true;
+    return false;
+}
+function nl_door_open() { $a = nl_host_age(); return $a !== null && $a <= NL_HOST_FRESH && nl_over_tailscale(); }
+function nl_guest_in() {
+    if (!empty($_SESSION['noauto']) || !nl_door_open()) return false;   // noauto: they pressed Log out themselves
+    session_regenerate_id(true);
+    $_SESSION['ok'] = 1; $_SESSION['guest'] = 1;
+    return true;
+}
+// A guest who is in stays in while someone with the password is around. If that person only lost the connection
+// in the middle of a net, the helper can go on; if they pressed Log out, the helper is out too.
+function nl_guest_stays() {
+    $a = nl_host_age();
+    if (nl_over_tailscale() && $a !== null && ($a <= NL_HOST_FRESH || nl_active())) return true;
+    unset($_SESSION['ok'], $_SESSION['guest']);
+    return false;
+}
 
 function nl_try_login($pw) {
     nl_session();
@@ -86,7 +158,9 @@ function nl_try_login($pw) {
     if ($hash !== '' && password_verify((string)$pw, $hash)) {
         session_regenerate_id(true);
         $_SESSION['ok'] = 1;
+        unset($_SESSION['guest'], $_SESSION['noauto']);
         $_SESSION['csrf'] = bin2hex(random_bytes(16));
+        nl_host_seen();
         return true;
     }
     sleep(2);   // slows down anyone guessing
@@ -122,7 +196,7 @@ function nl_lock() {
     return $h;
 }
 
-function nl_save_net(array $n) {
+function nl_save_net(array &$n) {
     if (!preg_match(NL_ID_RE, $n['id'] ?? '')) return false;
     $n['sv'] = (int)($n['sv'] ?? 0) + 1;   // 0.8.25: goes up with every save, so the other screens know at once that the list changed
     $f = nl_net_file($n['id']);
@@ -650,7 +724,9 @@ function nl_note_change(array &$net, $call, $what) {
 }
 // what a screen needs to flash other people's changes: on/off, the newest change number, the recent changes
 function nl_sync_info(array $net) {
-    return ['on' => nl_sync_on(), 'rev' => (int)($net['rev'] ?? 0), 'sv' => (int)($net['sv'] ?? 0), 'chg' => array_values(is_array($net['chg'] ?? null) ? $net['chg'] : [])];
+    return ['on' => nl_sync_on(), 'rev' => (int)($net['rev'] ?? 0), 'sv' => (int)($net['sv'] ?? 0),
+            'ops' => array_slice(array_map('strval', array_keys(is_array($net['ops'] ?? null) ? $net['ops'] : [])), -40),   // 0.8.27: the taps already in this list
+            'chg' => array_values(is_array($net['chg'] ?? null) ? $net['chg'] : [])];
 }
 // One line per call sign for typed check-ins: the line already on the list for this call sign
 // (waiting, checked in, or checked out), or null. Call signs are compared the way the rest of the
@@ -662,6 +738,38 @@ function nl_find_walkin(array $net, $call) {
         return null; }
     foreach ($net['walkins'] ?? [] as $i => $w) if (nl_callsign($w['call'] ?? '') === $c) return $i;
     return null;
+}
+
+// 0.8.27: a line's number is its own for the whole net (w3 stays w3): it is not moved up when another line is
+// deleted, and a deleted line's number is never given to someone else. 'wn' = the next free number.
+function nl_next_line(array $net) {
+    $k = array_filter(array_keys($net['walkins'] ?? []), 'is_int');
+    return max((int)($net['wn'] ?? 0), $k ? max($k) + 1 : 0);
+}
+function nl_add_line(array &$net, array $w) {
+    $i = nl_next_line($net);
+    $net['walkins'][$i] = $w; $net['wn'] = $i + 1;
+    return $i;
+}
+function nl_drop_line(array &$net, $i) {
+    $net['wn'] = nl_next_line($net);
+    unset($net['walkins'][$i]);
+}
+// the typed-in line a tap is meant for: its number must still be there AND still have the call sign the person
+// saw. Otherwise null, and nobody else's line is touched. ($call '' = a page from before 0.8.27.)
+function nl_tapped_line(array $net, $key, $call) {
+    if (!preg_match('/^w([0-9]{1,6})$/', (string)$key, $m) || !isset($net['walkins'][(int)$m[1]])) return null;
+    $same = function ($s) { return nl_callsign($s) ?: strtoupper(trim((string)$s)); };
+    if ((string)$call !== '' && $same($call) !== $same($net['walkins'][(int)$m[1]]['call'] ?? '')) return null;
+    return (int)$m[1];
+}
+// 0.8.27: one short text that changes whenever the list would look different: a save, a station linking in or
+// out, a name found, a page setting. The time part redraws the minutes about every 20 seconds.
+function nl_list_sig(array $net) {
+    clearstatcache();
+    $st = function ($f) { $s = @stat($f); return $s ? $s['mtime'] . '.' . $s['size'] : '0'; };
+    return (int)($net['sv'] ?? 0) . '-' . substr(md5(implode('|', [$net['id'], $st(NL_LIVE . '/' . $net['id'] . '.events'), $st(NL_LIVE . '/' . $net['id'] . '.names'),
+        $st(NL_LOOKUP), $st(NL_NETS . '/settings.json'), $st(NL_REGFILE), intdiv(time(), 20)])), 0, 12);
 }
 
 function nl_clean($s, $max = 60) {

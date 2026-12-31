@@ -24,7 +24,7 @@ fs.writeFileSync(`${base}/nets/${ID}.json`, JSON.stringify({ id: ID, name: 'Sync
 fs.writeFileSync(`${base}/nets/active`, `${ID} 684973\n`);
 
 const port = 18000 + Math.floor(Math.random() * 2000);
-const srv = spawn('php', ['-d', `session.save_path=${T}/sess`, '-S', `127.0.0.1:${port}`, '-t', path.join(T, 'root')], { stdio: 'ignore' });
+const srv = spawn('php', ['-d', `session.save_path=${T}/sess`, '-S', `127.0.0.1:${port}`, '-t', path.join(T, 'root')], { stdio: 'ignore', env: { ...process.env, PHP_CLI_SERVER_WORKERS: '12' } });
 const url = `http://127.0.0.1:${port}/net-logger/`;
 let fail = 0;
 const ok = (good, what) => { console.log((good ? 'ok   ' : 'FAIL ') + what); if (!good) fail = 1; };
@@ -48,7 +48,7 @@ async function afterRefresh(p) {
 const row = (p, call) => p.$$eval(`#live tr[data-c="${call}"]`, t => t.length);
 async function addCall(p, call) {
   await p.fill('form.rf input[name=call]', call);
-  await Promise.all([p.waitForNavigation(), p.click('form.rf button')]);
+  await p.click('form.rf button'); await p.waitForTimeout(700);
 }
 
 (async () => {
@@ -74,8 +74,10 @@ async function addCall(p, call) {
     ok(await row(jerry, 'K7XYZ') === 1, 'same call sign typed on the other screen: still one line');
     ok((await jerry.textContent('body')).includes('K7XYZ was already checked in'), 'Jerry is told it was already checked in');
 
+    await jerry.waitForTimeout(6000);   // that note goes away first
+
     // 3. it works both ways: Jerry checks in a waiting line, it flashes on the helper's screen
-    await Promise.all([jerry.waitForNavigation(), jerry.click('#live tr[data-c="KB1WAIT"] button.ci')]);
+    await jerry.click('#live tr[data-c="KB1WAIT"] button.ci'); await jerry.waitForTimeout(500);
     const h3 = await afterRefresh(helper);
     ok(h3.flash.includes('KB1WAIT') && h3.note.includes('KB1WAIT Wade was checked in'), 'Jerry checks in KB1WAIT: it flashes on the helper\'s screen');
     const j3 = await afterRefresh(jerry);
@@ -85,6 +87,7 @@ async function addCall(p, call) {
     // and sits in the net box, right of "Net control"
     await helper.reload(); await helper.waitForTimeout(300);
     await helper.click('#live tr[data-c="KB1WAIT"] button.tv');
+    await jerry.evaluate(() => scrollTo(0, 0));
     const j5 = await afterRefresh(jerry);
     ok(j5.note.includes('KB1WAIT Wade was given a trivia point (now 1)'), 'trivia point from the helper: note says who and the score (' + j5.note + ')');
     ok(await jerry.evaluate(() => { const n = document.getElementById('syncnote'); return !!n.closest('.box.running') && getComputedStyle(n).position !== 'fixed'; }), 'blue note is in the net box');

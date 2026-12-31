@@ -88,7 +88,7 @@ php -r '$d = json_decode($argv[1], true); exit(isset($d["sync"]) && $d["sync"]["
 add sc K9NOJS '' >/dev/null
 [[ $(js 'end($n["chg"])[1]') == '"s'* ]] && ok "no browser id: the login's id is used" || bad "no browser id ($(js 'end($n["chg"])'))"
 o=$(page sa index.php '')
-[[ $o == *'id="live" data-net="'$ID'" data-sync="'* && $o == *'id="syncnote"'* ]] && ok "page carries the sync info and the note box" || bad "page carries the sync info"
+[[ $o == *'id="live" data-net="'$ID'" data-v="'*'" data-sync="'* && $o == *'id="syncnote"'* ]] && ok "page carries the sync info and the note box" || bad "page carries the sync info"
 
 # 9. a delete is noted; only the last 40 changes are kept
 wk=w$(js 'array_search("W1AW", array_column($n["walkins"], "call"))'); page sa index.php '' do=edit key=$wk remove=1 oldcall=W1AW src=$A >/dev/null

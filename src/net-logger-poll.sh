@@ -327,10 +327,11 @@ nap() { [ "$ONCE" = 1 ] && exit 0; sleep "$1"; }
 # 0.8.22: who is keyed up right now, from "rpt xnode": RPT_ALINKS lists the links straight to this node
 # as NAME + mode (T/R/C) + K (keyed) or U, and RPT_LINKS lists every node in the network, each straight
 # link followed by the nodes behind it. A straight link with nodes behind it is a hub: left out.
+net_set=""
 talk_step() {
   local node=$1 f=$2 raw l al="" ln="" rf=0 e x cur="" out=""
   local -a parts
-  local -A adj=() hub=() key=()
+  local -A adj=() hub=() key=() all=()
   raw=$("$AST" -rx "rpt xnode $node" 2>/dev/null) || { rm -f "$f"; return 0; }
   while IFS= read -r l; do
     l=${l//$'\r'/}
@@ -346,28 +347,35 @@ talk_step() {
     [[ $e =~ ^([0-9A-Za-z-]{1,20})([TRC])([KU])$ ]] || continue
     x=${BASH_REMATCH[1]}
     [ "$x" = "$node" ] && continue
-    adj[$x]=1
+    adj[$x]=1; [ "${BASH_REMATCH[2]}" = C ] && all[c$x]=1 || all[$x]=1
     [ "${BASH_REMATCH[2]}" != C ] && [ "${BASH_REMATCH[3]}" = K ] && key[$x]=1
   done
   IFS=',' read -r -a parts <<< "$ln"
   for e in "${parts[@]:1}"; do
     e=${e//[[:space:]]/}
-    [[ $e =~ ^[TRC]([0-9A-Za-z-]{1,20})$ ]] || continue
-    x=${BASH_REMATCH[1]}
+    [[ $e =~ ^([TRC])([0-9A-Za-z-]{1,20})$ ]] || continue
+    x=${BASH_REMATCH[2]}
+    [ "${BASH_REMATCH[1]}" = C ] && all[c$x]=1 || all[$x]=1
     if [ -n "${adj[$x]:-}" ]; then cur=$x
     elif [ -n "$cur" ] && [ "$x" != "$node" ]; then hub[$cur]=1
     fi
   done
   for x in "${!key[@]}"; do [ -z "${hub[$x]:-}" ] && out+=" $x"; done
+  # 0.8.27: every node in this answer (c = still connecting). When that changes, someone linked in or left (net_nap)
+  net_set="${!all[*]}"
   printf '%s %s%s\n' "$(date +%s)" "$rf" "$out" > "$f.tmp" && mv -f "$f.tmp" "$f"
 }
 # the wait between rounds while a net runs: a look at who is talking about every second
 net_nap() {
-  local node=$1 f=$2 i
+  local node=$1 f=$2 i was
   if [ "$TALK" = 0 ]; then rm -f "$f"; nap "$EVERY"; return; fi
   for ((i = 0; i < EVERY; i += TALK)); do
+    was=$net_set
     talk_step "$node" "$f"
     [ "$ONCE" = 1 ] && exit 0
+    # 0.8.27: the links changed since the last look: do the full look at who is linked now, not at the end
+    # of the 5 seconds, so a station that links in or leaves shows on the page about a second later
+    [ "$net_set" = "$was" ] || { [ "$i" -gt 0 ] || sleep "$TALK"; return 0; }
     sleep "$TALK"
   done
 }
