@@ -10,10 +10,13 @@
 - **Faster:** the logger looks twice a second who linked in (it was once). On a node with StumpyWare it
   also watches the small file StumpyWare writes the moment the links change. StumpyWare is only read.
 - **Your own trivia taps say so at the top too,** at once, in the same words the other screen gets.
+- **One box for one thing.** Tapping a blue trivia button again and again shows one box, with the seconds
+  that are really left, not two or three. The extra taps are not sent, so the score never flickers.
 - **Notices never cover each other,** and the list no longer moves down when one shows. More than one
   hang down over the boxes under them for those few seconds. On a phone they are at the top of the screen.
-- **A red "Left"** on the button when every connection of a station is gone, checked in or not. They stay on
-  the list, move to the bottom, and stay counted. When they come on again all is as before.
+- **A red "Left"** on the button when every connection of a station is gone, checked in, checked out or
+  neither. They stay on the list, move to the bottom, and stay counted. When they come on again they are a
+  new arrival: notice, beep and yellow line, and their button is what it was before.
 - **The Node column shows how they are on right now:** *web* goes away when the phone app does. The roster
   still lists every way they came in.
 

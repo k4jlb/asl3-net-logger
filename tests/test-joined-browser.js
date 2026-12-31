@@ -93,6 +93,13 @@ async function waitShown(p) { for (let i = 0; i < 60; i++) { const t = await sho
     ok(await look() === 'false none none', 'a redraw does not bring the yellow back');
     // your own trivia tap says so at the top at once, and the list does not move
     ok(/was given a trivia point \(now 1\)/.test(await p.textContent('#syncnote')), 'your own trivia tap: note at the top (' + await p.textContent('#syncnote') + ')');
+    // tapping the blue button again and again: one box, with the seconds really left, still one point
+    const boxes = () => p.evaluate(() => [...document.querySelectorAll('#syncnote .sn')].map(x => x.textContent));
+    for (let i = 0; i < 4; i++) { await p.click('#live tr[data-c="K4JLB"] button.tv'); await p.waitForTimeout(120); }
+    const secs = x => parseInt((x[0] || '').replace(/^.*once\. ([0-9]+) seconds? left\.$/, '$1'), 10);
+    const b1 = await boxes(); await p.waitForTimeout(1500); const b2 = await boxes();
+    ok(b1.length === 1 && b2.length === 1 && secs(b1) > 8 && secs(b1) <= 15 && secs(b2) < secs(b1), 'four more taps on the blue button: one box, and the seconds count down (' + b1.join(' | ') + ' / ' + b2.join(' | ') + ')');
+    ok(await p.textContent('#live tr[data-c="K4JLB"] button.tv b') === '1', 'and still 1 point');
     await p.waitForTimeout(6000);
     const at = () => p.evaluate(() => Math.round(document.querySelector('#live table').getBoundingClientRect().top + scrollY));
     const top0 = await at(), quick = await p.evaluate(() => { const b = [...document.querySelectorAll('#live button.tv:not(.recent)')][0]; b.click(); const n = document.getElementById('syncnote'); return !n.hidden && /trivia point/.test(n.textContent); });
@@ -186,7 +193,14 @@ async function waitShown(p) { for (let i = 0; i < 60; i++) { const t = await sho
     fs.appendFileSync(ev, `${T()} J 3999111\n`); await q.waitForTimeout(1200);
     ok(/^\u2713 In/.test(await btn('KD4HZN')) && await cnt() === c0, 'back on: the green check again, counted all along');
     ok((await calls()).indexOf('KD4HZN') < (await calls()).indexOf('W7LNK'), 'and back in their place, above who has left');
-    ok(await shown(q) === '', 'a checked-in station that comes back: no notice');
+    ok(/KD4HZN/.test(await shown(q)) && await q.evaluate(() => { const r = document.querySelector('#live tr[data-c="KD4HZN"]'); return r.classList.contains('flash') && /Back on/.test(r.textContent); }), 'a checked-in station that left and comes back: a new arrival again, notice and yellow line');
+    // checked out while linked, then gone (ChatGPT's finding): Left too, at the bottom; back on = Out again
+    await q.click('#live tr[data-c="KD4HZN"] button.ci'); await q.waitForTimeout(700);
+    ok(/^Out/.test(await btn('KD4HZN')), 'checked out while still linked: Out');
+    fs.appendFileSync(ev, `${T()} L 3999111\n`); await q.waitForTimeout(1200);
+    ok(await btn('KD4HZN') === 'Leftchecked out rgb(176, 48, 48)' && (await calls()).pop() === 'KD4HZN', 'then the link is gone: red Left, at the very bottom (' + await btn('KD4HZN') + ')');
+    await q.waitForTimeout(4500); fs.appendFileSync(ev, `${T()} J 3999111\n`); await q.waitForTimeout(1200);
+    ok(/^Out/.test(await btn('KD4HZN')) && /KD4HZN/.test(await shown(q)), 'back on: Out again as it was, with the notice');
     await q.click('#live tr[data-c="W7LNK"] button.ci'); await q.waitForTimeout(700);
     ok(/checked in/.test(await btn('W7LNK')) && +await cnt() === +c0 + 1, 'tapping Left checks them in (' + await btn('W7LNK') + ')');
     // the page is behind another window: the notice waits until someone looks

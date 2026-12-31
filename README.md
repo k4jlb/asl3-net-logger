@@ -31,7 +31,7 @@ What it does, in order:
 Fingerprint (sha256) of `install-net-logger.sh` 0.8.29:
 
 ```
-8709b60ff09fd5849e55e4c71d8351a3154b867424739d28c569486c56f0b272
+66dde6b251ac848ef7c07cb016c797f666219ccd0e41531b055ab16f1c40ab0d
 ```
 
 When it is done it prints the address of the page, for example
@@ -84,9 +84,9 @@ your secure address with `/net-logger/` on the end.
   seconds with a **Show line** button, and a short beep you can turn off. Their line stays in
   its place: bright yellow with a **Just in: tap Check in** tag for 5 seconds, then it fades
   (0.8.29). Blue **New** means first time ever; yellow **Just in** means they just arrived.
-- **Left** (0.8.29): when a linked station leaves, its button turns red and says **Left**, checked in
-  or not, and its line goes to the bottom of the list. It stays on the list and stays counted. When
-  they come on again the line goes back to its place.
+- **Left** (0.8.29): when a linked station leaves, its button turns red and says **Left**, checked in,
+  checked out or neither, and its line goes to the bottom of the list. It stays on the list and stays counted. When
+  they come on again the line goes back to its place, and they get the yellow notice again.
 - **Who is talking**: when a station linked straight to your node (AllStar or EchoLink) keys
   up, its line turns green with a **Talking** tag for 5 seconds, then the green fades out, and
   the page goes to their line if you have not touched the page for 5 seconds (**Go to who is

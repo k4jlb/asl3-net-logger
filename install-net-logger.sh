@@ -894,6 +894,7 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
             'name' => $pp[0], 'loc' => $pp[1] ?: $nm['loc'] ?: $pp[2], 'desc' => $nm['desc'],
             'in' => $first, 'out' => $on ? 0 : $last, 'mins' => (int)round($secs / 60),
             'lastin' => $vs[count($vs) - 1][0],   // when they last linked (a station can leave and come back)
+            'vs' => $vs, 'lo' => $on ? 0 : $last,   // every time they were on: [from, until or 0]; and when they left
             'visits' => count($vs), 'on' => $on, 'note' => '', 'hand' => false, 'ci' => !empty($edits[$st]['ci']),
             'via' => preg_match('/^3[0-9]{6}$/', $st) ? 'EchoLink' : (ctype_digit($st) ? $st : 'web'),
             'echolink' => (bool)preg_match('/^3[0-9]{6}$/', $st),
@@ -935,12 +936,12 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
     usort($rows, function ($a, $b) { return $a['in'] <=> $b['in'] ?: strcmp((string)$a['key'], (string)$b['key']); });
     foreach ($rows as &$x) { $x['key'] = (string)$x['key']; $x['keys'] = [$x['key']]; } unset($x);
     // newcomers: a call sign never seen in any earlier net (only when there is an earlier net to compare with)
-    // 0.8.29: every link that is on now and came after the net started, with the time it linked (K4JLB-W@1767202726).
+    // 0.8.29: every link that is on now and came after the net started, with the time it linked (K4JLB-W@1767202726.2 = their 2nd time on).
     // The page tells by this who just came on, also when that call sign has other links on, or was here before.
-    foreach ($rows as &$x) $x['lnk'] = !$x['hand'] && $x['on'] && $x['lastin'] > $start + NL_EVERY_GRACE ? [$x['key'] . '@' . $x['lastin']] : []; unset($x);
+    foreach ($rows as &$x) $x['lnk'] = !$x['hand'] && ($x['on'] || !empty($x['linked'])) && $x['lastin'] > $start + NL_EVERY_GRACE ? [$x['key'] . '@' . $x['lastin'] . '.' . $x['visits']] : []; unset($x);
     // how they are on right now: the links that are on, and RF when net control checked them in there ('act').
     // Empty = not on any more. 'via' stays the whole story for the roster: every way they came in.
-    foreach ($rows as &$x) $x['act'] = $x['hand'] ? ($x['ci'] ? [$x['via']] : []) : ($x['on'] || !empty($x['linked']) ? [$x['via']] : []); unset($x);
+    foreach ($rows as &$x) $x['act'] = $x['hand'] ? ($x['ci'] && empty($x['rfout']) ? [$x['via']] : []) : ($x['on'] || !empty($x['linked']) ? [$x['via']] : []); unset($x);
     $prev = $markNew ? nl_known(200, (int)$net['start']) : [];
     foreach ($rows as &$x) { $c = nl_callsign($x['call']); $x['new'] = $prev && $c !== '' && !isset($prev[$c]); } unset($x);
     if ($merge === null) $merge = !isset($net['merge']) || $net['merge'];   // one line per call sign unless switched off
@@ -949,13 +950,30 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
     // Only while the net runs. The page makes the line yellow for a few seconds when it first sees it (0.8.29).
     foreach ($rows as &$x)
         {
-        $x['justin'] = !$end && $x['lnk'] && !$x['ci'];
-        // 0.8.29 (Jerry's ask): linked before, and now every link of theirs is gone: the button is a red "Left", checked in
-        // or not. It goes back by itself when they come on again. (Checked in on RF too: still here.)
-        $x['gone'] = !$end && !$x['hand'] && !$x['act'] && empty($x['rfout']);
+        // Checked in (or out) already, then left, and now on again: a new arrival too (0.8.29, Jerry's ask)
+        $x['back'] = !$end && $x['ci'] && $x['lnk'] && nl_came_back($x);
+        $x['justin'] = !$end && $x['lnk'] && (!$x['ci'] || $x['back']);
+        // 0.8.29 (Jerry's ask): linked before, and now every link of theirs is gone: the button is a red "Left", checked in,
+        // checked out or neither. It goes back by itself when they come on again. (Checked in on RF too: still here.)
+        $x['gone'] = !$end && !$x['hand'] && !$x['act'];
     }
     unset($x);
     return ['rows' => $rows, 'gaps' => $gaps];
+}
+
+// Did this station come on again after every link of theirs was gone (the button said "Left")? Looks at the start of the
+// time they are on now: they were on before it, and nothing of theirs was on at that moment.
+function nl_came_back(array $x) {
+    if (array_intersect(['RF', 'by hand'], $x['act'])) return false;   // here on RF all along
+    $t = 0; foreach ($x['vs'] as $v) if (!$v[1] && ($t === 0 || $v[0] < $t)) $t = $v[0];   // the first of the links that are on now
+    if (!$t) return false;
+    do {   // another one was still on when that one started: go back to where the other one started
+        $more = false;
+        foreach ($x['vs'] as $v) if ($v[0] < $t && $v[1] > $t) { $t = $v[0]; $more = true; }
+    } while ($more);
+    $before = false;
+    foreach ($x['vs'] as $v) if ($v[1] && $v[1] <= $t && $v[0] < $t) $before = true;
+    return $before;
 }
 
 // One line per call sign: a station that came in on two nodes (or on a node and on RF) is shown once.
@@ -985,6 +1003,7 @@ function nl_merge_rows(array $rows) {
         $m['ci'] = $m['ci'] || $x['ci'];
         $m['lastin'] = max($m['lastin'], $x['lastin']);
         $m['lnk'] = array_merge($m['lnk'], $x['lnk']);
+        $m['vs'] = array_merge($m['vs'] ?? [], $x['vs'] ?? []); $m['lo'] = max($m['lo'] ?? 0, $x['lo'] ?? 0);
         $m['act'] = array_values(array_unique(array_merge($m['act'], $x['act'])));
         $m['new'] = !empty($m['new']) && !empty($x['new']);
         $m['echolink'] = $m['echolink'] && $x['echolink'];
@@ -1751,7 +1770,7 @@ function live_table(array $net) {
     if (nl_sort_mode() === 'name') $rows = nl_sort_by_name($rows);
     // 0.8.29 (Jerry's ask): whoever has left goes to the bottom, the newest at the very end; back on = back in their place
     $left = array_filter($rows, function ($x) { return $x['gone']; });
-    usort($left, function ($a, $b) { return $a['out'] <=> $b['out']; });
+    usort($left, function ($a, $b) { return $a['lo'] <=> $b['lo']; });
     $rows = array_merge(array_values(array_filter($rows, function ($x) { return !$x['gone']; })), $left);
     $on = 0; $ci = 0; $nw = 0; foreach ($rows as $x) { if ($x['on'] || !empty($x['linked'])) $on++; if ($x['ci']) $ci++; if (!empty($x['new'])) $nw++; }
     ob_start();
@@ -1779,14 +1798,15 @@ function live_table(array $net) {
         elseif ($x['hand'] && !empty($x['rfout'])) $cib = '<form method="post">' . $rft . '<button class="ci out" title="Checked out. Tap to check back in">Out<small>tap = back in</small></button></form>';
         elseif ($x['hand']) $cib = '<form method="post">' . $rft . '<input type="hidden" name="out" value="1"><button class="ci yes" title="Checked in. Tap to check out">&#10003; ' . $rfl . '<small>tap = out</small></button></form>';
         // 0.8.8: linked stations (EchoLink, AllStar, web) check out like RF once checked in
+        // 0.8.29: every connection of theirs is gone: a red "Left", whatever they were. A tap does what it did before
+        elseif ($x['gone'] && !empty($x['rfout'])) $cib = '<form method="post">' . $rfa . '<button class="ci out gone" title="Checked out, and has left (not linked any more). Tap to check back in">Left<small>checked out</small></button></form>';
         elseif ($x['ci'] && !empty($x['rfout'])) $cib = '<form method="post">' . $rfa . '<button class="ci out" title="Checked out. Tap to check back in">Out<small>tap = back in</small></button></form>';
-        // 0.8.29: every connection of theirs is gone: a red "Left". A tap does what it did before: checks them out, or in
         elseif ($x['ci'] && $x['gone']) $cib = '<form method="post">' . $rfa . '<input type="hidden" name="out" value="1"><button class="ci yes gone" title="Checked in, and has left (not linked any more). Tap to check out">Left<small>&#10003; checked in</small></button></form>';
         elseif ($x['gone']) $cib = '<form method="post">' . $tok . '<input type="hidden" name="on" value="1"><button class="ci gone" title="Has left (not linked any more), was not checked in. Tap to check in">Left<small>tap = check in</small></button></form>';
         elseif ($x['ci']) $cib = '<form method="post">' . $rfa . '<input type="hidden" name="out" value="1"><button class="ci yes" title="Checked in. Tap to check out">&#10003; In<small>tap = out</small></button></form>';
         else $cib = '<form method="post">' . $tok . '<input type="hidden" name="on" value="1"><button class="ci">Check in</button></form>';
         if (!empty($x['new'])) $call .= ' <span class="newtag">New</span>';
-        if (!empty($x['justin'])) $call .= ' <span class="justtag">Just in: tap Check in</span>';
+        if (!empty($x['justin'])) $call .= ' <span class="justtag">' . ($x['back'] ? 'Back on' : 'Just in: tap Check in') . '</span>';
         // a typed-in line with no name or town that was not asked about yet: the page looks it up in the background
         $lkk = ($x['hand'] && empty($x['lk']) && nl_callsign($x['call']) !== '' && ($x['name'] === '' || $x['loc'] === '')) ? implode(',', array_filter($x['keys'], function ($k) { return $k[0] === 'w'; })) : '';
         echo '<tr' . ($lkk !== '' ? ' data-lk="' . h($lkk) . '"' : '') . ' class="' . $cls . ($x['ci'] ? ' isci' : '') . (!empty($x['new']) ? ' isnew' : '') . (!empty($x['justin']) ? ' justin" data-n="' . h($x['name']) . '" data-v="' . h($newest($x['lnk'])) : '') . '" data-j="' . h(implode(',', $x['lnk'])) . '" data-k="' . h(implode(',', $x['keys'])) . '" data-c="' . h(strtoupper($x['call'])) . '"><td>' . $i . '</td><td>' . $cib . '</td><td>' . $call . ($x['note'] !== '' ? '<div class="note">' . h($x['note']) . '</div>' : '') . '</td>';
@@ -2363,8 +2383,8 @@ if ($net) { echo nl_chat_js(); ?>
     var c = o.b.call || o.b.oldcall || 'That station';
     if (j.why === 'gone') addNote(c + ': that line was changed or deleted on another screen, so your tap was not used. Look at the list and tap again.', false, 8000);
     else if (j.why === 'save') addNote(c + ' could not be saved. The node\'s disk may be full.', false, 10000);
-    else if (j.out) tvNote(c + ' is checked out, so no more trivia points. The points they have are kept.');
-    else if (j.dup) tvNote(c + ' already got that point (tapped in the last 15 seconds). Counted once. Wait 15 seconds for the next answer.');
+    else if (j.out) tvNote(c, c + ' is checked out, so no more trivia points. The points they have are kept.');
+    else if (j.dup) tvDup(c, 0);
     if (j.already) addNote(j.already + ' was already checked in. Nothing was added (one line per call sign).', false, 6000);
     if (j.reg) addNote(j.reg + ' is on My regulars now.', false, 6000);
     if (j.go && j.ok) { goCall = String(j.go).toUpperCase(); goWant = Date.now(); goNow(); }
@@ -2445,6 +2465,7 @@ if ($net) { echo nl_chat_js(); ?>
     if (p['do'] === 'trivia') {
       if (!p.d) p.d = '1';
       var tv = f.querySelector('button.tv');
+      if (p.d !== '-1' && tv.classList.contains('recent')) { tvDup(p.call, tv.tvEnd); return; }   // 0.8.29: still blue = that answer already counted; not sent again
       if (p.d === '-1' && !(parseInt(tv.textContent.replace(/[^0-9]/g, ''), 10) > 0)) return;   // already 0
       tv.classList.remove('pop'); void f.offsetWidth; if (p.d !== '-1') tv.classList.add('pop');
     }
@@ -2456,12 +2477,11 @@ if ($net) { echo nl_chat_js(); ?>
     if (p['do'] === 'edit') { ed.close(); }
     var o = { id: me.slice(0, 20) + '-' + t.toString(36) + '-' + (qNo++).toString(36) + Math.floor(Math.random() * 1e6).toString(36), at: t, b: p };
     // 0.8.29 (Jerry's ask): your own trivia tap says so at the top too, at once, in the same words as the other
-    // screen gets. (Not when the button is still blue: that point was already given, and the node says so.)
-    var again1 = p['do'] === 'trivia' && p.d !== '-1' && tv.classList.contains('recent');
+    // screen gets.
     q.push(o); keepQ(); show(o);
-    if (p['do'] === 'trivia' && !again1 && (!list.sync || list.sync.on)) {
+    if (p['do'] === 'trivia' && (!list.sync || list.sync.on)) {
       var w = p.d === '-1' ? 'untrivia' : 'trivia', x = who(plain(p.call), w);
-      myNote[o.id] = addNote(x[0] + ' ' + WHAT[w] + x[1], false, 6000);
+      myNote[o.id] = addNote(x[0] + ' ' + WHAT[w] + x[1], false, 6000, 'tv ' + plain(p.call));
     }
     send();
   });
@@ -2470,11 +2490,18 @@ if ($net) { echo nl_chat_js(); ?>
   function tvBlue() {
     live.querySelectorAll('button.tv.recent[data-left]').forEach(function (bt) {
       var s = parseInt(bt.getAttribute('data-left'), 10) || 0;
-      bt.removeAttribute('data-left');
+      bt.removeAttribute('data-left'); bt.tvEnd = Date.now() + s * 1000;
       setTimeout(function () { bt.classList.remove('recent'); }, s * 1000);
     });
   }
-  function tvNote(t) { addNote(t, false, 4000); }
+  function tvNote(c, t) { return addNote(t, false, 4000, 'tv ' + plain(c)); }
+  // one box, with the seconds that are really left, counting down
+  function tvDup(c, end) {
+    if (!end) live.querySelectorAll('tr[data-c]').forEach(function (tr) { var b = tr.querySelector('button.tv.recent'); if (b && plain(tr.getAttribute('data-c')) === plain(c)) end = b.tvEnd; });
+    function text() { var s = Math.ceil(((end || 0) - Date.now()) / 1000); return c + ' already got that point. Counted once.' + (s > 0 ? ' ' + s + (s === 1 ? ' second' : ' seconds') + ' left.' : ''); }
+    var d = tvNote(c, text());
+    d.count = setInterval(function () { if (d.parentNode) d.textContent = text(); else clearInterval(d.count); }, 250);
+  }
   document.addEventListener('submit', function (e) {   // every form on the page says which browser sent it
     var f = e.target; if (!f || (f.method || '').toLowerCase() !== 'post') return;
     var s = f.querySelector('input[name=src]');
@@ -2509,24 +2536,29 @@ if ($net) { echo nl_chat_js(); ?>
       if (c[3] !== 'del') flashUntil[c[2]] = Date.now() + 2200;
       if (c[3] === 'out') return;   // 0.8.25 (Jerry's ask): no note for a check-out; the line itself still shows it
       var w = who(c[2], c[3]);
-      said.push([w[0] + ' ' + (WHAT[c[3]] || 'was changed') + w[1], c[3] === 'in' || c[3] === 'add' || c[3] === 'undo']);
+      said.push([w[0] + ' ' + (WHAT[c[3]] || 'was changed') + w[1], c[3] === 'in' || c[3] === 'add' || c[3] === 'undo', /trivia/.test(c[3]) ? 'tv ' + c[2] : '']);
     });
     lastRev = s.rev;
     try { sessionStorage.setItem(revKey, String(lastRev)); } catch (e) {}
     applyFlash();
     if (said.length) {
-      said.slice(-3).forEach(function (x) { addNote(x[0], x[1], 6000); });   // 0.8.21: 6 seconds (was 4)
+      said.slice(-3).forEach(function (x) { addNote(x[0], x[1], 6000, x[2]); });   // 0.8.21: 6 seconds (was 4)
       setTimeout(applyFlash, 2300);   // take the outline off again
     }
   }
   // 0.8.25: each note has its own color (check-ins green, trivia points and the rest blue) and its own time on the
   // screen. Changes now come in one by one within a second, so a new note stands beside the last one, never over it.
-  function addNote(t, ci, ms) {
-    var n = document.getElementById('syncnote'), d = document.createElement('span');
-    d.className = 'sn' + (ci ? ' chk' : ''); d.textContent = t; n.appendChild(d);
+  // 0.8.29 (Jerry's ask): one box for one thing. The same note again (or, for trivia, the same station again: key)
+  // goes in the box that is already there, with its time started over.
+  function addNote(t, ci, ms, key) {
+    var n = document.getElementById('syncnote'), d = null;
+    key = key || t;
+    [].forEach.call(n.children, function (x) { if (x.noteKey === key) d = x; });
+    if (d) { clearTimeout(d.noteT); clearInterval(d.count); } else { d = document.createElement('span'); d.noteKey = key; n.appendChild(d); }
+    d.className = 'sn' + (ci ? ' chk' : ''); d.textContent = t;
     while (n.children.length > 3) n.removeChild(n.firstChild);   // the newest 3
     n.hidden = false; floatJoined();
-    setTimeout(function () { unNote(d); }, ms);
+    d.noteT = setTimeout(function () { unNote(d); }, ms);
     return d;
   }
   function unNote(d) { var n = document.getElementById('syncnote'); d.remove(); if (!n.firstChild) n.hidden = true; }
