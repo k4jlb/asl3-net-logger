@@ -80,15 +80,33 @@ async function waitShown(p) { for (let i = 0; i < 60; i++) { const t = await sho
     await p.click('#joined button.go'); await p.waitForTimeout(900);
     ok(await p.evaluate(() => { const r = document.querySelector('#live tr[data-c="KD4HZN"]').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), 'Show line: the page goes to their line');
     await p.evaluate(() => { document.body.style.paddingBottom = '3000px'; scrollTo(0, 2000); }); await p.waitForTimeout(200);
-    ok(await p.evaluate(() => { const j = document.getElementById('joined'), r = j.getBoundingClientRect(); return getComputedStyle(j).position === 'fixed' && r.top >= 0 && r.top < 40; }), 'scrolled down: notice floats at the top of the screen');
+    ok(await p.evaluate(() => { const j = document.getElementById('joined'), r = j.getBoundingClientRect(); return getComputedStyle(j.closest('.notes')).position === 'fixed' && r.top >= 0 && r.top < 40; }), 'scrolled down: notice floats at the top of the screen');
     await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(200);
-    ok(await p.evaluate(() => !document.getElementById('joined').classList.contains('float')), 'back at the top: notice in its usual place');
+    ok(await p.evaluate(() => !document.querySelector('.box.running .notes').classList.contains('float')), 'back at the top: notice in its usual place');
     await p.waitForTimeout(2000); ok(await shown(p) !== '', 'notice still up after 3 seconds'); await p.waitForTimeout(2300);
     ok(await shown(p) === '', 'notice gone after 5 seconds');
-    await p.waitForTimeout(500);
-    const t2 = await row();
-    ok(/justin/.test(t2) && !/flash/.test(t2), 'after 5 seconds: their line pale yellow until Check in (' + t2 + ')');
-    ok(await p.evaluate(() => /Just in: tap Check in/.test(document.querySelector('#live tr[data-c="KD4HZN"]').textContent)), 'tag says Just in: tap Check in');
+    // 0.8.29: the yellow and the tag fade away after 5 seconds (Show line above started them again)
+    await p.waitForTimeout(1700);
+    const look = () => p.evaluate(() => { const tr = document.querySelector('#live tr[data-c="KD4HZN"]'); return [tr.classList.contains('flash'), getComputedStyle(tr.querySelector('.justtag')).display, getComputedStyle(tr.cells[3]).boxShadow].join(' '); });
+    ok(await look() === 'false none none', 'after 5 seconds and the fade: no yellow and no tag on their line (' + await look() + ')');
+    await p.click('#live tr:not([data-c="KD4HZN"]) button.tv'); await p.waitForTimeout(500);   // the list is redrawn
+    ok(await look() === 'false none none', 'a redraw does not bring the yellow back');
+    // your own trivia tap says so at the top at once, and the list does not move
+    ok(/was given a trivia point \(now 1\)/.test(await p.textContent('#syncnote')), 'your own trivia tap: note at the top (' + await p.textContent('#syncnote') + ')');
+    await p.waitForTimeout(6000);
+    const at = () => p.evaluate(() => Math.round(document.querySelector('#live table').getBoundingClientRect().top + scrollY));
+    const top0 = await at(), quick = await p.evaluate(() => { const b = [...document.querySelectorAll('#live button.tv:not(.recent)')][0]; b.click(); const n = document.getElementById('syncnote'); return !n.hidden && /trivia point/.test(n.textContent); });
+    ok(quick, 'the note is there in the same instant as the tap');
+    ok(await at() === top0, 'the list does not move when a note shows');
+    // yellow and blue together, on a computer and on a phone scrolled down: one under the other, never over each other
+    await ph.evaluate(() => { document.body.style.paddingBottom = '3000px'; scrollTo(0, 2000); });
+    fs.appendFileSync(ev, `${Math.floor(Date.now() / 1000)} J 3999112\n`); fs.appendFileSync(nm, '3999112|KD4BTH\n');
+    await waitShown(ph); await ph.evaluate(() => document.querySelector('#live button.tvm:not(:disabled)').click()); await p.waitForTimeout(500);
+    const apart = q => q.evaluate(() => { const y = document.getElementById('joined').getBoundingClientRect(), b = document.getElementById('syncnote').getBoundingClientRect(); return y.height > 10 && b.height > 10 && b.top >= y.bottom && y.top >= 0 && b.bottom < innerHeight; });
+    ok(await apart(p), 'computer: yellow and blue notes at the same time do not cover each other');
+    ok(await apart(ph), 'phone scrolled down: yellow and blue notes at the same time do not cover each other');
+    ok(await at() === top0, 'two notes at once: the list still does not move');
+    await ph.evaluate(() => { document.body.style.paddingBottom = ''; scrollTo(0, 0); });
 
     // tapping Check in puts the line back in its place (no longer yellow)
     await p.click('#live tr[data-c="KD4HZN"] button.ci'); await p.waitForTimeout(500);
@@ -144,6 +162,39 @@ async function waitShown(p) { for (let i = 0; i < 60; i++) { const t = await sho
     await r.click('#live tr[data-c="N4AA"] button.ci'); await r.waitForTimeout(500);   // tap Out on a line
     await r.waitForTimeout(400);
     ok(/W4CHK just connected/.test(await shown(r)), 'connected just before a tap on Out: notice shows after the reload');
+
+    // 0.8.29: a call sign that already has another link on (W7LNK's node 612345) comes on with a phone app, leaves, and comes on again
+    const T = () => Math.floor(Date.now() / 1000);
+    for (const n of ['first', 'second']) {
+      fs.appendFileSync(ev, `${T()} J W7LNK-W\n`); await q.waitForTimeout(1000);
+      ok(/W7LNK/.test(await shown(q)) && await q.evaluate(() => document.querySelector('#live tr[data-c="W7LNK"]').classList.contains('flash')), n + ' time on with a second link: notice at the top and yellow line');
+      await q.waitForTimeout(5500);
+      fs.appendFileSync(ev, `${T()} L W7LNK-W\n`); await q.waitForTimeout(1200);
+      ok(await shown(q) === '', 'when that link leaves: no notice');
+      ok(await q.evaluate(() => { const r = document.querySelector('#live tr[data-c="W7LNK"]'); return r.cells[5].textContent === '612345' && /^Check in/.test(r.cells[1].textContent.trim()); }), 'and "web" is off the line; still on with the other node, so not Left');
+    }
+    // 0.8.29: every link gone: a red Left, checked in or not; back on = back to normal; a tap still checks them in
+    const btn = c => q.evaluate(c => { const b = document.querySelector('#live tr[data-c="' + c + '"] button.ci'); return b.textContent + ' ' + getComputedStyle(b).backgroundColor; }, c);
+    fs.appendFileSync(ev, `${T()} L 612345\n${T()} L 3999111\n`); await q.waitForTimeout(1200);
+    ok(await btn('W7LNK') === 'Lefttap = check in rgb(176, 48, 48)', 'left, was not checked in: red Left (' + await btn('W7LNK') + ')');
+    ok(await btn('KD4HZN') === 'Left\u2713 checked in rgb(176, 48, 48)', 'left, was checked in: red Left (' + await btn('KD4HZN') + ')');
+    const calls = () => q.evaluate(() => [...document.querySelectorAll('#live tr[data-c]')].map(r => r.dataset.c));
+    const low = await calls(), gone = await q.evaluate(() => [...document.querySelectorAll('#live tr[data-c]')].map(r => r.querySelector('button.gone') ? 'x' : '-').join(''));
+    ok(low.includes('W7LNK') && low.includes('KD4HZN') && /^-+x+$/.test(gone), 'who has left is still on the list, at the bottom (' + gone + ')');
+    const cnt = () => q.evaluate(() => document.querySelector('#live .count b').textContent);
+    const c0 = await cnt();
+    fs.appendFileSync(ev, `${T()} J 3999111\n`); await q.waitForTimeout(1200);
+    ok(/^\u2713 In/.test(await btn('KD4HZN')) && await cnt() === c0, 'back on: the green check again, counted all along');
+    ok((await calls()).indexOf('KD4HZN') < (await calls()).indexOf('W7LNK'), 'and back in their place, above who has left');
+    ok(await shown(q) === '', 'a checked-in station that comes back: no notice');
+    await q.click('#live tr[data-c="W7LNK"] button.ci'); await q.waitForTimeout(700);
+    ok(/checked in/.test(await btn('W7LNK')) && +await cnt() === +c0 + 1, 'tapping Left checks them in (' + await btn('W7LNK') + ')');
+    // the page is behind another window: the notice waits until someone looks
+    const hide = h => q.evaluate(h => { Object.defineProperty(document, 'hidden', { value: h, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, h);
+    await hide(true); fs.appendFileSync(ev, `${T()} J 3777888\n`); fs.appendFileSync(nm, '3777888|KE4HID\n'); await q.waitForTimeout(7000);
+    ok(await shown(q) === '', 'page not in front: the notice is not used up');
+    await hide(false); await q.waitForTimeout(100);
+    ok(/KE4HID just connected/.test(await shown(q)), 'page in front again: the notice shows');
   } catch (e) { console.log('FAIL ' + e.message); fail = 1; }
   await browser.close(); srv.kill(); fs.rmSync(T, { recursive: true, force: true });
   console.log(fail ? '\nSome notice tests FAILED.' : '\nAll notice tests passed.');

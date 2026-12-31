@@ -55,18 +55,20 @@ button.ci.out { background: #eef0f3; color: #4a5568; border: 1px solid #9aa3b0; 
 .list tr.rfout td { color: #6b7587; }
 .list tr.waiting td { background: #e9ecf0; color: #6b7587; }
 button.ci.yes, span.ci.yes { background: #e6f4ea; color: #1e6b3f; border: 1px solid #2e8b57; border-radius: 6px; display: inline-block; font-weight: 700; }
+button.ci.gone { background: #b03030; color: #fff; border: 1px solid #8f2222; border-radius: 6px; display: inline-block; font-weight: 700; }   /* 0.8.29: they left */
+button.ci.gone small { opacity: 1; }
 .list tr.isci td { font-weight: 600; }
 .list tr.isci .note, .list tr.isci .dim { font-weight: 400; }
 form.inl { display: inline; }
 .newtag { display: inline-block; background: #1565c0; color: #fff; font-size: .7em; font-weight: 700; padding: .1em .45em; border-radius: 4px; vertical-align: middle; }
 .list tr.isnew td:first-child { box-shadow: inset 5px 0 0 #1565c0; }   /* New: blue tag and a blue bar */
 .justtag { display: inline-block; background: #f2b705; color: #3d2e00; font-size: .7em; font-weight: 700; padding: .1em .45em; border-radius: 4px; vertical-align: middle; }
-.list tr.justin td { background: #fffae0; }   /* 0.8.21: paler (was #fff6c2), noticeable but not standing out */
-.list tr.justin td:first-child { box-shadow: inset 6px 0 0 #f2b705; }
-/* 0.8.21: the first 5 seconds: bright yellow with a gold edge all around, then pale yellow until Check in */
-.list tr.justin.flash td { background: #ffd84d; border-top: 3px solid #c99700; border-bottom: 3px solid #c99700; }
-.list tr.justin.flash td:first-child { border-left: 3px solid #c99700; }
-.list tr.justin.flash td:last-child { border-right: 3px solid #c99700; }
+/* 0.8.29: a station that just linked in: bright yellow with a gold edge for 5 seconds, then it fades out in 1.5 seconds */
+.list tr.justin:not(.flash) .justtag { display: none; }
+.list tr.justin.flash .justtag { animation: nljt 6.5s linear var(--jn, 0ms) 1 both; }
+@keyframes nljt { 0%, 77% { opacity: 1; } 100% { opacity: 0; } }
+.list tr.justin.flash td { animation: nljn 6.5s linear var(--jn, 0ms) 1 both; }
+@keyframes nljn { 0%, 77% { box-shadow: inset 0 3px 0 #c99700, inset 0 -3px 0 #c99700, inset 0 0 0 9999px #ffd84d; } 100% { box-shadow: inset 0 3px 0 transparent, inset 0 -3px 0 transparent, inset 0 0 0 9999px transparent; } }
 .newc { color: #1565c0; }
 .search { display: flex; gap: .5em; align-items: center; margin-bottom: .6em; }
 h2.sec { margin-top: 1.2em; }
@@ -126,12 +128,10 @@ button.tvm:disabled { opacity: .35; cursor: default; }
 /* 0.8.25: each note has its own color: check-ins green, trivia points and the rest blue */
 .syncnote .sn { flex: 1 1 auto; background: #1565c0; color: #fff; padding: .45em 1em; border-radius: 8px; }
 .syncnote .sn.chk { background: #2e8b57; }   /* 0.8.26: the same green as the Check in button (was orange) */
-.syncnote.float .sn { box-shadow: 0 2px 8px rgba(0,0,0,.3); }
 .syncnote[hidden] { display: none; }
 /* 0.8.21: in the net box, right of "Net control"; floats at the top of the screen when the net box is scrolled off */
 .box.running:has(.syncnote:not([hidden])) > p:first-of-type { flex: 0 1 auto; }
-.box.running .syncnote:not(.float) { font-size: 1.05rem; }
-.syncnote.float { position: fixed; top: .5em; left: 50%; transform: translateX(-50%); z-index: 50; max-width: 94vw; width: max-content; }
+.box.running .syncnote { font-size: 1.05rem; }
 /* the Start page button on the roster (the screen after End Net) */
 a.home { display: inline-block; background: #1f3a5f; color: #fff; padding: .55em 1.1em; border-radius: 6px; text-decoration: none; font-weight: 700; }
 /* 0.8.2: the net's box at the top is one short line; the settings sit right under it in neat columns; RF check-in has gold all around */
@@ -193,7 +193,6 @@ button.addreg { background: #fff8e1; color: #1d2330; border: 1px solid #c9a227; 
 .joined b { font-size: 1.15em; }
 .joined .ln { display: inline-block; background: #1d2330; color: #ffe680; font-size: .85em; font-weight: 700; padding: .05em .5em; border-radius: 6px; vertical-align: .1em; }   /* 0.8.21: the line number */
 .joined button.go { font-size: .8rem; padding: .35em .8em; background: #1d2330; color: #fff; }
-.joined.float { position: fixed !important; z-index: 60; top: .5rem !important; left: 50% !important; right: auto !important; transform: translateX(-50%) !important; max-width: calc(100% - 1rem) !important; width: max-content; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
 /* 0.8.22: who is talking (stations linked straight to the node only): green line with a tag (0.8.23: about 5 seconds, no bar) */
 /* 0.8.23: green 5 seconds, then it fades out in 1.5 seconds (the line goes back to its own color) */
 .list tr.talking td { animation: nltalk 6.5s linear var(--tk, 0ms) 1 both; }
@@ -237,7 +236,6 @@ header h1 { letter-spacing: .01em; }
 
 /* 0.8.24: "Not updating" (the page cannot reach the node): red, in the net box; floats at the top when that is off the screen */
 .offnote { background: #b03030; color: #fff; font-weight: 700; padding: .45em 1em; border-radius: 8px; text-align: center; }
-.offnote.float { position: fixed; top: .5rem; left: 50%; transform: translateX(-50%); z-index: 70; width: max-content; max-width: calc(100% - 1rem); box-shadow: 0 6px 20px rgba(0,0,0,.3); }
 @media print { .offnote { display: none; } }
 /* 0.8.26: End Net at the far right end of the settings line, well away from the Sort button */
 .settings .endnet { margin-left: auto; }
@@ -271,3 +269,19 @@ header h1 { letter-spacing: .01em; }
   .pair > .box { padding-top: .45em; padding-bottom: .45em; }
   .pair .rf p.dim, .pair .findbox p.dim { display: none; }
 }
+/* 0.8.29: the notes that come and go (yellow "just connected", trivia, check-ins) stand one under the other, the yellow one
+   first. Their place in the net box is always one note high. More than one hang down over the boxes under it for those few
+   seconds, so the list never moves while someone is about to tap a button. */
+.pops { position: relative; z-index: 4; height: 2.6rem; display: flex; flex-direction: column; gap: .3em; }
+.box.running .pops > * { flex: 0 0 auto; }
+.pops > [hidden] { display: none !important; }
+.pops .sn, .pops .joined { box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+.pops .joined { padding: .1em .8em; border-width: 2px; }
+.notes.float { position: fixed; z-index: 70; top: .5rem; left: .5rem; right: .5rem; pointer-events: none; }
+.notes.float .offnote, .pops .joined, .pops #chatpop { pointer-events: auto; }
+.pops .syncnote { pointer-events: none; }   /* a tap goes through to what is under it */
+.notes.float .pops, .pops #chatpop { position: static; height: auto; transform: none; max-width: none; width: auto; }
+@media (max-width: 700px) {   /* phone: at the top of the screen, also when the net box is on the screen */
+  .pops { position: fixed; z-index: 70; top: .5rem; left: .5rem; right: .5rem; height: auto; pointer-events: none; }
+}
+@media print { .pops { display: none; } }

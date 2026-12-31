@@ -342,15 +342,25 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
     usort($rows, function ($a, $b) { return $a['in'] <=> $b['in'] ?: strcmp((string)$a['key'], (string)$b['key']); });
     foreach ($rows as &$x) { $x['key'] = (string)$x['key']; $x['keys'] = [$x['key']]; } unset($x);
     // newcomers: a call sign never seen in any earlier net (only when there is an earlier net to compare with)
+    // 0.8.29: every link that is on now and came after the net started, with the time it linked (K4JLB-W@1767202726).
+    // The page tells by this who just came on, also when that call sign has other links on, or was here before.
+    foreach ($rows as &$x) $x['lnk'] = !$x['hand'] && $x['on'] && $x['lastin'] > $start + NL_EVERY_GRACE ? [$x['key'] . '@' . $x['lastin']] : []; unset($x);
+    // how they are on right now: the links that are on, and RF when net control checked them in there ('act').
+    // Empty = not on any more. 'via' stays the whole story for the roster: every way they came in.
+    foreach ($rows as &$x) $x['act'] = $x['hand'] ? ($x['ci'] ? [$x['via']] : []) : ($x['on'] || !empty($x['linked']) ? [$x['via']] : []); unset($x);
     $prev = $markNew ? nl_known(200, (int)$net['start']) : [];
     foreach ($rows as &$x) { $c = nl_callsign($x['call']); $x['new'] = $prev && $c !== '' && !isset($prev[$c]); } unset($x);
     if ($merge === null) $merge = !isset($net['merge']) || $net['merge'];   // one line per call sign unless switched off
     if ($merge) $rows = nl_merge_rows($rows);
     // "Just in": linked AFTER the net started (not there at Start Net), still linked, and not checked in yet.
-    // Only while the net runs. 0.8.21: no time limit any more: the line stays pale yellow at the top of the
-    // list until net control taps Check in (or the station unlinks).
+    // Only while the net runs. The page makes the line yellow for a few seconds when it first sees it (0.8.29).
     foreach ($rows as &$x)
-        $x['justin'] = !$end && !$x['hand'] && $x['on'] && !$x['ci'] && $x['lastin'] > $start + NL_EVERY_GRACE;
+        {
+        $x['justin'] = !$end && $x['lnk'] && !$x['ci'];
+        // 0.8.29 (Jerry's ask): linked before, and now every link of theirs is gone: the button is a red "Left", checked in
+        // or not. It goes back by itself when they come on again. (Checked in on RF too: still here.)
+        $x['gone'] = !$end && !$x['hand'] && !$x['act'] && empty($x['rfout']);
+    }
     unset($x);
     return ['rows' => $rows, 'gaps' => $gaps];
 }
@@ -381,6 +391,8 @@ function nl_merge_rows(array $rows) {
         $m['hand'] = $m['hand'] && $x['hand'];
         $m['ci'] = $m['ci'] || $x['ci'];
         $m['lastin'] = max($m['lastin'], $x['lastin']);
+        $m['lnk'] = array_merge($m['lnk'], $x['lnk']);
+        $m['act'] = array_values(array_unique(array_merge($m['act'], $x['act'])));
         $m['new'] = !empty($m['new']) && !empty($x['new']);
         $m['echolink'] = $m['echolink'] && $x['echolink'];
         unset($m);

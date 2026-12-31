@@ -39,7 +39,7 @@
 #                             (the node or this service was restarted)
 #
 #  Who is talking (0.8.22): while a net runs it also asks "rpt xnode" about
-#  once a second and writes /var/lib/net-logger/live/<net id>.talk, one line:
+#  twice a second and writes /var/lib/net-logger/live/<net id>.talk, one line:
 #    <epoch> <rf 0|1> <node> <node> ...
 #  the stations linked STRAIGHT to the node that are keyed up right now. A
 #  link with other nodes behind it (a hub) is never listed: the node cannot
@@ -52,7 +52,10 @@ umask 027
 BASE=${NL_BASE:-/var/lib/net-logger}
 AST=${NL_ASTERISK:-/usr/sbin/asterisk}
 EVERY=${NL_EVERY:-5}          # seconds between rounds while a net runs
-TALK=${NL_TALK:-1}            # 0.8.22: seconds between looks at who is talking (0 = do not look)
+TALK=${NL_TALK:-0.5}          # 0.8.22: seconds between looks at who is talking and who linked in (0 = do not look; 0.8.29: half a second, was 1)
+# 0.8.29: a node with StumpyWare: its own watcher (one open line to Asterisk) writes this small file the moment the links
+# change. When it changes, the links are looked at right away. Only read, never needed: without it the half second counts.
+SWLINKS=${NL_SWLINKS:-/run/connect-lookup/links.txt}
 IDLE=${NL_IDLE:-5}            # seconds between looks when no net runs
 ONCE=${NL_ONCE:-0}            # tests only: do one round, then stop
 ACTIVE=$BASE/nets/active
@@ -365,20 +368,37 @@ talk_step() {
   net_set="${!all[*]}"
   printf '%s %s%s\n' "$(date +%s)" "$rf" "$out" > "$f.tmp" && mv -f "$f.tmp" "$f"
 }
-# the wait between rounds while a net runs: a look at who is talking about every second
+# the wait between rounds while a net runs: a look at who is talking twice a second
 net_nap() {
-  local node=$1 f=$2 i was
+  local node=$1 f=$2 end=$((SECONDS + EVERY)) was first=1
   if [ "$TALK" = 0 ]; then rm -f "$f"; nap "$EVERY"; return; fi
-  for ((i = 0; i < EVERY; i += TALK)); do
+  while :; do
     was=$net_set
     talk_step "$node" "$f"
     [ "$ONCE" = 1 ] && exit 0
     # 0.8.27: the links changed since the last look: do the full look at who is linked now, not at the end
-    # of the 5 seconds, so a station that links in or leaves shows on the page about a second later
-    [ "$net_set" = "$was" ] || { [ "$i" -gt 0 ] || sleep "$TALK"; return 0; }
-    sleep "$TALK"
+    # of the 5 seconds, so a station that links in or leaves shows on the page at once
+    [ "$net_set" = "$was" ] || { [ "$first" = 0 ] || sleep 0.2; return 0; }
+    first=0
+    [ "$SECONDS" -lt "$end" ] || return 0
+    quick_wait || return 0
   done
 }
+# 0.8.29: wait TALK seconds, but stop at once (1) when StumpyWare's list of links changes. Looks 10 times a second with
+# bash's own tools (no program is started).
+WFD=""; { exec {WFD}<> <(:); } 2>/dev/null || WFD=""
+sw_now() { SW=""; [ -r "$SWLINKS" ] && SW=$(<"$SWLINKS"); } 2>/dev/null
+quick_wait() {
+  local was i n=5
+  if [ -z "$WFD" ] || [ "$TALK" != 0.5 ] || [ ! -r "$SWLINKS" ]; then sleep "$TALK"; return 0; fi
+  for ((i = 0; i < n; i++)); do
+    read -r -t 0.1 -u "$WFD" _
+    was=$SW_SEEN; sw_now; SW_SEEN=$SW
+    [ "$SW" = "$was" ] || [ -z "$SW" ] || return 1
+  done
+  return 0
+}
+SW_SEEN=""
 
 want_past
 

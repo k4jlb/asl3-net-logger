@@ -135,3 +135,8 @@ errors, and changes nothing on the machine. It never goes online.
   overwrites a file it did not make.
 - Commands in docs go in their own code box, one per box. Undo or later-only boxes get a
   bold **DO NOT RUN NOW** line above them.
+
+0.8.29: `data-j` on a line holds its links that are on and came after the net started, each with its time
+(`K4JLB-W@1767202726`); the page tells by that who just came on. `act` in a roster row = the ways they are on
+right now, `gone` = every link gone. The poller reads StumpyWare's `/run/connect-lookup/links.txt` (never
+writes it) as a hint to look at once; without it the half-second look counts. Tests: test-joined-browser.js.
