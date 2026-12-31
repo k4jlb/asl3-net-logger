@@ -651,79 +651,7 @@ function nl_session() {
     if (empty($_SESSION['csrf'])) $_SESSION['csrf'] = bin2hex(random_bytes(16));
 }
 
-function nl_logged_in() {
-    static $r = null;
-    if ($r !== null) return $r;
-    nl_session();
-    if (empty($_SESSION['ok'])) return $r = nl_guest_in();
-    if (!empty($_SESSION['guest'])) return $r = nl_guest_stays();
-    nl_host_seen();
-    return $r = true;
-}
-
-// ---------------------------------------------------------------- 0.8.27: a helper over Tailscale needs no password while someone is logged in
-// Someone who typed the password leaves a small mark, nets/.in-<id>, renewed while their page is open and removed
-// by Log out. While such a mark is fresh, a visitor who really comes in over this node's Tailscale is let in
-// without the password (a "guest"). A guest never leaves a mark, so a guest cannot keep the door open.
-const NL_HOST_FRESH = 600;     // the door is open this long after the last sign of someone who typed the password
-const NL_HOST_KEEP = 43200;    // marks older than 12 hours are thrown away
-function nl_host_file() { return NL_NETS . '/.in-' . substr(hash('sha256', (string)session_id()), 0, 24); }
-function nl_host_seen() {
-    $f = nl_host_file();
-    if (time() - (int)@filemtime($f) >= 30) @touch($f);
-}
-// seconds since anyone who typed the password (and did not log out) was last here, or null
-function nl_host_age() {
-    clearstatcache();
-    $best = null;
-    foreach (glob(NL_NETS . '/.in-*') ?: [] as $f) {
-        $a = time() - (int)@filemtime($f);
-        if ($a > NL_HOST_KEEP) { @unlink($f); continue; }
-        if ($best === null || $a < $best) $best = max(0, $a);
-    }
-    return $best;
-}
-function nl_is_ts_ip($ip) {   // Tailscale's own address ranges
-    $b = @inet_pton((string)$ip);
-    if ($b === false) return false;
-    if (strlen($b) === 16 && substr($b, 0, 12) === str_repeat("\0", 10) . "\xff\xff") $b = substr($b, 12);
-    if (strlen($b) === 4) return ord($b[0]) === 100 && (ord($b[1]) & 0xC0) === 64;   // 100.64.0.0/10
-    return substr($b, 0, 6) === "\xfd\x7a\x11\x5c\xa1\xe0";                        // fd7a:115c:a1e0::/48
-}
-// true only when this request came in on the node's Tailscale address, from a Tailscale address. The address
-// alone is not enough (some internet providers use 100.64.x.x too): it must sit on the Tailscale interface.
-// Through a proxy nobody can tell who is really asking, and a web page under some other name could be a trick
-// (DNS rebinding): both get the password form.
-function nl_over_tailscale() {
-    $me = (string)($_SERVER['SERVER_ADDR'] ?? ''); $you = (string)($_SERVER['REMOTE_ADDR'] ?? '');
-    if (!nl_is_ts_ip($me) || !nl_is_ts_ip($you)) return false;
-    foreach (['HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP', 'HTTP_FORWARDED', 'HTTP_VIA'] as $k) if (!empty($_SERVER[$k])) return false;
-    $host = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
-    $host = $host !== '' && $host[0] === '[' ? substr($host, 1, max(0, (int)strpos($host, ']') - 1)) : preg_replace('/:[0-9]+$/', '', $host);
-    if ($host !== $me && !preg_match('/^[a-z0-9-]+$/', $host) && !preg_match('/^[a-z0-9.-]+\.ts\.net$/', $host)) return false;
-    $on = getenv('NL_TEST_TS_ADDR');   // for the tests only
-    if ($on !== false) return $on === $me;
-    if (!function_exists('net_get_interfaces')) return false;
-    foreach (net_get_interfaces() ?: [] as $name => $if)
-        if (strpos((string)$name, 'tailscale') === 0) foreach ($if['unicast'] ?? [] as $u)
-            if (isset($u['address']) && @inet_pton($u['address']) === @inet_pton($me)) return true;
-    return false;
-}
-function nl_door_open() { $a = nl_host_age(); return $a !== null && $a <= NL_HOST_FRESH && nl_over_tailscale(); }
-function nl_guest_in() {
-    if (!empty($_SESSION['noauto']) || !nl_door_open()) return false;   // noauto: they pressed Log out themselves
-    session_regenerate_id(true);
-    $_SESSION['ok'] = 1; $_SESSION['guest'] = 1;
-    return true;
-}
-// A guest who is in stays in while someone with the password is around. If that person only lost the connection
-// in the middle of a net, the helper can go on; if they pressed Log out, the helper is out too.
-function nl_guest_stays() {
-    $a = nl_host_age();
-    if (nl_over_tailscale() && $a !== null && ($a <= NL_HOST_FRESH || nl_active())) return true;
-    unset($_SESSION['ok'], $_SESSION['guest']);
-    return false;
-}
+function nl_logged_in() { nl_session(); return !empty($_SESSION['ok']); }
 
 function nl_try_login($pw) {
     nl_session();
@@ -731,9 +659,7 @@ function nl_try_login($pw) {
     if ($hash !== '' && password_verify((string)$pw, $hash)) {
         session_regenerate_id(true);
         $_SESSION['ok'] = 1;
-        unset($_SESSION['guest'], $_SESSION['noauto']);
         $_SESSION['csrf'] = bin2hex(random_bytes(16));
-        nl_host_seen();
         return true;
     }
     sleep(2);   // slows down anyone guessing
@@ -759,7 +685,21 @@ function nl_load_net($id) {
     $f = nl_net_file($id);
     if (!is_readable($f)) return null;
     $n = json_decode((string)@file_get_contents($f), true);
-    return is_array($n) ? $n : null;
+    if (!is_array($n)) return null;
+    // 0.8.27: in the file the lines stand one after the other, each with its own permanent number "n". Here they are
+    // put under that number. (Lines from an older version have none: they get their place, or the next free number.)
+    $w = is_array($n['walkins'] ?? null) ? $n['walkins'] : []; $by = []; $new = [];
+    $next = (int)($n['wn'] ?? 0);
+    foreach ($w as $x) if (is_array($x) && isset($x['n'])) $next = max($next, (int)$x['n'] + 1);
+    foreach ($w as $i => $x) {
+        if (!is_array($x)) continue;
+        if (isset($x['n']) && !isset($by[(int)$x['n']])) $k = (int)$x['n'];
+        else $k = $next ? $next++ : null;
+        if ($k === null) $new[(int)$i] = $x; else $by[$k] = $x;
+    }
+    $n['walkins'] = $by ?: $new;
+    if ($next) $n['wn'] = $next;
+    return $n;
 }
 
 // one change to the nets at a time (released when the request ends)
@@ -769,14 +709,19 @@ function nl_lock() {
     return $h;
 }
 
-function nl_save_net(array &$n) {
+// $quiet: nothing on the list changed (only a tap's id is kept), so the other screens need not redraw
+function nl_save_net(array &$n, $quiet = false) {
     if (!preg_match(NL_ID_RE, $n['id'] ?? '')) return false;
-    $n['sv'] = (int)($n['sv'] ?? 0) + 1;   // 0.8.25: goes up with every save, so the other screens know at once that the list changed
+    if (!$quiet) $n['sv'] = (int)($n['sv'] ?? 0) + 1;   // 0.8.25: goes up with every save, so the other screens know at once that the list changed
     $f = nl_net_file($n['id']);
     $tmp = $f . '.tmp' . getmypid();
     // 0.8.24: never put an empty or half-written file in place of a good one (before, one badly stored letter
     // made the whole net unreadable, and the empty result was saved over it)
-    $j = json_encode($n, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+    // the lines are written one after the other (0, 1, 2 ...) with their number in "n", so 0.8.26 and older, which
+    // find a line by its place, stay right when someone goes back to them in the middle of a net
+    $f0 = $n; $f0['walkins'] = [];
+    foreach ($n['walkins'] ?? [] as $i => $w) if (is_array($w)) $f0['walkins'][] = ['n' => (int)$i] + array_diff_key($w, ['n' => 1]);
+    $j = json_encode($f0, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
     if (!is_string($j) || $j === '') return false;
     if (@file_put_contents($tmp, $j) !== strlen($j)) { @unlink($tmp); return false; }
     return @rename($tmp, $f);
@@ -1522,8 +1467,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
     if (!nl_try_login($_POST['pw'] ?? '')) $msg = 'Wrong password.';
     else { header('Location: ./'); exit; }
 } elseif ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'logout' && nl_logged_in() && nl_csrf_ok()) {
-    if (empty($_SESSION['guest'])) @unlink(nl_host_file());   // the no-password door for Tailscale helpers closes too
-    $_SESSION = ['noauto' => 1]; session_regenerate_id(true);
+    $_SESSION = []; session_destroy();
     header('Location: ./'); exit;
 } elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // 0.8.27: Check in, Out, Add, trivia and Edit are sent in the background (ajax=1). Every tap has its own id
@@ -1540,15 +1484,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
     $lock = nl_lock();   // one change at a time, so a background lookup and an Add never overwrite each other
     $do = $_POST['do'] ?? '';
     // the end of every tap: save (with the tap's id in the same save), then answer the page or go back to it
-    $fin = function (array &$net, array $r = [], $url = './', $save = true) use ($ajax, $op, $say) {
+    $fin = function (array &$net, array $r = [], $url = './', $changed = true, $again = false) use ($ajax, $op, $say) {
         $r += ['ok' => true];
-        if ($save) {
+        // 0.8.27: a tap that changed nothing (not counted, line gone) is remembered too: when its answer gets lost and it
+        // is sent again later, it must not count then
+        if ($changed || ($op !== '' && !$again)) {
             if ($op !== '') {
                 $ops = array_filter(is_array($net['ops'] ?? null) ? $net['ops'] : [], function ($o) { return is_array($o) && time() - (int)($o[0] ?? 0) < 600; });
                 $ops[$op] = [time(), $r];
                 $net['ops'] = array_slice($ops, -300, null, true);
             }
-            if (!nl_save_net($net)) $r = ['ok' => false, 'why' => 'save'];
+            if (!nl_save_net($net, !$changed)) $r = ['ok' => false, 'why' => 'save'];
         }
         if ($ajax) $say($r + ['sv' => (int)($net['sv'] ?? 0)]);
         header('Location: ' . $url); exit;
@@ -1591,7 +1537,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
             elseif (!is_file(nl_net_file($id)) || !@unlink(nl_net_file($id))) $msg = 'Could not delete that net.';
             else { header('Location: ./'); exit; }
         } elseif ($act && ($net = nl_load_net($act[0]))) {
-            if ($op !== '' && isset($net['ops'][$op][1])) $fin($net, (array)$net['ops'][$op][1] + ['again' => true], './', false);   // this tap is already in
+            if ($op !== '' && isset($net['ops'][$op][1])) $fin($net, (array)$net['ops'][$op][1] + ['again' => true], './', false, true);   // this tap is already in
             if ($do === 'end') {
                 $net['end'] = time();
                 unset($net['summary'], $net['ops']);
@@ -1757,7 +1703,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
     }
 }
 
-if (isset($_GET['in']) && !empty($_SESSION['noauto'])) { unset($_SESSION['noauto']); header('Location: ./'); exit; }
 $in = nl_logged_in();
 $act = $in ? nl_active() : null;
 $net = $act ? nl_load_net($act[0]) : null;
@@ -1893,7 +1838,6 @@ $tok = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf'] ?? '') .
 if (!$in) {
     echo '<form method="post" class="box"><h2>Log in</h2><input type="hidden" name="do" value="login">';
     echo '<label>Password <input type="password" name="pw" autofocus autocomplete="current-password"></label> <button>Log in</button></form>';
-    if (!empty($_SESSION['noauto']) && nl_door_open()) echo '<p class="box"><a href="./?in=1">Come in without the password</a> (you are on Tailscale and net control is logged in)</p>';
 } elseif ($net) {
     $mins = (int)floor((time() - $net['start']) / 60);
     // the page settings. 0.8.23: one thin line in small print at the very top (Jerry's pick), so the net box,
@@ -2410,7 +2354,13 @@ if ($net) { ?>
     new FormData(f).forEach(function (v, k) { p[k] = String(v); });
     if (btn && btn.name) p[btn.name] = btn.value;
     if (p['do'] === 'end' && q.length) { e.preventDefault(); addNote('Still sending your last tap. Press End Net again in a moment.', false, 6000); return; }
-    if (['walkin', 'rfout', 'ci', 'trivia', 'edit'].indexOf(p['do']) < 0) return;
+    if (['walkin', 'rfout', 'ci', 'trivia', 'edit'].indexOf(p['do']) < 0) {
+      // End Net, a setting or Log out: the browser is on its way to the next page. The waiting request must not answer
+      // "the net has ended" now and reload this page instead of the roster. (Still here after 15 seconds: go on.)
+      leaving = true; clearTimeout(again); drop();
+      setTimeout(function () { leaving = false; ask(); send(); }, 15000);
+      return;
+    }
     e.preventDefault();
     delete p.csrf; delete p.src; delete p.net;
     var t = Date.now();

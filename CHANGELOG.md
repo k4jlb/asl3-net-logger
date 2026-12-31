@@ -18,8 +18,6 @@ Made for two people on one net over the internet: faster both ways, and no lost 
   net, and the node checks the call sign too. A tap for a net that has ended is never put in the
   next one.
 - **The list is not redrawn while your finger is on it**, so that tap still counts.
-- **A helper on your Tailscale needs no password while you are logged in.** See *Who can use the
-  page* in the README. Without anyone logged in, the password is needed as before.
 - **A wrong password no longer holds up everyone else's taps** for 2 seconds.
 - The red "Not updating" note comes after about 15 seconds (it was 25).
 - **No accidental check-outs.** A nervous double tap on Check in counts as one tap. And when both of

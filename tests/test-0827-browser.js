@@ -161,6 +161,7 @@ const parts = {
   async ended(a, b) {
     await b.context().setOffline(true); await b.click(L(3) + 'button.ci'); await b.waitForTimeout(300);
     a.on('dialog', d => d.accept()); await Promise.all([a.waitForNavigation(), a.click('button.end')]);
+    ok(a.url().includes('roster.php'), 'End Net: the roster opens');
     const n2 = '20261211-190000', x = net(); fs.writeFileSync(`${base}/nets/${n2}.json`, JSON.stringify({ ...x, id: n2, name: 'Next Net', end: undefined, summary: undefined })); fs.writeFileSync(`${base}/nets/active`, `${n2} 684973\n`);
     await b.context().setOffline(false);
     ok(await until(async () => /That net has ended\. This tap was still waiting and not used: KB1DX/.test(await b.textContent('body').catch(() => '')), 8000), 'net ended while a tap was waiting: the page says it was not used');

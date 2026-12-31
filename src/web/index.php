@@ -40,8 +40,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
     if (!nl_try_login($_POST['pw'] ?? '')) $msg = 'Wrong password.';
     else { header('Location: ./'); exit; }
 } elseif ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'logout' && nl_logged_in() && nl_csrf_ok()) {
-    if (empty($_SESSION['guest'])) @unlink(nl_host_file());   // the no-password door for Tailscale helpers closes too
-    $_SESSION = ['noauto' => 1]; session_regenerate_id(true);
+    $_SESSION = []; session_destroy();
     header('Location: ./'); exit;
 } elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // 0.8.27: Check in, Out, Add, trivia and Edit are sent in the background (ajax=1). Every tap has its own id
@@ -58,15 +57,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
     $lock = nl_lock();   // one change at a time, so a background lookup and an Add never overwrite each other
     $do = $_POST['do'] ?? '';
     // the end of every tap: save (with the tap's id in the same save), then answer the page or go back to it
-    $fin = function (array &$net, array $r = [], $url = './', $save = true) use ($ajax, $op, $say) {
+    $fin = function (array &$net, array $r = [], $url = './', $changed = true, $again = false) use ($ajax, $op, $say) {
         $r += ['ok' => true];
-        if ($save) {
+        // 0.8.27: a tap that changed nothing (not counted, line gone) is remembered too: when its answer gets lost and it
+        // is sent again later, it must not count then
+        if ($changed || ($op !== '' && !$again)) {
             if ($op !== '') {
                 $ops = array_filter(is_array($net['ops'] ?? null) ? $net['ops'] : [], function ($o) { return is_array($o) && time() - (int)($o[0] ?? 0) < 600; });
                 $ops[$op] = [time(), $r];
                 $net['ops'] = array_slice($ops, -300, null, true);
             }
-            if (!nl_save_net($net)) $r = ['ok' => false, 'why' => 'save'];
+            if (!nl_save_net($net, !$changed)) $r = ['ok' => false, 'why' => 'save'];
         }
         if ($ajax) $say($r + ['sv' => (int)($net['sv'] ?? 0)]);
         header('Location: ' . $url); exit;
@@ -109,7 +110,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
             elseif (!is_file(nl_net_file($id)) || !@unlink(nl_net_file($id))) $msg = 'Could not delete that net.';
             else { header('Location: ./'); exit; }
         } elseif ($act && ($net = nl_load_net($act[0]))) {
-            if ($op !== '' && isset($net['ops'][$op][1])) $fin($net, (array)$net['ops'][$op][1] + ['again' => true], './', false);   // this tap is already in
+            if ($op !== '' && isset($net['ops'][$op][1])) $fin($net, (array)$net['ops'][$op][1] + ['again' => true], './', false, true);   // this tap is already in
             if ($do === 'end') {
                 $net['end'] = time();
                 unset($net['summary'], $net['ops']);
@@ -275,7 +276,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
     }
 }
 
-if (isset($_GET['in']) && !empty($_SESSION['noauto'])) { unset($_SESSION['noauto']); header('Location: ./'); exit; }
 $in = nl_logged_in();
 $act = $in ? nl_active() : null;
 $net = $act ? nl_load_net($act[0]) : null;
@@ -411,7 +411,6 @@ $tok = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf'] ?? '') .
 if (!$in) {
     echo '<form method="post" class="box"><h2>Log in</h2><input type="hidden" name="do" value="login">';
     echo '<label>Password <input type="password" name="pw" autofocus autocomplete="current-password"></label> <button>Log in</button></form>';
-    if (!empty($_SESSION['noauto']) && nl_door_open()) echo '<p class="box"><a href="./?in=1">Come in without the password</a> (you are on Tailscale and net control is logged in)</p>';
 } elseif ($net) {
     $mins = (int)floor((time() - $net['start']) / 60);
     // the page settings. 0.8.23: one thin line in small print at the very top (Jerry's pick), so the net box,
@@ -928,7 +927,13 @@ if ($net) { ?>
     new FormData(f).forEach(function (v, k) { p[k] = String(v); });
     if (btn && btn.name) p[btn.name] = btn.value;
     if (p['do'] === 'end' && q.length) { e.preventDefault(); addNote('Still sending your last tap. Press End Net again in a moment.', false, 6000); return; }
-    if (['walkin', 'rfout', 'ci', 'trivia', 'edit'].indexOf(p['do']) < 0) return;
+    if (['walkin', 'rfout', 'ci', 'trivia', 'edit'].indexOf(p['do']) < 0) {
+      // End Net, a setting or Log out: the browser is on its way to the next page. The waiting request must not answer
+      // "the net has ended" now and reload this page instead of the roster. (Still here after 15 seconds: go on.)
+      leaving = true; clearTimeout(again); drop();
+      setTimeout(function () { leaving = false; ask(); send(); }, 15000);
+      return;
+    }
     e.preventDefault();
     delete p.csrf; delete p.src; delete p.net;
     var t = Date.now();

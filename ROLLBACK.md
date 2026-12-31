@@ -40,8 +40,8 @@ ls -l /var/backups/net-logger/
 Each box below downloads that older version from GitHub and installs it over the one you
 have. Your saved nets, password and settings are kept.
 
-**Go back to 0.8.26** (the page reloads after every tap again, changes on another screen take a
-second or two, and helpers always need the password), if you tried 0.8.27 and do not want it. Your
+**Go back to 0.8.26** (the page reloads after every tap again, and changes on another screen
+take a second or two), if you tried 0.8.27 and do not want it. Your
 saved nets, password and settings are kept. Paste this on the node:
 
 > [!CAUTION]
