@@ -127,6 +127,10 @@ emit_regulars() { cat <<'NL_EOF_REGULARS'
 @@FILE:src/web/regulars.php@@
 NL_EOF_REGULARS
 }
+emit_chat() { cat <<'NL_EOF_CHAT'
+@@FILE:src/web/chat.php@@
+NL_EOF_CHAT
+}
 emit_css() { cat <<'NL_EOF_CSS'
 @@FILE:src/web/style.css@@
 NL_EOF_CSS
@@ -337,6 +341,7 @@ emit_common > "$WEB/common.php"
 emit_index  > "$WEB/index.php"
 emit_roster > "$WEB/roster.php"
 emit_regulars > "$WEB/regulars.php"
+emit_chat   > "$WEB/chat.php"
 emit_css    > "$WEB/style.css"
 chmod 644 "$WEB"/*
 note "web page installed in $WEB"

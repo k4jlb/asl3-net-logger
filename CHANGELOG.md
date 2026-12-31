@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.8.28 (2026-12-31)
+
+- **A Chat box between the screens.** Type a short message and it shows on the other screen almost at
+  once. On a computer it is the purple box beside Trivia leaders and stays on the screen; on a phone
+  it is between RF check-in and Search. A message that comes in while the box is off the screen pops
+  up at the top for 8 seconds; tap it to go to the chat.
+- **"2 screens on"** in the Chat box says how many screens have the net open right now.
+- The first time, the box asks for your name, once on each phone or computer. Tap your name to
+  change it.
+- A message typed while the connection is down is sent by itself when it comes back, and is never
+  there twice. After a minute it says *not sent, tap to try again*.
+- The chat is erased at End Net. It is never in the roster or the saved net.
+- On a tablet or in a narrow window the four boxes at the top are two and two.
+
 ## 0.8.27 (2026-12-31)
 
 Made for two people on one net over the internet: faster both ways, and no lost taps.

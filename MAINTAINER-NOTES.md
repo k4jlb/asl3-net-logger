@@ -93,6 +93,16 @@ bash tests/test-0827.sh
 node tests/test-0827-browser.js
 ```
 
+The Chat box and the count of screens (0.8.28), two real browsers, about 30 seconds:
+
+```
+node tests/test-chat-browser.js
+```
+
+The chat is `src/web/chat.php`, kept in `nets/ID.chat` with its own lock, never in the net's file. Its
+news rides on `?part=sync` (`c` newest message, `s` screens shown, `pid` this open page). Each open
+page touches `nets/screens/<pid>`; one not heard from for 16 seconds is off.
+
 How it works: `?part=sync` in `index.php` holds each page's request up to 5 seconds (one Apache worker
 per open page) and never holds a lock. Every tap is a POST with `ajax=1`, its own id `op`, the net's id
 `net` and its `age`; answers are kept in the net's file under `ops` for 10 minutes, saved together with

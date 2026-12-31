@@ -40,6 +40,19 @@ ls -l /var/backups/net-logger/
 Each box below downloads that older version from GitHub and installs it over the one you
 have. Your saved nets, password and settings are kept.
 
+**Go back to 0.8.27** (no Chat box and no count of screens), if you tried 0.8.28 and do not want it.
+Your saved nets, password and settings are kept. Paste this on the node:
+
+> [!CAUTION]
+> **🛑 DO NOT RUN NOW. Only to undo 0.8.28.**
+>
+> ```
+> read -rp "Node number: " N; cd /tmp && curl -fL -o install-net-logger.sh https://raw.githubusercontent.com/k4jlb/asl3-net-logger/46efe4a/install-net-logger.sh && sha256sum install-net-logger.sh && sudo bash install-net-logger.sh $N
+> ```
+
+It should print `73a519e8df8e8fdd6de2cb74c5db04982705da0f8e1865a9dbdc543872b6cfd4`
+(the 0.8.27 fingerprint).
+
 **Go back to 0.8.26** (the page reloads after every tap again, changes on another screen take a
 second or two, and helpers always need the password), if you tried 0.8.27 and do not want it. Your
 saved nets, password and settings are kept. Paste this on the node:
