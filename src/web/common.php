@@ -264,19 +264,24 @@ function nl_who($call) {
     return [$mine !== '' ? $mine : ($pp[0] !== '' ? $pp[0] : $lk[0]), $pp[1], $lk[1]];
 }
 
-// the first word of a label that looks like a call sign ("KN4TRV HUB" -> KN4TRV), else ''
+// the call sign in the first word of a label ("KN4TRV HUB" -> KN4TRV), else ''. 0.8.32: also behind a prefix
+// (VP9/K4JLB -> K4JLB) and the longer ones from other countries (VI2025AB): everything a check-in takes is known by it.
+// The logger (callsign) and the page (plain) read a call sign the same way.
+const NL_CALL_ANY = '^([A-Z][A-Z0-9]{0,2}|[0-9][A-Z][A-Z0-9]?|[0-9]{2}[A-Z])[0-9][A-Z]{1,4}$';
 function nl_callsign($s) {
-    $w = strtoupper(preg_split('/[\s\/,]+/', trim((string)$s))[0] ?? '');
-    $w = preg_replace('/-[A-Z0-9]{1,2}$/', '', $w);   // EchoLink -L / -R
-    $w = preg_replace('/^([A-Z])0(?=[0-9][A-Z]{1,4}$)/', '$1O', $w);   // 0.8.30: K04YOB (a zero) is KO4YOB: no call sign has a zero there
-    return preg_match('/^([A-Z][A-Z0-9]{0,2}|[0-9][A-Z][A-Z0-9]?|[0-9]{2}[A-Z])[0-9][A-Z]{1,4}$/', $w) ? $w : '';
+    foreach (explode('/', strtoupper(preg_split('/[\s,]+/', trim((string)$s))[0] ?? '')) as $w) {
+        $w = preg_replace('/-[A-Z0-9]{1,2}$/', '', $w);   // EchoLink -L / -R
+        $w = preg_replace('/^([A-Z])0(?=[0-9][A-Z]{1,4}$)/', '$1O', $w);   // 0.8.30: K04YOB (a zero) is KO4YOB: no call sign has a zero there
+        if (preg_match('/' . NL_CALL_ANY . '/', $w) || preg_match('/' . NL_CALL_DX . '/', $w)) return $w;
+    }
+    return '';
 }
 // 0.8.30: a call sign as someone typed it, put right: a zero for the letter O (K04YOB), or a space or dot in it
 // (KO4 YOB). Otherwise the same station could stand on the list twice, typed and linked. Anything else stays as typed.
 function nl_fix_call($s) {
     $s = strtoupper(trim((string)$s));
     if (nl_callsign($s) === '') { $j = preg_replace('/[\s._]+/', '', $s); return nl_callsign($j) !== '' ? nl_callsign($j) : $s; }
-    return preg_replace('/^([A-Z])0(?=[0-9][A-Z]{1,4}(?![A-Z0-9]))/', '$1O', $s);
+    return preg_replace('/(^|\/)([A-Z])0(?=[0-9][A-Z]{1,4}(?![A-Z0-9]))/', '$1$2O', $s);
 }
 // 0.8.31 (Jerry's ask): is what was typed for a check-in a whole call sign? "JLB" is not. Only the form is checked, never
 // online, so it works without internet: USA calls are 1 or 2 letters, one number, 1 to 3 letters; other countries
@@ -812,7 +817,7 @@ function nl_tapped_line(array $net, $key, $call) {
 // out, a name found, a page setting. The time part redraws the minutes about every 20 seconds.
 function nl_list_sig(array $net) {
     clearstatcache();
-    $st = function ($f) { $s = @stat($f); return $s ? $s['mtime'] . '.' . $s['size'] : '0'; };
+    $st = function ($f) { $s = @stat($f); return $s ? $s['mtime'] . '.' . $s['size'] . '.' . $s['ino'] : '0'; };
     return (int)($net['sv'] ?? 0) . '-' . substr(md5(implode('|', [$net['id'], $st(NL_LIVE . '/' . $net['id'] . '.events'), $st(NL_LIVE . '/' . $net['id'] . '.names'),
         $st(NL_LOOKUP), $st(NL_NETS . '/settings.json'), $st(NL_REGFILE), intdiv(time(), 20)])), 0, 12);
 }

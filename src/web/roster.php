@@ -19,7 +19,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'ci' && nl
     if ($lock && !$now) { http_response_code(404); nl_page_head('Not found'); echo '<main><p>That net was deleted on another screen, so nothing was changed. <a href="./">Back</a></p></main></body></html>'; exit; }
     if ($now) {
         foreach (array_slice(array_filter(explode(',', (string)($_POST['key'] ?? ''))), 0, 20) as $k)
-            if (preg_match('/^[0-9A-Za-z-]{1,20}$/', $k)) $now['edits'][$k] = array_merge($now['edits'][$k] ?? [], ['ci' => !empty($_POST['on'])]);
+            if (preg_match('/^[0-9A-Za-z-]{1,20}$/', $k)) {
+                $now['edits'][$k] = array_merge($now['edits'][$k] ?? [], ['ci' => !empty($_POST['on'])]);
+                unset($now['edits'][$k]['co']);   // 0.8.32: a check-out from before is over, as on the live list
+            }
         if (nl_save_net($now)) { header('Location: ' . ($_SERVER['REQUEST_URI'] ?? 'roster.php?id=' . urlencode($id))); exit; }
     }
     $msg = $lock ? NL_NOSAVE : NL_NOLOCK;

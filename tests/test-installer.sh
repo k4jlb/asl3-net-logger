@@ -40,6 +40,10 @@ old() { rm -rf "$BK"; for f in index common roster regulars chat; do echo "<?php
 old; b=$(sum); run && grep -q NL_VERSION "$W/common.php" && grep -q 'NETCONTROL="K4JLB"' "$C" && grep -q '^LOOKUP="off"' "$C" && ok "update: new files, call sign and settings kept" || bad "update ($(tail -3 "$T/out"))"
 mkdir "$T/x"; tar -xzf "$BK"/*.tgz -C "$T/x" && grep -q 'old index' "$T/x$W/index.php" && ok "update: the backup holds the old version" || bad "update: backup"
 
+# 2b. it cannot be set to start at boot: it says so plainly
+printf '#!/bin/sh\n[ "$1" != enable ]\n' > "$B/systemctl"; run; grep -q 'NOT set to start by itself' "$T/out" && grep -q 'sudo systemctl enable net-logger' "$T/out" && ok "not set to start at boot: it says so" || bad "start at boot ($(tail -4 "$T/out"))"
+printf '#!/bin/sh\nexit 0\n' > "$B/systemctl"
+
 # 3. the disk is full: no backup possible, or the new files do not fit
 for lim in 0 40; do
   old; b=$(sum)

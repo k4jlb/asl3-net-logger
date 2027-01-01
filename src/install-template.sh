@@ -381,10 +381,10 @@ STAGED=0
 note "web page installed in $WEB"
 
 # the background logger
-systemctl daemon-reload
-systemctl enable net-logger.service >/dev/null 2>&1
+systemctl daemon-reload || die "systemd did not take the new service file."
 systemctl restart net-logger.service || die "The background logger did not start. See: journalctl -u net-logger"
 note "background logger started"
+BOOT=1; systemctl enable net-logger.service >/dev/null 2>&1 || BOOT=0
 
 if [ ! -s "$HASH" ] || [ "$PWSET" = 1 ]; then
   if [ "$YES" = 1 ] && [ ! -s "$HASH" ]; then warn "no password set yet. Run: sudo bash $0 --password"
@@ -405,6 +405,10 @@ else warn "could not open the page from this node (tried http and https on 127.0
 
 say ""
 say "ASL3 Net Logger $VERSION is installed."
+if [ "$BOOT" = 0 ]; then   # 0.8.32
+  warn "the background logger runs now, but it is NOT set to start by itself after a reboot. To set that, run:"
+  say "   sudo systemctl enable net-logger"
+fi
 say "Open it in a browser at:  http://THIS-NODE/net-logger/"
 for ip in $(hostname -I 2>/dev/null); do [[ $ip == *:* ]] || say "   http://$ip/net-logger/"; done
 say "To remove it later:  sudo bash $0 --uninstall"

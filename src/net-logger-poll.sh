@@ -155,7 +155,14 @@ lookup_on() {
 
 # the call sign in a label: first word, EchoLink -L/-R taken off, only if it looks like a call sign
 callsign() {
-  local w=${1%%[ /,]*}
+  local w p
+  local -a parts
+  w=${1%%[ ,]*}; IFS=/ read -r -a parts <<< "$w"
+  for p in "${parts[@]}"; do w=$(callsign_part "$p"); [ -n "$w" ] && { printf '%s' "$w"; return 0; }; done   # 0.8.32: VP9/K4JLB is K4JLB
+  return 1
+}
+callsign_part() {
+  local w=$1
   w=${w^^}; w=${w%-[A-Z0-9]}; w=${w%-[A-Z0-9][A-Z0-9]}
   [[ $w =~ ^([A-Z][A-Z0-9]{0,2}|[0-9][A-Z][A-Z0-9]?|[0-9]{2}[A-Z])[0-9][A-Z]{1,4}$ ]] && printf '%s' "$w"
 }
@@ -199,7 +206,7 @@ typed_calls() {
 # RF check-ins net control typed: their call signs come from the net's file (read only when it changed)
 want_typed() {
   local f=$BASE/nets/$cur_id.json m c
-  m=$(stat -c %Y "$f" 2>/dev/null) || return 0
+  m=$(stat -c '%.Y %i %s' "$f" 2>/dev/null) || return 0   # 0.8.32: to the smallest part of a second: two saves in one second are two
   [ "$m" = "$net_mtime" ] && return 0
   net_mtime=$m
   while read -r c; do want "$c"; done < <(typed_calls "$f")

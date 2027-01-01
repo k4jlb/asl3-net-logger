@@ -12,8 +12,12 @@ Every place that saves, locks or deletes a file was checked. Nothing new on the 
   goes for nets, My regulars, the settings, Start Net and End Net.
 - **The background logger** writes down who came or left later when the disk was full, instead of never, and never
   throws away a net's log because the nets could not be seen.
+- **VP9/K4JLB is K4JLB everywhere:** one line, trivia, My regulars and name lookup. Long special calls (VI2025AB) too.
+- **Roster:** checking a station in again clears its old check-out time.
+- **Edit:** My regulars is only changed once the net itself is saved.
+- **Names:** two stations added within one second both get their name looked up by the logger.
 - **Updating** first makes sure the backup is good and every new file is whole, and only then replaces the old ones. If a
-  step fails, it says how to go back.
+  step fails, it says how to go back. It also says so when the logger could not be set to start at boot.
 - **Remove** stops before changing anything when the service file is another program's with the same name.
 
 ## 0.8.31 (2027-01-01)

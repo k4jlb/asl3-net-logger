@@ -59,7 +59,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
     $lock = nl_lock();   // one change at a time, so a background lookup and an Add never overwrite each other
     $do = $_POST['do'] ?? '';
     // the end of every tap: save (with the tap's id in the same save), then answer the page or go back to it
-    $fin = function (array &$net, array $r = [], $url = './', $changed = true, $again = false) use ($ajax, $op, $say) {
+    $fin = function (array &$net, array $r = [], $url = './', $changed = true, $again = false, $after = null) use ($ajax, $op, $say) {
         $r += ['ok' => true];
         // 0.8.27: a tap that changed nothing (not counted, line gone) is remembered too: when its answer gets lost and it
         // is sent again later, it must not count then
@@ -71,8 +71,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
             }
             if (!nl_save_net($net, !$changed)) $r = ['ok' => false, 'why' => 'save'];
         }
+        // 0.8.32: what belongs to this change but is kept in another file (My regulars): only once the net is saved
+        if ($after && $r['ok']) { [$more, $url] = $after($url); $r += $more; }
         if ($ajax) $say($r + ['sv' => (int)($net['sv'] ?? 0)]);
-        header('Location: ' . $url); exit;
+        header('Location: ' . (($r['why'] ?? '') === 'save' ? './?nosave=1' : $url)); exit;
     };
     if (!$inNow) {
         $msg = 'Please log in.';
@@ -276,16 +278,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
                 if (!$hit) $fin($net, ['ok' => false, 'why' => 'gone'], './', false);
                 if (!$del && $vals['call'] !== '') nl_trivia_move($net, (string)($_POST['oldcall'] ?? ''), $vals['call']);   // points follow the fixed call sign
                 if ($del && $keys) nl_note_change($net, (string)($_POST['oldcall'] ?? '') ?: (string)($_POST['call'] ?? ''), 'del');
-                // 0.8.14: Add to My regulars (the call sign and name in the box; a name already there is kept unless one is typed)
-                $reg = ''; $rgok = true;
-                if (!$del && !empty($_POST['addreg']) && ($rc = nl_callsign($vals['call'] ?: (string)($_POST['oldcall'] ?? ''))) !== '') {
+                // My regulars, after the net is saved (0.8.32): when the net cannot be saved, this list stays as it is too
+                $regs = function ($url) use ($del, $keys, $vals) {
+                    $old = (string)($_POST['oldcall'] ?? '');
+                    if ($del) return $keys && !nl_regulars_remove($old ?: (string)($_POST['call'] ?? '')) ? [['noregs' => true], './?regs=0'] : [[], $url];   // 0.8.13: off My regulars too
+                    // 0.8.14: Add to My regulars (the call sign and name in the box; a name already there is kept unless one is typed)
+                    if (empty($_POST['addreg']) || ($rc = nl_callsign($vals['call'] ?: $old)) === '') return [[], $url];
                     $rl = nl_my_regulars();
                     $rn = $vals['name'] !== '' ? $vals['name'] : nl_real_name($rc);   // the name in the box, else the looked-up name (QRZ or HamDB)
                     if (!isset($rl[$rc]) || $rn !== '') $rl[$rc] = $rn !== '' ? $rn : ($rl[$rc] ?? '');
-                    if ($rgok = nl_save_my_regulars($rl)) $reg = $rc;
-                }
-                if ($del && $keys) $rgok = nl_regulars_remove((string)($_POST['oldcall'] ?? '') ?: (string)($_POST['call'] ?? ''));   // 0.8.13: off My regulars too
-                $fin($net, ($reg !== '' ? ['reg' => $reg] : []) + ($rgok ? [] : ['noregs' => true]), './' . ($reg !== '' ? '?reg=' . rawurlencode($reg) : ($rgok ? '' : '?regs=0')));
+                    return nl_save_my_regulars($rl) ? [['reg' => $rc], './?reg=' . rawurlencode($rc)] : [['noregs' => true], './?regs=0'];
+                };
+                $fin($net, [], './', true, false, $regs);
             }
         }
     }
@@ -437,6 +441,7 @@ if ($in) echo '<form method="post" class="logout"><input type="hidden" name="csr
 echo '</header><main>';
 if ($msg !== '') echo '<p class="warn">' . h($msg) . '</p>';
 if ($in && $msg === '' && ($rg = nl_callsign($_GET['reg'] ?? '')) !== '') echo '<p class="ok">' . h($rg) . ' is on My regulars now.</p>';   // 0.8.14
+if ($in && $msg === '' && !empty($_GET['nosave'])) echo '<p class="warn">' . h(NL_NOSAVE) . '</p>';   // 0.8.32
 if ($in && $msg === '' && ($_GET['regs'] ?? '') === '0') echo '<p class="warn">' . h(NL_NOREGS) . '</p>';   // 0.8.32
 if ($in && $msg === '' && ($al = nl_callsign($_GET['already'] ?? '')) !== '') echo '<p class="warn">' . h($al) . ' was already checked in. Nothing was added (one line per call sign).</p>';
 $tok = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf'] ?? '') . '">' . ($net ? '<input type="hidden" name="net" value="' . h($net['id']) . '">' : '');
@@ -774,6 +779,7 @@ if ($net) { echo nl_chat_js(); ?>
   showSnd(); justIn();
   // names and towns for call signs just typed in: asked in the background (up to 3 at once), then the list is
   // refreshed at once. Net control can keep typing the next call sign meanwhile.
+  var CALL_US = new RegExp(<?= json_encode(NL_CALL_US) ?>), CALL_DX = new RegExp(<?= json_encode(NL_CALL_DX) ?>), CALL_ANY = new RegExp(<?= json_encode(NL_CALL_ANY) ?>);
   var csrf = (document.querySelector('input[name=csrf]') || {}).value || '', asking = {}, busy = 0;
   function lookups() {
     document.querySelectorAll('#live tr[data-lk]').forEach(function (tr) {
@@ -1062,14 +1068,18 @@ if ($net) { echo nl_chat_js(); ?>
     var sc = (what === 'trivia' || what === 'untrivia') && tr && tr.querySelector('button.tv b') ? ' (now ' + tr.querySelector('button.tv b').textContent + ')' : '';
     return [c + nm, sc];
   }
-  function plain(c) { return String(c || '').toUpperCase().split(/[\s\/,]/)[0].replace(/-[A-Z0-9]{1,2}$/, '').replace(/^([A-Z])0(?=[0-9][A-Z]{1,4}$)/, '$1O'); }
+  function tidyCall(w) { return w.replace(/-[A-Z0-9]{1,2}$/, '').replace(/^([A-Z])0(?=[0-9][A-Z]{1,4}$)/, '$1O'); }
+  // the call sign on a line, read as the node does (nl_callsign): VP9/K4JLB and K4JLB/M are K4JLB
+  function plain(c) {
+    var p = String(c || '').toUpperCase().trim().split(/[\s,]/)[0].split('/').map(tidyCall);
+    return p.filter(function (w) { return CALL_ANY.test(w) || CALL_DX.test(w); })[0] || p[0];
+  }
   // 0.8.31 (Jerry's ask): only a whole call sign is checked in, never just "JLB" (same test as nl_real_call on the node)
-  var CALL_US = new RegExp(<?= json_encode(NL_CALL_US) ?>), CALL_DX = new RegExp(<?= json_encode(NL_CALL_DX) ?>);
   function realCall(s) {
     s = String(s).trim().toUpperCase();
     return [s.split(/[\s,]+/)[0], s.replace(/[\s._]+/g, '')].some(function (v) {
       return v.split('/').some(function (w) {
-        w = w.replace(/-[A-Z0-9]{1,2}$/, '').replace(/^([A-Z])0(?=[0-9][A-Z]{1,4}$)/, '$1O');
+        w = tidyCall(w);
         return CALL_US.test(w) || CALL_DX.test(w);
       });
     });

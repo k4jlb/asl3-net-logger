@@ -83,6 +83,35 @@ o=$(req $A regulars.php '' 'was=W1NEW Bob' 'list=W1TYPED X')
 rmdir "$N/.lock"; req $A index.php '' >/dev/null
 grep -q '"summary"' "$N/20261201-190000.json" && ok "an old net without a summary still gets one when the lock is free" || bad "old net gets its summary"
 
+# 3a. portable and special call signs: whatever a check-in takes is known by the same call sign everywhere
+o=$(php -r 'include $argv[1]; foreach (array_slice($argv, 2) as $c) echo nl_real_call($c) ? nl_callsign(nl_fix_call($c)) : "-", " "; print_r(array_keys(nl_parse_regulars("VP9/K4JLB Jerry")));' "$T/web/common.php" VP9/K4JLB K4JLB/M VP9/K4JLB/P VP9/K04YOB VI2025AB GB75RS 2E0ABC K4JLB/VP9 'KO4 YOB' K4JLB-L JLB VP9)
+[[ $o == 'K4JLB K4JLB K4JLB KO4YOB VI2025AB GB75RS 2E0ABC K4JLB KO4YOB K4JLB - - '*'=> K4JLB'* ]] && ok "VP9/K4JLB, VI2025AB and the others are known by their call sign" || bad "call signs ($o)"
+eval "$(sed -n '/^callsign() {/,/^}/p; /^callsign_part() {/,/^}/p' "$here/../src/net-logger-poll.sh")"
+o=""; for c in VP9/K4JLB K4JLB/M K4JLB-L 'KN4TRV HUB' k4jlb JLB; do o+="$(callsign "$c") "; done
+[ "$o" = 'K4JLB K4JLB K4JLB KN4TRV K4JLB  ' ] && ok "the logger reads them the same way" || bad "the logger reads them ($o)"
+echo "$ID 684973" > "$N/active"; printf 'K4JLB Jerry\n' > "$R"
+echo "{\"id\":\"$ID\",\"name\":\"T\",\"node\":\"684973\",\"start\":$((NOW-900)),\"edits\":{},\"walkins\":[]}" > "$N/$ID.json"
+for c in VP9/K4JLB K4JLB k4jlb/m; do req $A index.php '' do=walkin via=RF "call=$c" >/dev/null; done
+req $A index.php '' do=trivia call=K4JLB >/dev/null
+o=$(php -r '$n = json_decode(file_get_contents($argv[1]), true); echo count($n["walkins"]), " ", json_encode($n["trivia"] ?? null);' "$N/$ID.json")
+[ "$o" = '1 {"K4JLB":1}' ] && ok "VP9/K4JLB, then K4JLB: one line, and trivia counts" || bad "VP9/K4JLB one line ($o)"
+
+# 3aa. Edit with Add to My regulars, or Delete, when the net cannot be saved (its file is too big for the room left): My regulars stays too
+php -r '$n = json_decode(file_get_contents($argv[1]), true); $n["walkins"][0]["call"] = "W1NEW"; for ($i = 0; $i < 60; $i++) $n["edits"]["5000$i"] = ["note" => str_repeat("x", 50)]; file_put_contents($argv[1], json_encode($n));' "$N/$ID.json"
+small() { bash -c 'trap "" XFSZ; ulimit -f 1; "$@"' _ php -d session.save_path="$T/sess" -r 'session_name("netlogger"); session_id("dddddddd44"); session_start(); $_SESSION["ok"] = 1; $_SESSION["csrf"] = "tok"; $f = $argv[1]; foreach (array_slice($argv, 2) as $kv) { $e = explode("=", $kv, 2); $_POST[$e[0]] = $e[1] ?? ""; } $_POST["csrf"] = "tok"; $_SERVER["REQUEST_METHOD"] = "POST"; include $f;' "$T/web/index.php" "$@" 2>/dev/null; }
+printf 'K4JLB Jerry\n' > "$R"; j=$(small do=edit key=w0 oldcall=W1NEW call=W1NEW name=Bob addreg=1 ajax=1 op=abcdefgh5)
+[[ $j == *'"why":"save"'* && $(list) == 'K4JLB Jerry;' ]] && ok "the net cannot be saved: nothing is added to My regulars" || bad "added to My regulars anyway ($j, $(list))"
+printf 'W1NEW Bob\n' > "$R"; j=$(small do=edit key=w0 oldcall=W1NEW call=W1NEW remove=1 ajax=1 op=abcdefgh6)
+[[ $j == *'"why":"save"'* && $(list) == 'W1NEW Bob;' ]] && ok "the net cannot be saved: nothing is taken off My regulars" || bad "taken off anyway ($j, $(list))"
+j=$(req $A index.php '' do=edit key=w0 oldcall=W1NEW call=W1NEW name=Rob addreg=1 ajax=1 op=abcdefgh7)
+[[ $j == *'"reg":"W1NEW"'* && $(list) == 'W1NEW Rob;' ]] && ok "the net is saved: My regulars too, and the page is told" || bad "add to My regulars ($j, $(list))"
+
+# 3ab. roster: checked out in the net, moved to Also linked, then checked in again: the old check-out is gone
+echo "{\"id\":\"$ID\",\"name\":\"T\",\"node\":\"684973\",\"start\":$((NOW-900)),\"end\":$((NOW-60)),\"edits\":{\"3001\":{\"call\":\"W1X\",\"ci\":true,\"co\":$((NOW-500))}},\"walkins\":[]}" > "$N/$ID.json"; rm "$N/active"
+req $A roster.php id=$ID do=ci key=3001 >/dev/null; req $A roster.php id=$ID do=ci key=3001 on=1 >/dev/null
+o=$(php -r 'echo json_encode(json_decode(file_get_contents($argv[1]), true)["edits"]);' "$N/$ID.json")
+[ "$o" = '{"3001":{"call":"W1X","ci":true}}' ] && ok "roster: Check in again clears the old check-out" || bad "roster: old check-out ($o)"
+
 # 3b. the disk is full while the net runs (no file can grow): every kind of change is refused, says so, and keeps the files whole
 full() { bash -c 'trap "" XFSZ; ulimit -f 0; "${@}"' _ php -r '
     session_set_save_handler(new class implements SessionHandlerInterface { function open($a,$b):bool{return true;} function close():bool{return true;} function read($i):string|false{return "";} function write($i,$d):bool{return true;} function destroy($i):bool{return true;} function gc($m):int|false{return 0;} }, true);
@@ -122,6 +151,11 @@ poll 100; grep -q 'J 50001' "$EV" && grep -q 'START 684973' "$EV" && ok "logger:
 n=$(stat -c %s "$EV"); printf '%*s\n' $((1020 - n)) x | tr ' ' '#' >> "$EV"; b=$(md5sum < "$EV")   # 3 letters of room left
 echo T50002 > "$T/linked"; poll 1; [ "$b" = "$(md5sum < "$EV")" ] && ok "logger, disk full in the middle: no half line stays" || bad "logger: half line ($(tail -c 60 "$EV"))"
 poll 100; grep -q ' J 50002$' "$EV" && grep -q ' L 50001$' "$EV" && ok "logger: room again: who came and who left are both there" || bad "logger: lost a change ($(tail -3 "$EV"))"
+# two saves of the net within one second are two changes
+eval "$(sed -n '/^want_typed() {/,/^}/p' "$here/../src/net-logger-poll.sh")"; BASE=$L; cur_id=20270101-200000; net_mtime=""; seen=0
+typed_calls() { echo K4JLB; }; want() { seen=$((seen+1)); }
+touch -d '2027-01-01 10:00:00.1' "$L/nets/$cur_id.json"; want_typed; want_typed; touch -d '2027-01-01 10:00:00.6' "$L/nets/$cur_id.json"; want_typed
+[ $seen = 2 ] && ok "logger: two saves in the same second are both looked at" || bad "logger: same second ($seen)"
 rm "$L/nets/active"; touch -d '3 hours ago' "$EV"; mv "$L/nets" "$L/gone"; poll 100; [ -s "$EV" ] && ok "logger: the nets cannot be seen: no net's log is thrown away" || bad "logger: log thrown away"
 mkdir "$L/nets"; poll 100; [ ! -e "$EV" ] && ok "logger: a deleted net's log is still tidied" || bad "logger: tidy"
 
