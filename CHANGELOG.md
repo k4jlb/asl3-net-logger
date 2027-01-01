@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.30 (2026-12-31)
+
+- **No second line for a call sign typed with a zero or a space.** A station on the web phone as KO4YOB and
+  typed for RF as K04YOB (a zero instead of the letter O) or KO4 YOB stood on the list twice. Those are now
+  put right when typed, and in nets and My regulars saved before. Their trivia points go together.
+- **Chat:** what the other end writes is purple, all of it, and the print is bigger and darker.
+- **Chat flash:** when the other end writes, the box flashes softly for 6 seconds and then keeps a purple frame
+  until you tap it or type in it (a minute at most).
+- **Chat Clear button** beside *2 screens on*: empties the chat on that screen only.
+- **The page stays put when net control keys up.** The line still turns green, but the page does not go to it.
+  Net control is the call sign typed at Start Net (if left empty, the node's own). Others still get the jump.
+
 ## 0.8.29 (2026-12-31)
 
 - **The yellow "just connected" notice comes up every time.** Before, someone who left and came on again got

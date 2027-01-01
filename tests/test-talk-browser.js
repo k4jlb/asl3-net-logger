@@ -21,7 +21,7 @@ const walk = [];
 for (let i = 0; i < 25; i++) walk.push({ call: 'W' + (i + 1) + 'AA', name: 'Al' + String.fromCharCode(65 + i), loc: '', note: '', via: 'RF', time: now - 500 + i, lk: 1 });
 fs.writeFileSync(`${base}/nets/${ID}.json`, JSON.stringify({ id: ID, name: '2 CENT NET', node: '684973', netcontrol: 'K4JLB', start: now - 600, edits: {}, walkins: walk }));
 fs.writeFileSync(`${base}/nets/active`, `${ID} 684973\n`);
-fs.writeFileSync(`${base}/live/${ID}.events`, `${now - 300} J 612345\n${now - 300} J 3999111\n`);
+fs.writeFileSync(`${base}/live/${ID}.events`, `${now - 300} J 612345\n${now - 300} J 3999111\n${now - 300} J K4JLB-W\n`);
 fs.writeFileSync(`${base}/live/${ID}.names`, '612345|ZZ9LNK\n3999111|KD4HZN\n');
 const tk = `${base}/live/${ID}.talk`;
 const talkNow = (...k) => fs.writeFileSync(tk, `${Math.floor(Date.now() / 1000)} 0${k.map(x => ' ' + x).join('')}\n`);
@@ -90,6 +90,17 @@ const ok = (good, what) => { console.log((good ? 'ok   ' : 'FAIL ') + what); if 
     ok(/talking/.test(await row('ZZ9LNK')) && await p.evaluate(() => scrollY) === 0, 'switched off: line green, page does not move');
     await p.reload(); await p.waitForTimeout(300);
     ok(/Go to who is talking: Off/.test(await p.textContent('.box.settings')), 'switch kept after reload');
+
+    // 0.8.30: net control's own line goes green, but the page stays where it is (the switch is on again)
+    await p.click('#tgobtn'); talkNow(); await p.waitForTimeout(1500); await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(5500);
+    ok(!(await inView('K4JLB')), 'net control\'s line is off the screen');
+    talkNow('K4JLB-W'); await p.waitForTimeout(2200);
+    ok(/talking/.test(await row('K4JLB')) && await p.evaluate(() => scrollY) === 0, 'net control keys up: line green, page does not move');
+    talkNow('K4JLB-W', '612345'); await p.waitForTimeout(2200);
+    ok(await inView('ZZ9LNK'), 'someone else keys up: the page still goes to them');
+    const nc = o => execFileSync('php', ['-r', 'include $argv[1]; echo nl_nc_call(json_decode($argv[2], true));', web + '/common.php', JSON.stringify(o)]).toString();
+    fs.writeFileSync(base + '/lookup/astdb.txt', '684972|K4JLB|Hub|Town\n');
+    ok(nc({ netcontrol: 'JERRY K4JLB' }) === 'K4JLB' && nc({ netcontrol: '', node: '684972' }) === 'K4JLB' && nc({ netcontrol: '', node: '5' }) === '', 'net control left empty: the node\'s own call sign');
 
     // not logged in: the talk answer is not given
     const ctx2 = await browser.newContext(); const q = await ctx2.newPage();

@@ -52,7 +52,18 @@ const count = (p, t) => p.$$eval('#chatmsgs p', (x, t) => x.filter(e => e.textCo
     ok(!!(await b.$('#chatmsgs p.new')), 'the very first message is highlighted too');
     await say(b, "Sure, I've got it."); ok(await has(a, "Bubba Sure, I've got it."), 'answer comes back');
     ok(await till(a, () => !!document.querySelector('#chatmsgs p.new')), 'a new message is highlighted');
+    // 0.8.30: the other end in purple, the box flashes, Clear
+    const col = (p, s) => p.$eval(s, e => getComputedStyle(e).color), cls = p => p.$eval('#chat', e => e.className);
+    ok(await col(a, '#chatmsgs p:not(.me)') === 'rgb(74, 29, 128)' && await col(a, '#chatmsgs p.me') === 'rgb(16, 19, 26)', 'the other end writes in purple, your own is dark');
+    ok(/ring/.test(await cls(a)) && await a.$eval('#chat', e => e.getAnimations().length > 0), 'a message came in: the box flashes');
+    if (process.env.SHOT) await a.waitForTimeout(400);
     if (process.env.SHOT) for (const [p, n] of [[a, 'computer'], [b, 'phone']]) await p.screenshot({ path: `${process.env.SHOT}-${n}.png` });
+    await a.click('#chatin'); ok(!/ring|unread/.test(await cls(a)), 'a tap in the box stops the flash');
+    await say(a, 'my own'); await has(b, 'my own'); ok(!/ring|unread/.test(await cls(a)), 'your own message does not flash');
+    await a.click('#chatclr');
+    ok(await a.$$eval('#chatmsgs p', x => x.length) === 0 && !(await a.isVisible('#chatclr')) && await count(b, 'my own') === 1, 'Clear: empty here, still on the other screen');
+    await a.reload(); await a.waitForTimeout(1500); ok(await a.$$eval('#chatmsgs p', x => x.length) === 0, 'still clear after a reload');
+    await say(b, 'after the clear'); ok(await has(a, 'after the clear') && /unread/.test(await cls(a)) && await a.isVisible('#chatclr'), 'the next message shows and flashes');
     await say(a, '<img src=x onerror=alert(1)> & "x"'); ok(await has(b, '<img src=x onerror=alert(1)> & "x"') && !(await b.$('#chatmsgs img')), 'HTML in a message is only text');
     ok(await count(a, '<img') === 1, 'the sender sees it once');
     await b.evaluate(() => scrollTo(0, document.body.scrollHeight));

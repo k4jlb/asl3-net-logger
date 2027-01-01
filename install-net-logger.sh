@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.8.29"
+VERSION="0.8.30"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -599,7 +599,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.8.29';
+const NL_VERSION = '0.8.30';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -713,11 +713,15 @@ function nl_load_net($id) {
     foreach ($w as $x) if (is_array($x) && isset($x['n'])) $next = max($next, (int)$x['n'] + 1);
     foreach ($w as $i => $x) {
         if (!is_array($x)) continue;
+        if (isset($x['call'])) $x['call'] = nl_fix_call($x['call']);   // 0.8.30: also in nets saved before
         if (isset($x['n']) && !isset($by[(int)$x['n']])) $k = (int)$x['n'];
         else $k = $next ? $next++ : null;
         if ($k === null) $new[(int)$i] = $x; else $by[$k] = $x;
     }
     $n['walkins'] = $by ?: $new;
+    foreach (is_array($n['trivia'] ?? null) ? $n['trivia'] : [] as $c => $p) if (($g = nl_callsign((string)$c)) !== '' && $g !== (string)$c) {   // 0.8.30: points given to K04YOB go to KO4YOB
+        $n['trivia'][$g] = min(999, (int)($n['trivia'][$g] ?? 0) + (int)$p); unset($n['trivia'][$c]);
+    }
     if ($next) $n['wn'] = $next;
     return $n;
 }
@@ -843,7 +847,15 @@ function nl_who($call) {
 function nl_callsign($s) {
     $w = strtoupper(preg_split('/[\s\/,]+/', trim((string)$s))[0] ?? '');
     $w = preg_replace('/-[A-Z0-9]{1,2}$/', '', $w);   // EchoLink -L / -R
+    $w = preg_replace('/^([A-Z])0(?=[0-9][A-Z]{1,4}$)/', '$1O', $w);   // 0.8.30: K04YOB (a zero) is KO4YOB: no call sign has a zero there
     return preg_match('/^([A-Z][A-Z0-9]{0,2}|[0-9][A-Z][A-Z0-9]?|[0-9]{2}[A-Z])[0-9][A-Z]{1,4}$/', $w) ? $w : '';
+}
+// 0.8.30: a call sign as someone typed it, put right: a zero for the letter O (K04YOB), or a space or dot in it
+// (KO4 YOB). Otherwise the same station could stand on the list twice, typed and linked. Anything else stays as typed.
+function nl_fix_call($s) {
+    $s = strtoupper(trim((string)$s));
+    if (nl_callsign($s) === '') { $j = preg_replace('/[\s._]+/', '', $s); return nl_callsign($j) !== '' ? nl_callsign($j) : $s; }
+    return preg_replace('/^([A-Z])0(?=[0-9][A-Z]{1,4}(?![A-Z0-9]))/', '$1O', $s);
 }
 
 // ---------------------------------------------------------------- the roster
@@ -900,7 +912,7 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
             'echolink' => (bool)preg_match('/^3[0-9]{6}$/', $st),
         ];
         if (isset($edits[$st]) && is_array($edits[$st]))
-            foreach (['call', 'name', 'loc', 'note'] as $k) if (($edits[$st][$k] ?? '') !== '') $r[$k] = $edits[$st][$k];
+            foreach (['call', 'name', 'loc', 'note'] as $k) if (($edits[$st][$k] ?? '') !== '') $r[$k] = $k === 'call' ? nl_fix_call($edits[$st][$k]) : $edits[$st][$k];
         if (!empty($edits[$st]['hide'])) continue;
         // 0.8.8: a private AllStar node (a number under 2000, like 1100 or 1500) cannot be looked up, so it is
         // left off the list, unless net control already checked it in or typed a call sign on it with Edit.
@@ -1045,6 +1057,7 @@ function nl_known($maxNets = 100, $before = null, $netName = null) {
         $seen = [];
         foreach (nl_summary($net) as $l) {
             [$c, $name, $loc, $via] = $l + ['', '', '', ''];
+            $c = nl_fix_call($c);   // 0.8.30
             if (!isset($k[$c])) $k[$c] = ['name' => $name, 'loc' => $loc, 'rf' => 0, 'nets' => 0, 'last' => (int)$net['start']];
             if ($k[$c]['name'] === '') $k[$c]['name'] = $name;   // nets come newest first, so the newest name wins
             if ($k[$c]['loc'] === '') $k[$c]['loc'] = $loc;
@@ -1252,6 +1265,14 @@ function nl_talk(array $net) {
     $p = preg_split('/\s+/', trim($ln));
     if (count($p) < 2 || !ctype_digit($p[0]) || abs(time() - (int)$p[0]) > NL_TALK_STALE) return $none;
     return ['k' => array_values(array_filter(array_slice($p, 2, 20), function ($x) { return (bool)preg_match('/^[0-9A-Za-z-]{1,20}$/', $x); }))];
+}
+
+// 0.8.30 (Jerry's ask): net control's own call sign. Net control talks all the time, so the page does not go to
+// that line when they key up. It is the call sign typed at Start Net; if that was left empty, the node's own.
+function nl_nc_call(array $net) {
+    foreach (preg_split('/\s+/', (string)($net['netcontrol'] ?? '')) as $w) if (($c = nl_callsign($w)) !== '') return $c;
+    $c = nl_callsign(nl_fix_call($net['netcontrol'] ?? ''));
+    return $c !== '' ? $c : nl_callsign(nl_name_map()[(string)($net['node'] ?? '')]['call'] ?? '');
 }
 
 // ---------------------------------------------------------------- helper sync (0.8.0)
@@ -1602,7 +1623,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
                     header('Location: roster.php?id=' . urlencode($net['id'])); exit;
                 }
             } elseif ($do === 'walkin') {
-                $c = strtoupper(nl_clean($_POST['call'] ?? '', 15));
+                $c = nl_fix_call(nl_clean($_POST['call'] ?? '', 15));
                 if ($c === '') { $msg = 'Type a call sign for the check-in.'; if ($ajax) $say(['ok' => false, 'why' => 'gone']); }
                 else {
                     // a call sign seen in an earlier net gets its name and place filled in
@@ -1713,7 +1734,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
                 header('Location: ./'); exit;
             } elseif ($do === 'edit') {
                 $keys = array_slice(array_filter(explode(',', (string)($_POST['key'] ?? ''))), 0, 20);
-                $vals = ['call' => strtoupper(nl_clean($_POST['call'] ?? '', 15)), 'name' => nl_clean($_POST['name'] ?? ''),
+                $vals = ['call' => nl_fix_call(nl_clean($_POST['call'] ?? '', 15)), 'name' => nl_clean($_POST['name'] ?? ''),
                          'loc' => nl_clean($_POST['loc'] ?? ''), 'note' => nl_clean($_POST['note'] ?? '')];
                 // one line can stand for several (one line per call sign): change them all.
                 // Delete: a typed check-in is removed; a linked station is left off this net's list and roster
@@ -1970,7 +1991,7 @@ if (!$in) {
     echo '</div>';
     echo '</div>';   // .stick
     echo '<form method="post" class="box regbox" id="regs">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF"><div id="regin">' . regulars_html($ROWS) . '</div></form>';
-    echo '<section id="live" data-net="' . h($net['id']) . '" data-v="' . h($sig) . '" data-sync="' . h(json_encode(nl_sync_info($net))) . '">' . $live . '</section>';
+    echo '<section id="live" data-net="' . h($net['id']) . '" data-v="' . h($sig) . '" data-sync="' . h(json_encode(nl_sync_info($net))) . '" data-nc="' . h(nl_nc_call($net)) . '">' . $live . '</section>';
     // fill-in list for the call sign boxes: everyone seen in earlier nets
     echo '<datalist id="calls">';
     foreach (nl_known() as $c => $v) echo '<option value="' . h($c) . '">' . h(trim($v['name'] . ', ' . $v['loc'], ', ')) . '</option>';
@@ -2162,7 +2183,7 @@ if ($net) { echo nl_chat_js(); ?>
   // 0.8.23 (Jerry's pick): no bar at the top. When someone keys up, their line is green with the Talking tag
   // for 5 seconds, then the green fades out (in about 1.5 seconds) even if they are still talking. Each new
   // key-up starts it again. The page goes to their line as before.
-  var talkFrom = {}, TALK_MS = 6500;
+  var talkFrom = {}, TALK_MS = 6500, NC = document.getElementById('live').getAttribute('data-nc') || '';
   function applyTalk(fresh) {
     var t = Date.now(), jump = null;
     fresh.forEach(function (k) { talkFrom[k] = t; });
@@ -2176,7 +2197,7 @@ if ($net) { echo nl_chat_js(); ?>
       var tag = tr.querySelector('.talktag');
       if (on && !tag) { tag = document.createElement('span'); tag.className = 'talktag'; tag.textContent = '\uD83C\uDF99 Talking'; tr.cells[2].appendChild(tag); }
       if (!on && tag) tag.remove();
-      if (on && !jump && ks.some(function (k) { return fresh.indexOf(k) >= 0; })) jump = tr;
+      if (on && !jump && ks.some(function (k) { return fresh.indexOf(k) >= 0; }) && !(NC && plain(tr.getAttribute('data-c')) === NC)) jump = tr;   // 0.8.30: never to net control's own line
     });
     if (jump && talkGo && t - lastTouch > 5000 && !ed.open) jump.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
@@ -2518,7 +2539,7 @@ if ($net) { echo nl_chat_js(); ?>
     var sc = (what === 'trivia' || what === 'untrivia') && tr && tr.querySelector('button.tv b') ? ' (now ' + tr.querySelector('button.tv b').textContent + ')' : '';
     return [c + nm, sc];
   }
-  function plain(c) { return String(c || '').toUpperCase().split(/[\s\/,]/)[0].replace(/-[A-Z0-9]{1,2}$/, ''); }
+  function plain(c) { return String(c || '').toUpperCase().split(/[\s\/,]/)[0].replace(/-[A-Z0-9]{1,2}$/, '').replace(/^([A-Z])0(?=[0-9][A-Z]{1,4}$)/, '$1O'); }
   function applyFlash() {
     var now = Date.now();
     live.querySelectorAll('tr[data-c]').forEach(function (tr) {
@@ -2856,7 +2877,7 @@ function nl_chat_since($id, $since) {
 // the box itself; the messages are filled in by the page
 function nl_chat_html() {
     return '<section class="box chat" id="chat" aria-label="Chat"><h2>Chat <button type="button" class="link chatwho" id="chatwho" hidden></button>'
-        . '<span class="scr" id="chaton"></span></h2>'
+        . '<span class="scr" id="chaton"></span><button type="button" class="small" id="chatclr" title="Clear the chat on this screen" hidden>Clear</button></h2>'
         . '<div class="msgs" id="chatmsgs" role="log" aria-live="polite" tabindex="0"></div>'
         . '<form class="row" id="chatf" autocomplete="off"><input id="chatin" maxlength="' . NL_CHAT_MAX . '" autocomplete="off" enterkeyhint="send" aria-label="Message"><button id="chatgo">Send</button></form></section>';
 }
@@ -2883,6 +2904,25 @@ var nlChat = (function () {
   var last = 0, shown = '', seen = parseInt(get(sessionStorage, 'nlChatSeen' + net), 10), waiting = {}, order = Promise.resolve();
   var first = isNaN(seen);                           // just opened: older messages are shown, but not as new
   seen = seen || 0;
+  // 0.8.30 (Jerry's ask): Clear empties the chat on this phone/computer only, so a helper never loses a message not read yet
+  var clr = document.getElementById('chatclr'), gone = parseInt(get(localStorage, 'nlChatClr' + net), 10) || 0;
+  function showClr() { clr.hidden = !list.querySelector('p:not(.wait), p.bad'); }
+  clr.addEventListener('click', function () {
+    gone = last; put(localStorage, 'nlChatClr' + net, String(gone)); calm();
+    Object.keys(waiting).forEach(function (k) { if (waiting[k].classList.contains('bad')) delete waiting[k]; });
+    [].slice.call(list.children).forEach(function (p) { if (!p.classList.contains('wait') || p.classList.contains('bad')) p.remove(); });   // one still being sent stays
+    showClr();
+  });
+  // 0.8.30 (Jerry's ask): when the other end writes, the box flashes softly for 6 seconds, then keeps a purple frame until
+  // it is tapped or typed in (a minute at most). Behind another window it waits until someone looks.
+  var calmT = 0, due = false;
+  function calm() { due = false; clearTimeout(calmT); box.classList.remove('ring', 'unread'); }
+  function ring() {
+    if (document.hidden) { due = true; return; }
+    calm(); void box.offsetWidth; box.classList.add('ring', 'unread'); calmT = setTimeout(calm, 60000);
+  }
+  document.addEventListener('visibilitychange', function () { if (due && !document.hidden) ring(); });
+  box.addEventListener('pointerdown', calm); box.addEventListener('keydown', calm);
 
   function me() { return get(localStorage, 'nlMe') || get(sessionStorage, 'nlMe'); }   // this browser's id, made by the main script
   function post(o, ms) {
@@ -2936,11 +2976,11 @@ var nlChat = (function () {
   }
   function sent(id) {                                // saved, but no longer among the newest 100: it stays here as an ordinary line
     var el = waiting[id]; if (!el) return;
-    delete waiting[id]; el.onclick = null; el.classList.remove('wait', 'bad'); el.querySelector('small').textContent = 'sent';
+    delete waiting[id]; el.onclick = null; el.classList.remove('wait', 'bad'); el.querySelector('small').textContent = 'sent'; showClr();
   }
   function fail(m, el, t, retry) {
     if (!waiting[m.id]) return;
-    el.classList.add('bad'); el.querySelector('small').textContent = t;
+    el.classList.add('bad'); showClr(); el.querySelector('small').textContent = t;
     if (retry) el.onclick = function () { el.onclick = null; el.classList.remove('bad'); el.querySelector('small').textContent = 'sending'; queue(m, el); };
   }
 
@@ -2960,13 +3000,15 @@ var nlChat = (function () {
       if (m.no <= last) return;
       last = m.no;
       if (waiting[m.id]) { waiting[m.id].remove(); delete waiting[m.id]; }
+      if (m.no <= gone) return;                      // cleared on this screen
       var p = line(m);
       if (m.src !== me() && !first && m.no > seen) { fresh.push(m); p.classList.add('new'); setTimeout(function () { p.classList.remove('new'); }, 15000); }
     });
     Object.keys(waiting).forEach(function (k) { if (waiting[k].parentNode) list.appendChild(waiting[k]); });   // still on their way: at the end
     if (low || fresh.length) list.scrollTop = list.scrollHeight;
     first = false; seen = Math.max(last, seen); put(sessionStorage, 'nlChatSeen' + net, String(seen));
-    if (fresh.length) pop(fresh);
+    showClr();
+    if (fresh.length) { ring(); pop(fresh); }
     screens(d.on);
   }
   // the chat box is off the screen (a phone scrolled down): the message shows at the top for 8 seconds; a tap goes to the chat
@@ -3281,10 +3323,11 @@ header h1 { letter-spacing: .01em; }
 .pair .chat h2 { margin: 0; font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #4a5568; display: flex; align-items: baseline; gap: .6em; }
 .chat .scr { margin-left: auto; text-transform: none; letter-spacing: 0; font-size: .82rem; color: #1e6b3f; }
 .chat .scr:not(:empty)::before { content: ""; display: inline-block; width: .65em; height: .65em; border-radius: 50%; background: #2e8b57; margin-right: .35em; }
-.chat .msgs { flex: 1 0 6.2em; height: 0; overflow-y: auto; overflow-wrap: anywhere; background: #fff; border: 1px solid #d5dbe5; border-radius: 6px; padding: .2em; font-size: .9rem; line-height: 1.3; }
+.chat .msgs { flex: 1 0 6.2em; height: 0; overflow-y: auto; overflow-wrap: anywhere; background: #fff; border: 1px solid #d5dbe5; border-radius: 6px; padding: .2em; font-size: 1rem; line-height: 1.3; font-weight: 500; color: #10131a; }
 .chat .msgs p { margin: 0; padding: .2em .4em; border-radius: 5px; }
-.chat .msgs b { color: #6b3fa0; margin-right: .25em; } .chat .msgs .me b { color: #1f3a5f; }
-.chat .msgs small { color: #7a8496; margin-left: .5em; white-space: nowrap; font-size: .75em; }
+.chat .msgs p:not(.me) { color: #4a1d80; }   /* 0.8.30: the other end's whole message is purple, not only the name */
+.chat .msgs b { margin-right: .25em; } .chat .msgs .me b { color: #1f3a5f; }
+.chat .msgs small { color: #4a5568; margin-left: .5em; white-space: nowrap; font-size: .75em; }
 .chat .msgs .new { background: #e6d9f7; font-weight: 600; }
 .pair .chat .row input { flex: 1 1 auto; width: auto; min-width: 0; font-size: 1rem; }
 .pair .chat .row button { background: #6b3fa0; }
@@ -3295,6 +3338,12 @@ header h1 { letter-spacing: .01em; }
 #chatpop button { background: #6b3fa0; color: #fff; text-align: left; border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.3); overflow-wrap: anywhere; }
 @media (min-width: 701px) { .pair .rf .row input { width: 9.5em; } .pair > .chat { order: 1; } }
 @media print { .chat, #chatpop { display: none; } }
+/* 0.8.30: a message came in: a soft flash, once a second for 6 seconds, then the frame stays until the box is touched */
+.pair > .chat.unread { box-shadow: 0 0 0 3px #6b3fa0; }
+.pair > .chat.ring { animation: chatring 1s ease-in-out 6; }
+@keyframes chatring { 50% { background: #d9c4f5; box-shadow: 0 0 0 5px #8a55cc; } }
+@media (prefers-reduced-motion: reduce) { .pair > .chat.ring { animation: none; } }
+.pair .chat h2 button.small { padding: .15em .7em; font-size: .78rem; text-transform: none; letter-spacing: 0; align-self: center; background: #5a6b85; }
 /* 0.8.28: a tablet or a narrow window: two and two, without the small help lines, so all four boxes still fit */
 @media (min-width: 701px) and (max-width: 1180px) {
   .pair { display: grid; grid-template-columns: 1fr 1fr; gap: .6em 1em; }

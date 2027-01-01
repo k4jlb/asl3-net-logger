@@ -28,10 +28,10 @@ What it does, in order:
 5. The installer asks once more, then asks for **your call sign** (shown as net control;
    press Enter to skip) and a **password for the page** (typed twice, not shown).
 
-Fingerprint (sha256) of `install-net-logger.sh` 0.8.29:
+Fingerprint (sha256) of `install-net-logger.sh` 0.8.30:
 
 ```
-a529678c9dfa9660644428e6d70b2a62a636eb499daace93bcf6c132fda05e63
+30041a088a5bd85eae42a8804747a8e0804250c3b99dcb51505655c27c92ea44
 ```
 
 When it is done it prints the address of the page, for example
@@ -90,7 +90,7 @@ your secure address with `/net-logger/` on the end.
 - **Who is talking**: when a station linked straight to your node (AllStar or EchoLink) keys
   up, its line turns green with a **Talking** tag for 5 seconds, then the green fades out, and
   the page goes to their line if you have not touched the page for 5 seconds (**Go to who is
-  talking** turns that off). Stations behind another hub, and the hub itself, are never marked:
+  talking** turns that off). It never goes to net control's own line (0.8.30). Stations behind another hub, and the hub itself, are never marked:
   the node cannot tell who behind a hub is talking. RF through the repeater is never marked
   either.
 - **The top of the page stays on the screen** while you scroll the list: the net box (with
@@ -264,7 +264,8 @@ The purple **Chat** box sends short messages between the screens that have the n
 time it asks for your name (once on each phone or computer; tap the name to change it). **2 screens
 on** counts the open pages, so your own phone and computer count as two. Everyone who is on the page
 can read the chat. The newest 100 messages are kept while the net runs, and all of it is erased at
-**End Net**: it is never in the roster.
+**End Net**: it is never in the roster. What the other end writes is purple, and the box flashes softly when it
+comes in. **Clear** empties the chat on your screen only (0.8.30).
 
 ### A helper in another town (two screens on one net)
 
