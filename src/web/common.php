@@ -120,11 +120,15 @@ function nl_load_net($id) {
     foreach ($w as $x) if (is_array($x) && isset($x['n'])) $next = max($next, (int)$x['n'] + 1);
     foreach ($w as $i => $x) {
         if (!is_array($x)) continue;
+        if (isset($x['call'])) $x['call'] = nl_fix_call($x['call']);   // 0.8.30: also in nets saved before
         if (isset($x['n']) && !isset($by[(int)$x['n']])) $k = (int)$x['n'];
         else $k = $next ? $next++ : null;
         if ($k === null) $new[(int)$i] = $x; else $by[$k] = $x;
     }
     $n['walkins'] = $by ?: $new;
+    foreach (is_array($n['trivia'] ?? null) ? $n['trivia'] : [] as $c => $p) if (($g = nl_callsign((string)$c)) !== '' && $g !== (string)$c) {   // 0.8.30: points given to K04YOB go to KO4YOB
+        $n['trivia'][$g] = min(999, (int)($n['trivia'][$g] ?? 0) + (int)$p); unset($n['trivia'][$c]);
+    }
     if ($next) $n['wn'] = $next;
     return $n;
 }
@@ -250,7 +254,15 @@ function nl_who($call) {
 function nl_callsign($s) {
     $w = strtoupper(preg_split('/[\s\/,]+/', trim((string)$s))[0] ?? '');
     $w = preg_replace('/-[A-Z0-9]{1,2}$/', '', $w);   // EchoLink -L / -R
+    $w = preg_replace('/^([A-Z])0(?=[0-9][A-Z]{1,4}$)/', '$1O', $w);   // 0.8.30: K04YOB (a zero) is KO4YOB: no call sign has a zero there
     return preg_match('/^([A-Z][A-Z0-9]{0,2}|[0-9][A-Z][A-Z0-9]?|[0-9]{2}[A-Z])[0-9][A-Z]{1,4}$/', $w) ? $w : '';
+}
+// 0.8.30: a call sign as someone typed it, put right: a zero for the letter O (K04YOB), or a space or dot in it
+// (KO4 YOB). Otherwise the same station could stand on the list twice, typed and linked. Anything else stays as typed.
+function nl_fix_call($s) {
+    $s = strtoupper(trim((string)$s));
+    if (nl_callsign($s) === '') { $j = preg_replace('/[\s._]+/', '', $s); return nl_callsign($j) !== '' ? nl_callsign($j) : $s; }
+    return preg_replace('/^([A-Z])0(?=[0-9][A-Z]{1,4}(?![A-Z0-9]))/', '$1O', $s);
 }
 
 // ---------------------------------------------------------------- the roster
@@ -307,7 +319,7 @@ function nl_roster(array $net, $merge = null, $markNew = true) {
             'echolink' => (bool)preg_match('/^3[0-9]{6}$/', $st),
         ];
         if (isset($edits[$st]) && is_array($edits[$st]))
-            foreach (['call', 'name', 'loc', 'note'] as $k) if (($edits[$st][$k] ?? '') !== '') $r[$k] = $edits[$st][$k];
+            foreach (['call', 'name', 'loc', 'note'] as $k) if (($edits[$st][$k] ?? '') !== '') $r[$k] = $k === 'call' ? nl_fix_call($edits[$st][$k]) : $edits[$st][$k];
         if (!empty($edits[$st]['hide'])) continue;
         // 0.8.8: a private AllStar node (a number under 2000, like 1100 or 1500) cannot be looked up, so it is
         // left off the list, unless net control already checked it in or typed a call sign on it with Edit.
@@ -452,6 +464,7 @@ function nl_known($maxNets = 100, $before = null, $netName = null) {
         $seen = [];
         foreach (nl_summary($net) as $l) {
             [$c, $name, $loc, $via] = $l + ['', '', '', ''];
+            $c = nl_fix_call($c);   // 0.8.30
             if (!isset($k[$c])) $k[$c] = ['name' => $name, 'loc' => $loc, 'rf' => 0, 'nets' => 0, 'last' => (int)$net['start']];
             if ($k[$c]['name'] === '') $k[$c]['name'] = $name;   // nets come newest first, so the newest name wins
             if ($k[$c]['loc'] === '') $k[$c]['loc'] = $loc;
@@ -659,6 +672,14 @@ function nl_talk(array $net) {
     $p = preg_split('/\s+/', trim($ln));
     if (count($p) < 2 || !ctype_digit($p[0]) || abs(time() - (int)$p[0]) > NL_TALK_STALE) return $none;
     return ['k' => array_values(array_filter(array_slice($p, 2, 20), function ($x) { return (bool)preg_match('/^[0-9A-Za-z-]{1,20}$/', $x); }))];
+}
+
+// 0.8.30 (Jerry's ask): net control's own call sign. Net control talks all the time, so the page does not go to
+// that line when they key up. It is the call sign typed at Start Net; if that was left empty, the node's own.
+function nl_nc_call(array $net) {
+    foreach (preg_split('/\s+/', (string)($net['netcontrol'] ?? '')) as $w) if (($c = nl_callsign($w)) !== '') return $c;
+    $c = nl_callsign(nl_fix_call($net['netcontrol'] ?? ''));
+    return $c !== '' ? $c : nl_callsign(nl_name_map()[(string)($net['node'] ?? '')]['call'] ?? '');
 }
 
 // ---------------------------------------------------------------- helper sync (0.8.0)

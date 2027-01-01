@@ -124,7 +124,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
                     header('Location: roster.php?id=' . urlencode($net['id'])); exit;
                 }
             } elseif ($do === 'walkin') {
-                $c = strtoupper(nl_clean($_POST['call'] ?? '', 15));
+                $c = nl_fix_call(nl_clean($_POST['call'] ?? '', 15));
                 if ($c === '') { $msg = 'Type a call sign for the check-in.'; if ($ajax) $say(['ok' => false, 'why' => 'gone']); }
                 else {
                     // a call sign seen in an earlier net gets its name and place filled in
@@ -235,7 +235,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
                 header('Location: ./'); exit;
             } elseif ($do === 'edit') {
                 $keys = array_slice(array_filter(explode(',', (string)($_POST['key'] ?? ''))), 0, 20);
-                $vals = ['call' => strtoupper(nl_clean($_POST['call'] ?? '', 15)), 'name' => nl_clean($_POST['name'] ?? ''),
+                $vals = ['call' => nl_fix_call(nl_clean($_POST['call'] ?? '', 15)), 'name' => nl_clean($_POST['name'] ?? ''),
                          'loc' => nl_clean($_POST['loc'] ?? ''), 'note' => nl_clean($_POST['note'] ?? '')];
                 // one line can stand for several (one line per call sign): change them all.
                 // Delete: a typed check-in is removed; a linked station is left off this net's list and roster
@@ -492,7 +492,7 @@ if (!$in) {
     echo '</div>';
     echo '</div>';   // .stick
     echo '<form method="post" class="box regbox" id="regs">' . $tok . '<input type="hidden" name="do" value="walkin"><input type="hidden" name="via" value="RF"><div id="regin">' . regulars_html($ROWS) . '</div></form>';
-    echo '<section id="live" data-net="' . h($net['id']) . '" data-v="' . h($sig) . '" data-sync="' . h(json_encode(nl_sync_info($net))) . '">' . $live . '</section>';
+    echo '<section id="live" data-net="' . h($net['id']) . '" data-v="' . h($sig) . '" data-sync="' . h(json_encode(nl_sync_info($net))) . '" data-nc="' . h(nl_nc_call($net)) . '">' . $live . '</section>';
     // fill-in list for the call sign boxes: everyone seen in earlier nets
     echo '<datalist id="calls">';
     foreach (nl_known() as $c => $v) echo '<option value="' . h($c) . '">' . h(trim($v['name'] . ', ' . $v['loc'], ', ')) . '</option>';
@@ -684,7 +684,7 @@ if ($net) { echo nl_chat_js(); ?>
   // 0.8.23 (Jerry's pick): no bar at the top. When someone keys up, their line is green with the Talking tag
   // for 5 seconds, then the green fades out (in about 1.5 seconds) even if they are still talking. Each new
   // key-up starts it again. The page goes to their line as before.
-  var talkFrom = {}, TALK_MS = 6500;
+  var talkFrom = {}, TALK_MS = 6500, NC = document.getElementById('live').getAttribute('data-nc') || '';
   function applyTalk(fresh) {
     var t = Date.now(), jump = null;
     fresh.forEach(function (k) { talkFrom[k] = t; });
@@ -698,7 +698,7 @@ if ($net) { echo nl_chat_js(); ?>
       var tag = tr.querySelector('.talktag');
       if (on && !tag) { tag = document.createElement('span'); tag.className = 'talktag'; tag.textContent = '\uD83C\uDF99 Talking'; tr.cells[2].appendChild(tag); }
       if (!on && tag) tag.remove();
-      if (on && !jump && ks.some(function (k) { return fresh.indexOf(k) >= 0; })) jump = tr;
+      if (on && !jump && ks.some(function (k) { return fresh.indexOf(k) >= 0; }) && !(NC && plain(tr.getAttribute('data-c')) === NC)) jump = tr;   // 0.8.30: never to net control's own line
     });
     if (jump && talkGo && t - lastTouch > 5000 && !ed.open) jump.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
@@ -1040,7 +1040,7 @@ if ($net) { echo nl_chat_js(); ?>
     var sc = (what === 'trivia' || what === 'untrivia') && tr && tr.querySelector('button.tv b') ? ' (now ' + tr.querySelector('button.tv b').textContent + ')' : '';
     return [c + nm, sc];
   }
-  function plain(c) { return String(c || '').toUpperCase().split(/[\s\/,]/)[0].replace(/-[A-Z0-9]{1,2}$/, ''); }
+  function plain(c) { return String(c || '').toUpperCase().split(/[\s\/,]/)[0].replace(/-[A-Z0-9]{1,2}$/, '').replace(/^([A-Z])0(?=[0-9][A-Z]{1,4}$)/, '$1O'); }
   function applyFlash() {
     var now = Date.now();
     live.querySelectorAll('tr[data-c]').forEach(function (tr) {

@@ -92,6 +92,18 @@ page index.php '' do=rfout key=w0 out=1 >/dev/null
 page index.php '' do=rfout key=w0 >/dev/null
 [ "$(row w0 rfout)" = false ] && ok "RF still checks back in" || bad "RF still checks back in"
 
+# 7b. 0.8.30: KO4YOB on the web phone and typed for RF with a zero, or with a space: one line, one score
+lines() { php -r 'include $argv[1]; $o = []; foreach (nl_roster(nl_load_net($argv[2]))["rows"] as $x) if (nl_fix_call($x["call"]) === "KO4YOB") $o[] = $x["call"] . ":" . $x["via"]; echo implode(" ", $o);' "$T/web/common.php" "$ID"; }
+echo "$((NOW-500)) J KO4YOB-W" >> "$T/base/live/$ID.events"
+for c in K04YOB 'ko4 yob' KO4YOB; do page index.php '' do=walkin via=RF call="$c" >/dev/null; done
+[ "$(lines)" = "KO4YOB:web, RF" ] && ok "KO4YOB on web and typed K04YOB, KO4 YOB: one line" || bad "KO4YOB once ($(lines))"
+php -r '$f = $argv[1]; $n = json_decode(file_get_contents($f), true); foreach ($n["walkins"] as &$w) if ($w["call"] === "KO4YOB") $w["call"] = "K04YOB"; unset($w); $n["trivia"] = ["K04YOB" => 2, "KO4YOB" => 1]; file_put_contents($f, json_encode($n));' "$T/base/nets/$ID.json"
+[ "$(lines)" = "KO4YOB:web, RF" ] && ok "a net saved with the zero in it: one line too" || bad "saved with the zero ($(lines))"
+t=$(php -r 'include $argv[1]; echo json_encode(nl_load_net($argv[2])["trivia"]);' "$T/web/common.php" "$ID")
+[ "$t" = '{"KO4YOB":3}' ] && ok "their trivia points are together" || bad "trivia points together ($t)"
+f=$(php -r 'include $argv[1]; foreach (["K0ABC","W04AB/M","WA4XYZ","K04YOB-L","P40X","KN4TRV HUB","2E0ABC","bob","K04YOB BOB"] as $c) echo nl_fix_call($c), "|", nl_callsign($c), " ";' "$T/web/common.php")
+[ "$f" = "K0ABC|K0ABC WO4AB/M|WO4AB WA4XYZ|WA4XYZ KO4YOB-L|KO4YOB P40X|P40X KN4TRV HUB|KN4TRV 2E0ABC|2E0ABC BOB| KO4YOB BOB|KO4YOB " ] && ok "other call signs are left alone" || bad "other call signs are left alone ($f)"
+
 # 8. End Net: the roster shows the check-out time for the AllStar node
 page index.php '' do=end >/dev/null
 r=$(page roster.php "id=$ID")

@@ -91,7 +91,7 @@ function nl_chat_since($id, $since) {
 // the box itself; the messages are filled in by the page
 function nl_chat_html() {
     return '<section class="box chat" id="chat" aria-label="Chat"><h2>Chat <button type="button" class="link chatwho" id="chatwho" hidden></button>'
-        . '<span class="scr" id="chaton"></span></h2>'
+        . '<span class="scr" id="chaton"></span><button type="button" class="small" id="chatclr" title="Clear the chat on this screen" hidden>Clear</button></h2>'
         . '<div class="msgs" id="chatmsgs" role="log" aria-live="polite" tabindex="0"></div>'
         . '<form class="row" id="chatf" autocomplete="off"><input id="chatin" maxlength="' . NL_CHAT_MAX . '" autocomplete="off" enterkeyhint="send" aria-label="Message"><button id="chatgo">Send</button></form></section>';
 }
@@ -118,6 +118,25 @@ var nlChat = (function () {
   var last = 0, shown = '', seen = parseInt(get(sessionStorage, 'nlChatSeen' + net), 10), waiting = {}, order = Promise.resolve();
   var first = isNaN(seen);                           // just opened: older messages are shown, but not as new
   seen = seen || 0;
+  // 0.8.30 (Jerry's ask): Clear empties the chat on this phone/computer only, so a helper never loses a message not read yet
+  var clr = document.getElementById('chatclr'), gone = parseInt(get(localStorage, 'nlChatClr' + net), 10) || 0;
+  function showClr() { clr.hidden = !list.querySelector('p:not(.wait), p.bad'); }
+  clr.addEventListener('click', function () {
+    gone = last; put(localStorage, 'nlChatClr' + net, String(gone)); calm();
+    Object.keys(waiting).forEach(function (k) { if (waiting[k].classList.contains('bad')) delete waiting[k]; });
+    [].slice.call(list.children).forEach(function (p) { if (!p.classList.contains('wait') || p.classList.contains('bad')) p.remove(); });   // one still being sent stays
+    showClr();
+  });
+  // 0.8.30 (Jerry's ask): when the other end writes, the box flashes softly for 6 seconds, then keeps a purple frame until
+  // it is tapped or typed in (a minute at most). Behind another window it waits until someone looks.
+  var calmT = 0, due = false;
+  function calm() { due = false; clearTimeout(calmT); box.classList.remove('ring', 'unread'); }
+  function ring() {
+    if (document.hidden) { due = true; return; }
+    calm(); void box.offsetWidth; box.classList.add('ring', 'unread'); calmT = setTimeout(calm, 60000);
+  }
+  document.addEventListener('visibilitychange', function () { if (due && !document.hidden) ring(); });
+  box.addEventListener('pointerdown', calm); box.addEventListener('keydown', calm);
 
   function me() { return get(localStorage, 'nlMe') || get(sessionStorage, 'nlMe'); }   // this browser's id, made by the main script
   function post(o, ms) {
@@ -171,11 +190,11 @@ var nlChat = (function () {
   }
   function sent(id) {                                // saved, but no longer among the newest 100: it stays here as an ordinary line
     var el = waiting[id]; if (!el) return;
-    delete waiting[id]; el.onclick = null; el.classList.remove('wait', 'bad'); el.querySelector('small').textContent = 'sent';
+    delete waiting[id]; el.onclick = null; el.classList.remove('wait', 'bad'); el.querySelector('small').textContent = 'sent'; showClr();
   }
   function fail(m, el, t, retry) {
     if (!waiting[m.id]) return;
-    el.classList.add('bad'); el.querySelector('small').textContent = t;
+    el.classList.add('bad'); showClr(); el.querySelector('small').textContent = t;
     if (retry) el.onclick = function () { el.onclick = null; el.classList.remove('bad'); el.querySelector('small').textContent = 'sending'; queue(m, el); };
   }
 
@@ -195,13 +214,15 @@ var nlChat = (function () {
       if (m.no <= last) return;
       last = m.no;
       if (waiting[m.id]) { waiting[m.id].remove(); delete waiting[m.id]; }
+      if (m.no <= gone) return;                      // cleared on this screen
       var p = line(m);
       if (m.src !== me() && !first && m.no > seen) { fresh.push(m); p.classList.add('new'); setTimeout(function () { p.classList.remove('new'); }, 15000); }
     });
     Object.keys(waiting).forEach(function (k) { if (waiting[k].parentNode) list.appendChild(waiting[k]); });   // still on their way: at the end
     if (low || fresh.length) list.scrollTop = list.scrollHeight;
     first = false; seen = Math.max(last, seen); put(sessionStorage, 'nlChatSeen' + net, String(seen));
-    if (fresh.length) pop(fresh);
+    showClr();
+    if (fresh.length) { ring(); pop(fresh); }
     screens(d.on);
   }
   // the chat box is off the screen (a phone scrolled down): the message shows at the top for 8 seconds; a tap goes to the chat
