@@ -163,9 +163,11 @@ if [ "$MODE" = uninstall ]; then
   if [ "$DELNETS" = 1 ]; then say "It ALSO deletes every saved net and roster in $DATA."; else say "Your saved nets in $DATA are kept (add --delete-nets to delete them too)."; fi
   ask "Remove ASL3 Net Logger?" || { say "Cancelled. Nothing was changed."; exit 0; }
   CHANGED=1
-  if [ -f "$UNIT" ]; then
+  if [ -f "$UNIT" ] && ! ours "$UNIT"; then   # 0.8.32: looked at first, so another program's service is never stopped
+    warn "$UNIT was not made by this installer, so that service was left alone."
+  elif [ -f "$UNIT" ]; then
     systemctl disable --now net-logger.service >/dev/null 2>&1
-    ours "$UNIT" && rm -f "$UNIT" && note "removed the background service"
+    rm -f "$UNIT" && note "removed the background service"
     systemctl daemon-reload
   fi
   ours "$POLL" && rm -f "$POLL"

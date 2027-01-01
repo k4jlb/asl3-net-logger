@@ -133,11 +133,13 @@ function nl_load_net($id) {
     return $n;
 }
 
-// one change to the nets at a time (released when the request ends)
+// one change to the nets and My regulars at a time (released when the request ends).
+// 0.8.32: false when the lock cannot be had. Then the caller must change nothing: without it two screens could
+// save over each other.
+const NL_NOLOCK = 'Nothing was changed: the node could not lock the net\'s files. Try again. If it keeps happening, run the installer again.';
 function nl_lock() {
     $h = @fopen(NL_NETS . '/.lock', 'c');
-    if ($h) @flock($h, LOCK_EX);
-    return $h;
+    return $h && @flock($h, LOCK_EX) ? $h : false;
 }
 
 // $quiet: nothing on the list changed (only a tap's id is kept), so the other screens need not redraw
@@ -455,7 +457,13 @@ function nl_summary(array &$net) {
     foreach (nl_roster($net, false, false)['rows'] as $x)
         if (empty($x['waiting']) && ($c = nl_callsign($x['call'])) !== '') $sum[] = [$c, $x['name'], $x['loc'], $x['hand'] ? $x['via'] : 'link'];
     $net['summary'] = $sum;
-    if (!empty($net['end'])) nl_save_net($net);   // nets from 0.1 get their summary the first time
+    // nets from 0.1 get their summary kept the first time. 0.8.32: only when nobody is changing a net right now, and on
+    // the net as it is now (a page that is only looked at must never undo a change). Busy: it is kept another time.
+    if (!empty($net['end']) && ($h = @fopen(NL_NETS . '/.lock', 'c')) && @flock($h, LOCK_EX | LOCK_NB)) {
+        $now = nl_load_net($net['id']);
+        if ($now && !empty($now['end']) && !isset($now['summary']) && ($now['edits'] ?? null) == ($net['edits'] ?? null) && $now['walkins'] == $net['walkins']) { $now['summary'] = $net['summary']; nl_save_net($now); }
+        fclose($h);
+    }
     return $sum;
 }
 
@@ -541,6 +549,18 @@ function nl_regulars_remove($call) {
     if ($c === '' || !isset($list[$c])) return true;
     unset($list[$c]);
     return nl_save_my_regulars($list);
+}
+// 0.8.32: the My regulars page was opened some time ago, and the list may have changed since (End Net adds the RF
+// check-ins, Edit adds or removes one, the other screen saves). So only what was changed on the page is done
+// to the list as it is now. $was = the list the page showed, $new = the list as it was sent back.
+function nl_merge_regulars(array $now, array $was, array $new) {
+    foreach ($was as $c => $name) if (!isset($new[$c])) unset($now[$c]);   // taken off on the page
+    foreach ($new as $c => $name) {
+        if (isset($was[$c]) && $was[$c] === $name) continue;   // not touched on the page
+        if (!isset($was[$c]) && $name === '' && isset($now[$c])) continue;   // added on both: keep the one with the name
+        $now[$c] = $name;
+    }
+    return $now;
 }
 function nl_save_my_regulars(array $list) {
     ksort($list);

@@ -71,6 +71,12 @@ The 0.8.24 fixes (the browser one needs php and Playwright, about 45 seconds):
 bash tests/test-0824.sh
 ```
 
+The 0.8.32 fixes (My regulars, the finished roster, the lock, and remove):
+
+```
+bash tests/test-0832.sh
+```
+
 ```
 node tests/test-0824-browser.js
 ```

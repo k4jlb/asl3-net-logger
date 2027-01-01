@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.32 (2027-01-01)
+
+Faults found by a second check of the whole program. They were in earlier versions too.
+
+- **My regulars no longer loses stations.** When the page was open from before End Net (or before a change on the
+  other screen) and then saved, the stations added meanwhile were lost. Now only what you changed on the page is saved.
+- **Finished roster:** two people marking stations at the same moment both count. Before, one could be lost.
+- **Nothing is changed when the node cannot lock its files,** and the page says so. Before, it went on without.
+- **Looking at the start page** never writes over a change being made to an old net at that moment.
+- **Remove** only stops a service this installer made. Another program's with the same name is left alone.
+
 ## 0.8.31 (2027-01-01)
 
 - **Only a whole call sign can be checked in.** Typing *JLB* and pressing Add put a line on the list. Now it is not

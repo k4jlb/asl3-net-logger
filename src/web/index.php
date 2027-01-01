@@ -21,6 +21,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'lookup') 
     session_write_close();   // other requests from this page (the next Add) do not wait for this one
     $lk = nl_lookup_now($call);
     $lock = nl_lock();
+    if (!$lock) { echo '{"ok":false}'; exit; }   // 0.8.32
     $net = nl_load_net($act[0]);
     $i = (int)$km[1];
     if ($net && isset($net['walkins'][$i]) && is_array($net['walkins'][$i]) && nl_callsign($net['walkins'][$i]['call'] ?? '') === $call) {
@@ -77,6 +78,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
         $msg = 'Please log in.';
     } elseif (!$csrfOk) {
         $msg = 'The page was out of date. Please try again.';
+    } elseif (!$lock) {   // 0.8.32: never change anything without the lock
+        if ($ajax) $say(['ok' => false, 'why' => 'lock']);
+        $msg = NL_NOLOCK;
     } else {
         $act = nl_active();
         $late = isset($_POST['net']) && (!$act || $act[0] !== $_POST['net']);   // for a net that has ended: never put in the next one
@@ -906,6 +910,7 @@ if ($net) { echo nl_chat_js(); ?>
     var c = o.b.call || o.b.oldcall || 'That station';
     if (j.why === 'gone') addNote(c + ': that line was changed or deleted on another screen, so your tap was not used. Look at the list and tap again.', false, 8000);
     else if (j.why === 'call') notCall(c);
+    else if (j.why === 'lock') addNote(c + ': ' + <?= json_encode(NL_NOLOCK) ?>, false, 10000);
     else if (j.why === 'save') addNote(c + ' could not be saved. The node\'s disk may be full.', false, 10000);
     else if (j.out) tvNote(c, c + ' is checked out, so no more trivia points. The points they have are kept.');
     else if (j.dup) tvDup(c, 0);

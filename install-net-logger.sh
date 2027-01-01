@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.8.31"
+VERSION="0.8.32"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -599,7 +599,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.8.31';
+const NL_VERSION = '0.8.32';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -726,11 +726,13 @@ function nl_load_net($id) {
     return $n;
 }
 
-// one change to the nets at a time (released when the request ends)
+// one change to the nets and My regulars at a time (released when the request ends).
+// 0.8.32: false when the lock cannot be had. Then the caller must change nothing: without it two screens could
+// save over each other.
+const NL_NOLOCK = 'Nothing was changed: the node could not lock the net\'s files. Try again. If it keeps happening, run the installer again.';
 function nl_lock() {
     $h = @fopen(NL_NETS . '/.lock', 'c');
-    if ($h) @flock($h, LOCK_EX);
-    return $h;
+    return $h && @flock($h, LOCK_EX) ? $h : false;
 }
 
 // $quiet: nothing on the list changed (only a tap's id is kept), so the other screens need not redraw
@@ -1048,7 +1050,13 @@ function nl_summary(array &$net) {
     foreach (nl_roster($net, false, false)['rows'] as $x)
         if (empty($x['waiting']) && ($c = nl_callsign($x['call'])) !== '') $sum[] = [$c, $x['name'], $x['loc'], $x['hand'] ? $x['via'] : 'link'];
     $net['summary'] = $sum;
-    if (!empty($net['end'])) nl_save_net($net);   // nets from 0.1 get their summary the first time
+    // nets from 0.1 get their summary kept the first time. 0.8.32: only when nobody is changing a net right now, and on
+    // the net as it is now (a page that is only looked at must never undo a change). Busy: it is kept another time.
+    if (!empty($net['end']) && ($h = @fopen(NL_NETS . '/.lock', 'c')) && @flock($h, LOCK_EX | LOCK_NB)) {
+        $now = nl_load_net($net['id']);
+        if ($now && !empty($now['end']) && !isset($now['summary']) && ($now['edits'] ?? null) == ($net['edits'] ?? null) && $now['walkins'] == $net['walkins']) { $now['summary'] = $net['summary']; nl_save_net($now); }
+        fclose($h);
+    }
     return $sum;
 }
 
@@ -1134,6 +1142,18 @@ function nl_regulars_remove($call) {
     if ($c === '' || !isset($list[$c])) return true;
     unset($list[$c]);
     return nl_save_my_regulars($list);
+}
+// 0.8.32: the My regulars page was opened some time ago, and the list may have changed since (End Net adds the RF
+// check-ins, Edit adds or removes one, the other screen saves). So only what was changed on the page is done
+// to the list as it is now. $was = the list the page showed, $new = the list as it was sent back.
+function nl_merge_regulars(array $now, array $was, array $new) {
+    foreach ($was as $c => $name) if (!isset($new[$c])) unset($now[$c]);   // taken off on the page
+    foreach ($new as $c => $name) {
+        if (isset($was[$c]) && $was[$c] === $name) continue;   // not touched on the page
+        if (!isset($was[$c]) && $name === '' && isset($now[$c])) continue;   // added on both: keep the one with the name
+        $now[$c] = $name;
+    }
+    return $now;
 }
 function nl_save_my_regulars(array $list) {
     ksort($list);
@@ -1534,6 +1554,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'lookup') 
     session_write_close();   // other requests from this page (the next Add) do not wait for this one
     $lk = nl_lookup_now($call);
     $lock = nl_lock();
+    if (!$lock) { echo '{"ok":false}'; exit; }   // 0.8.32
     $net = nl_load_net($act[0]);
     $i = (int)$km[1];
     if ($net && isset($net['walkins'][$i]) && is_array($net['walkins'][$i]) && nl_callsign($net['walkins'][$i]['call'] ?? '') === $call) {
@@ -1590,6 +1611,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
         $msg = 'Please log in.';
     } elseif (!$csrfOk) {
         $msg = 'The page was out of date. Please try again.';
+    } elseif (!$lock) {   // 0.8.32: never change anything without the lock
+        if ($ajax) $say(['ok' => false, 'why' => 'lock']);
+        $msg = NL_NOLOCK;
     } else {
         $act = nl_active();
         $late = isset($_POST['net']) && (!$act || $act[0] !== $_POST['net']);   // for a net that has ended: never put in the next one
@@ -2419,6 +2443,7 @@ if ($net) { echo nl_chat_js(); ?>
     var c = o.b.call || o.b.oldcall || 'That station';
     if (j.why === 'gone') addNote(c + ': that line was changed or deleted on another screen, so your tap was not used. Look at the list and tap again.', false, 8000);
     else if (j.why === 'call') notCall(c);
+    else if (j.why === 'lock') addNote(c + ': ' + <?= json_encode(NL_NOLOCK) ?>, false, 10000);
     else if (j.why === 'save') addNote(c + ' could not be saved. The node\'s disk may be full.', false, 10000);
     else if (j.out) tvNote(c, c + ' is checked out, so no more trivia points. The points they have are kept.');
     else if (j.dup) tvDup(c, 0);
@@ -2657,14 +2682,21 @@ nl_require_login();
 header('Cache-Control: no-store');
 
 $net = nl_load_net($_GET['id'] ?? '');
+$msg = '';
 if (!$net) { http_response_code(404); nl_page_head('Not found'); echo '<main><p>That net was not found. <a href="./">Back</a></p></main></body></html>'; exit; }
 // marking a station as checked in (or taking it back) after the net, from this page
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'ci' && nl_csrf_ok()) {
+    // 0.8.32: one change at a time, on the net as it is now, so two people marking stations never undo each other
+    $lock = nl_lock();
+    $net = ($lock ? nl_load_net($net['id']) : null) ?: $net;
     foreach (array_slice(array_filter(explode(',', (string)($_POST['key'] ?? ''))), 0, 20) as $k)
         if (preg_match('/^[0-9A-Za-z-]{1,20}$/', $k)) $net['edits'][$k] = array_merge($net['edits'][$k] ?? [], ['ci' => !empty($_POST['on'])]);
-    nl_save_net($net);
-    header('Location: ' . ($_SERVER['REQUEST_URI'] ?? 'roster.php?id=' . urlencode($net['id'])));
-    exit;
+    if ($lock && nl_save_net($net)) {
+        header('Location: ' . ($_SERVER['REQUEST_URI'] ?? 'roster.php?id=' . urlencode($net['id'])));
+        exit;
+    }
+    $msg = $lock ? 'That could not be saved. The node\'s disk may be full.' : NL_NOLOCK;
+    $net = nl_load_net($net['id']) ?: $net;   // show what is really saved
 }
 $all = !empty($_GET['all']);   // every node on its own line, instead of one line per call sign
 $MINS = [0, 2, 5, 10, 15, 30];
@@ -2726,6 +2758,7 @@ $table = function (array $list) use ($how, $tv, $net) {
 
 nl_page_head($net['name'] . ' roster');
 echo '<main class="roster">';
+if ($msg !== '') echo '<p class="warn">' . h($msg) . '</p>';
 echo '<div class="noprint box"><p><a class="home" href="./">&larr; Start page</a> &nbsp; <button onclick="window.print()">Print</button> &nbsp; <a href="' . h($self(['csv' => 1])) . '">Save as spreadsheet (CSV)</a></p>';
 echo '<p>Leave off stations that only linked for less than: ';
 foreach ($MINS as $m) echo $m === $min ? ' <b>' . ($m ?: 'show all') . ($m ? ' min' : '') . '</b>' : ' <a href="' . h($self(['min' => $m])) . '">' . ($m ?: 'show all') . ($m ? ' min' : '') . '</a>';
@@ -2795,8 +2828,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!nl_csrf_ok()) $msg = 'The page was out of date. Please try again.';
     else {
         $list = nl_parse_regulars($_POST['list'] ?? '');
-        if (nl_save_my_regulars($list)) { header('Location: regulars.php?saved=' . count($list)); exit; }
-        $msg = 'Could not save the list (cannot write ' . NL_NETS . ').';
+        $lock = nl_lock();
+        // 0.8.32: only what was changed on this page, so stations added meanwhile (End Net, the other screen) stay
+        if (isset($_POST['was'])) $list = nl_merge_regulars(nl_my_regulars(), nl_parse_regulars($_POST['was']), $list);
+        if (!$lock) $msg = NL_NOLOCK;
+        elseif (nl_save_my_regulars($list)) { header('Location: regulars.php?saved=' . count($list)); exit; }
+        else $msg = 'Could not save the list (cannot write ' . NL_NETS . ').';
     }
 }
 
@@ -2808,7 +2845,9 @@ if (isset($_GET['saved'])) echo '<p class="ok">Saved. ' . (int)$_GET['saved'] . 
 $cur = nl_my_regulars();
 $text = '';
 foreach ($cur as $c => $n) $text .= $c . ($n !== '' ? ' ' . $n : '') . "\n";
-echo '<form method="post" class="box grid"><input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '">';
+$was = $text;
+if ($msg !== '' && isset($_POST['list'])) { $text = (string)$_POST['list']; $was = (string)($_POST['was'] ?? $was); }   // not saved: the typing stays
+echo '<form method="post" class="box grid"><input type="hidden" name="was" value="' . h($was) . '"><input type="hidden" name="csrf" value="' . h($_SESSION['csrf']) . '">';
 echo '<h2>My regulars (' . count($cur) . ')</h2>';
 echo '<p>Type or paste the stations that check in with you, <b>one per line</b>: the call sign, then a name if you want.</p>';
 echo '<p class="dim">People on this list are never marked <span class="newtag">New</span>. They pop up when you type in the RF box, and the RF ones can show as tap buttons. Anyone who was on an earlier net is already known; you only need to add the rest. RF check-ins are added here when you press End Net, and a call sign you delete from the net list with Edit comes off this list too.</p>';
@@ -3444,9 +3483,11 @@ if [ "$MODE" = uninstall ]; then
   if [ "$DELNETS" = 1 ]; then say "It ALSO deletes every saved net and roster in $DATA."; else say "Your saved nets in $DATA are kept (add --delete-nets to delete them too)."; fi
   ask "Remove ASL3 Net Logger?" || { say "Cancelled. Nothing was changed."; exit 0; }
   CHANGED=1
-  if [ -f "$UNIT" ]; then
+  if [ -f "$UNIT" ] && ! ours "$UNIT"; then   # 0.8.32: looked at first, so another program's service is never stopped
+    warn "$UNIT was not made by this installer, so that service was left alone."
+  elif [ -f "$UNIT" ]; then
     systemctl disable --now net-logger.service >/dev/null 2>&1
-    ours "$UNIT" && rm -f "$UNIT" && note "removed the background service"
+    rm -f "$UNIT" && note "removed the background service"
     systemctl daemon-reload
   fi
   ours "$POLL" && rm -f "$POLL"

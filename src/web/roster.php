@@ -8,14 +8,21 @@ nl_require_login();
 header('Cache-Control: no-store');
 
 $net = nl_load_net($_GET['id'] ?? '');
+$msg = '';
 if (!$net) { http_response_code(404); nl_page_head('Not found'); echo '<main><p>That net was not found. <a href="./">Back</a></p></main></body></html>'; exit; }
 // marking a station as checked in (or taking it back) after the net, from this page
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'ci' && nl_csrf_ok()) {
+    // 0.8.32: one change at a time, on the net as it is now, so two people marking stations never undo each other
+    $lock = nl_lock();
+    $net = ($lock ? nl_load_net($net['id']) : null) ?: $net;
     foreach (array_slice(array_filter(explode(',', (string)($_POST['key'] ?? ''))), 0, 20) as $k)
         if (preg_match('/^[0-9A-Za-z-]{1,20}$/', $k)) $net['edits'][$k] = array_merge($net['edits'][$k] ?? [], ['ci' => !empty($_POST['on'])]);
-    nl_save_net($net);
-    header('Location: ' . ($_SERVER['REQUEST_URI'] ?? 'roster.php?id=' . urlencode($net['id'])));
-    exit;
+    if ($lock && nl_save_net($net)) {
+        header('Location: ' . ($_SERVER['REQUEST_URI'] ?? 'roster.php?id=' . urlencode($net['id'])));
+        exit;
+    }
+    $msg = $lock ? 'That could not be saved. The node\'s disk may be full.' : NL_NOLOCK;
+    $net = nl_load_net($net['id']) ?: $net;   // show what is really saved
 }
 $all = !empty($_GET['all']);   // every node on its own line, instead of one line per call sign
 $MINS = [0, 2, 5, 10, 15, 30];
@@ -77,6 +84,7 @@ $table = function (array $list) use ($how, $tv, $net) {
 
 nl_page_head($net['name'] . ' roster');
 echo '<main class="roster">';
+if ($msg !== '') echo '<p class="warn">' . h($msg) . '</p>';
 echo '<div class="noprint box"><p><a class="home" href="./">&larr; Start page</a> &nbsp; <button onclick="window.print()">Print</button> &nbsp; <a href="' . h($self(['csv' => 1])) . '">Save as spreadsheet (CSV)</a></p>';
 echo '<p>Leave off stations that only linked for less than: ';
 foreach ($MINS as $m) echo $m === $min ? ' <b>' . ($m ?: 'show all') . ($m ? ' min' : '') . '</b>' : ' <a href="' . h($self(['min' => $m])) . '">' . ($m ?: 'show all') . ($m ? ' min' : '') . '</a>';
