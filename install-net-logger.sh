@@ -51,6 +51,9 @@ QRZSET=""
 DELNETS=0
 MODE=install
 CHANGED=0
+UPDATE=0
+STAGED=0      # new files lie beside the old ones, not in use yet
+BKFILE=""
 
 # ----------------------------------------------------------------------
 #  Small helpers
@@ -60,7 +63,12 @@ note() { printf '  - %s\n' "$*"; }
 warn() { printf '  WARNING: %s\n' "$*"; }
 die() {
   printf '\nERROR: %s\n' "$*" >&2
-  if [ "$CHANGED" = 1 ] && [ "$MODE" = install ]; then
+  if [ "$STAGED" = 1 ]; then rm -rf "$WEB/.new" "$POLL.new" "$UNIT.new"; fi
+  if [ "$CHANGED" = 1 ] && [ -n "$BKFILE" ]; then   # 0.8.32: an update: the way back is the backup, not remove
+    printf '\nThe update stopped part-way. Your saved nets are not touched. To put the old version back, run:\n  sudo tar -xzf %s -C /\n  sudo systemctl daemon-reload\n  sudo systemctl restart net-logger\n' "$BKFILE" >&2
+  elif [ "$UPDATE" = 1 ]; then
+    printf 'The old version is still in place and works as before.\n' >&2
+  elif [ "$CHANGED" = 1 ] && [ "$MODE" = install ]; then
     printf '\nThe install stopped part-way. To remove what was added, run:\n  sudo bash %s --uninstall\n' "$0" >&2
   elif [ "$CHANGED" = 0 ]; then
     printf 'Nothing on this node was changed.\n' >&2
@@ -96,6 +104,11 @@ Options:
   --delete-nets   with --uninstall: also delete the saved nets and rosters
   --help          show this text
 EOF_USAGE
+}
+# 0.8.32: put a file with a password in it in place, whole or not at all, and never readable by others on the way
+put_private() {
+  ( umask 077; printf '%s\n' "$2" > "$1.tmp" ) 2>/dev/null && chown root:www-data "$1.tmp" && chmod 640 "$1.tmp" && mv -f "$1.tmp" "$1" && return 0
+  rm -f "$1.tmp"; return 1
 }
 # a file we may replace: missing, or written by this installer
 ours() { [ ! -e "$1" ] || grep -q "$MARK" "$1" 2>/dev/null; }
@@ -192,6 +205,16 @@ cur_id=""
 last_good=0
 declare -A have=()
 
+# 0.8.32: add one whole line to a file, or nothing at all: after a write that failed (disk full) the piece that did
+# get in is cut off again. Returns 1 when the line is not in, so it can be tried again later.
+add_line() {
+  local s
+  s=$(stat -c %s "$1" 2>/dev/null) || s=0
+  { printf '%s\n' "$2" >> "$1"; } 2>/dev/null && return 0
+  truncate -c -s "$s" "$1" 2>/dev/null
+  return 1
+}
+
 # the stations linked to node $1, one per line. Returns 1 when Asterisk did not answer,
 # so a missed answer is never taken to mean "everyone left".
 linked() {
@@ -233,7 +256,7 @@ el_name() {
   grep -q "^$n|" "$names" 2>/dev/null && return 0
   c=$("$AST" -rx "echolink dbdump" 2>/dev/null | awk -F'|' -v i="$id" '$1 == i { print $2; exit }')
   c=${c//[^0-9A-Za-z\/-]/}
-  [ -n "$c" ] && printf '%s|%s\n' "$n" "$c" >> "$names"
+  [ -n "$c" ] && add_line "$names" "$n|$c"
   return 0
 }
 
@@ -330,7 +353,7 @@ nodelist_step() {
     "$CURL" -fsS --compressed -L --max-redirs 3 --max-time 60 --connect-timeout 10 --max-filesize 20000000 \
       -A "asl3-net-logger" -o "$tmp" "$ASTDB_URL" 2>/dev/null || { rm -f "$tmp"; exit 1; }
     # only plain node|call|... lines; a short or odd answer is thrown away
-    LC_ALL=C tr -d '\000-\011\013\014\016-\037\177-\377' < "$tmp" | grep -E '^[0-9]{3,7}\|' > "$tmp.ok"
+    LC_ALL=C tr -d '\000-\011\013\014\016-\037\177-\377' < "$tmp" | grep -E '^[0-9]{3,7}\|' > "$tmp.ok" || { rm -f "$tmp" "$tmp.ok"; exit 1; }   # 0.8.32: also when it could not be written whole
     rm -f "$tmp"
     if [ "$(wc -l < "$tmp.ok")" -ge 25 ]; then mv -f "$tmp.ok" "$ASTDB_OWN"; else rm -f "$tmp.ok"; exit 1; fi
   ) & nl_pid=$!
@@ -384,7 +407,7 @@ ask_one() {
     echo substr($name, 0, 60), "|", substr($place, 0, 60);
   ' 2>/dev/null) || return 1
   [[ $line == *"|"* ]] || return 1
-  ( flock -w 5 9 || exit 1; printf '%s|%s|%s\n' "$c" "$line" "$(date +%s)" >> "$CACHE" ) 9>> "$CACHE.lock"
+  ( flock -w 5 9 || exit 1; add_line "$CACHE" "$c|$line|$(date +%s)" ) 9>> "$CACHE.lock"
 }
 
 # one step of the lookup line: collect the last answer, start the next question if allowed
@@ -421,6 +444,8 @@ tidy() {
   t=$(date +%s)
   [ $((t - last_tidy)) -ge 600 ] || [ "$ONCE" = 1 ] || return 0
   last_tidy=$t
+  # 0.8.32: when the nets cannot be seen (folder missing or not readable) none is taken for deleted
+  [ -r "$BASE/nets" ] && [ -x "$BASE/nets" ] || return 0
   for f in "$LIVE"/*.events; do
     [ -f "$f" ] || continue
     id=$(basename "$f" .events)
@@ -536,9 +561,9 @@ while :; do
     for x in "${!have[@]}"; do want_station "$x"; done
     t=$(date +%s)
     if [ ! -s "$ev" ]; then
-      printf '%s START %s\n' "$t" "$node" >> "$ev"
+      add_line "$ev" "$t START $node" || { cur_id=""; nap "$IDLE"; continue; }   # 0.8.32: the disk is full: try again, lose nothing
     elif [ "$last_good" -gt 0 ] && [ $((t - last_good)) -gt $((EVERY * 6)) ]; then
-      printf '%s GAP %s\n' "$t" "$last_good" >> "$ev"
+      add_line "$ev" "$t GAP $last_good" || { cur_id=""; nap "$IDLE"; continue; }
     fi
   fi
 
@@ -548,18 +573,19 @@ while :; do
     while read -r x; do [ -n "$x" ] && now[$x]=1; done <<< "$list"
     for x in "${!now[@]}"; do
       if [ -z "${have[$x]:-}" ]; then
-        printf '%s J %s\n' "$t" "$x" >> "$ev"
+        add_line "$ev" "$t J $x" || { unset "now[$x]"; continue; }   # 0.8.32: not written down: still new at the next look
         [[ $x =~ ^3[0-9]{6}$ ]] && el_name "$x"
         want_station "$x"
       fi
     done
     for x in "${!have[@]}"; do
-      [ -n "${now[$x]:-}" ] || printf '%s L %s\n' "$t" "$x" >> "$ev"
+      [ -n "${now[$x]:-}" ] || add_line "$ev" "$t L $x" || now[$x]=1   # not written down: looked at again at the next round
     done
     have=()
     for x in "${!now[@]}"; do have[$x]=1; done
     last_good=$t
-    { printf '%s\n' "$t"; for x in "${!have[@]}"; do printf '%s\n' "$x"; done; } > "$nowf.tmp" && mv -f "$nowf.tmp" "$nowf"
+    l=$t; for x in "${!have[@]}"; do l+=$'\n'$x; done
+    { printf '%s\n' "$l" > "$nowf.tmp"; } 2>/dev/null && mv -f "$nowf.tmp" "$nowf"
   fi
   want_typed
   lookup_step
@@ -729,11 +755,24 @@ function nl_load_net($id) {
 // one change to the nets and My regulars at a time (released when the request ends).
 // 0.8.32: false when the lock cannot be had. Then the caller must change nothing: without it two screens could
 // save over each other.
+const NL_NOSAVE = 'That could not be saved, so nothing was changed. The node\'s disk may be full.';
+const NL_NOREGS = 'My regulars could not be updated. The node\'s disk may be full. Change My regulars by hand later.';
 const NL_NOLOCK = 'Nothing was changed: the node could not lock the net\'s files. Try again. If it keeps happening, run the installer again.';
 function nl_lock() {
     $h = @fopen(NL_NETS . '/.lock', 'c');
-    return $h && @flock($h, LOCK_EX) ? $h : false;
+    if ($h && @flock($h, LOCK_EX)) return $h;
+    if ($h) fclose($h);
+    return false;
 }
+
+// 0.8.32: put a whole new file in place of the old one, or leave the old one as it is (disk full, nothing to write)
+function nl_put($tmp, $text, $file) {
+    if (is_string($text) && $text !== '' && @file_put_contents($tmp, $text) === strlen($text) && @rename($tmp, $file)) return true;
+    @unlink($tmp);
+    return false;
+}
+// 0.8.32: a file that is there but cannot be read must not be replaced by a list that starts from nothing
+function nl_unreadable($f) { return is_file($f) && @file_get_contents($f) === false; }
 
 // $quiet: nothing on the list changed (only a tap's id is kept), so the other screens need not redraw
 function nl_save_net(array &$n, $quiet = false) {
@@ -749,8 +788,7 @@ function nl_save_net(array &$n, $quiet = false) {
     foreach ($n['walkins'] ?? [] as $i => $w) if (is_array($w)) $f0['walkins'][] = ['n' => (int)$i] + array_diff_key($w, ['n' => 1]);
     $j = json_encode($f0, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
     if (!is_string($j) || $j === '') return false;
-    if (@file_put_contents($tmp, $j) !== strlen($j)) { @unlink($tmp); return false; }
-    return @rename($tmp, $f);
+    return nl_put($tmp, $j, $f);
 }
 
 // [id, node] of the net running now, or null
@@ -1156,11 +1194,12 @@ function nl_merge_regulars(array $now, array $was, array $new) {
     return $now;
 }
 function nl_save_my_regulars(array $list) {
+    if (nl_unreadable(NL_REGFILE)) return false;
     ksort($list);
     $t = "# My regulars (ASL3 Net Logger): one call sign per line, a name after it if wanted\n";
     foreach ($list as $c => $n) $t .= $c . ($n !== '' ? ' ' . $n : '') . "\n";
     $tmp = NL_REGFILE . '.tmp' . getmypid();
-    return @file_put_contents($tmp, $t) !== false && @rename($tmp, NL_REGFILE);
+    return nl_put($tmp, $t, NL_REGFILE);
 }
 
 // the regulars for a net: from earlier nets with the same name, or from all nets when this name is new
@@ -1208,7 +1247,8 @@ function nl_settings() {
 function nl_save_setting($k, $v) {
     $s = nl_settings(); $s[$k] = $v;
     $f = NL_NETS . '/settings.json'; $tmp = $f . '.tmp' . getmypid();
-    return @file_put_contents($tmp, json_encode($s)) !== false && @rename($tmp, $f);
+    if (nl_unreadable($f)) return false;
+    return nl_put($tmp, json_encode($s, JSON_INVALID_UTF8_SUBSTITUTE), $f);
 }
 // how the lists are sorted: 'name' (by first name, the default since 0.6.6) or 'time' (order they came in).
 // Only the Sort button saves a choice, so a node where someone picked 'time' keeps it.
@@ -1563,7 +1603,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'lookup') 
             if (trim((string)($net['walkins'][$i]['loc'] ?? '')) === '') $net['walkins'][$i]['loc'] = $lk[1];
         }
         $net['walkins'][$i]['lk'] = 1;   // asked once; the background logger keeps trying if no site answered
-        nl_save_net($net);
+        if (!nl_save_net($net)) { echo '{"ok":false}'; exit; }
     }
     echo json_encode(['ok' => true, 'found' => (bool)($lk && $lk[0] !== '')]);
     exit;
@@ -1637,8 +1677,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
                     $net['walkins'][] = ['call' => $c, 'name' => $v['name'], 'loc' => $v['loc'], 'note' => '', 'via' => 'RF', 'time' => $t, 'wait' => true];
                 if (nl_clean($_POST['name'] ?? '') !== '') nl_save_setting('netname', $net['name']);   // 0.8.9: kept for the next net
                 if (nl_load_net($net['id'])) $msg = 'Please wait a second and press Start Net again.';
-                elseif (!nl_save_net($net) || @file_put_contents(NL_NETS . '/active.tmp', $net['id'] . ' ' . $node . "\n") === false
-                        || !@rename(NL_NETS . '/active.tmp', NL_NETS . '/active')) $msg = 'Could not start the net (cannot write ' . NL_NETS . ').';
+                elseif (!nl_save_net($net) || !nl_put(NL_NETS . '/active.tmp', $net['id'] . ' ' . $node . "\n", NL_NETS . '/active')) {
+                    @unlink(nl_net_file($net['id']));   // 0.8.32: a net that did not start is not left in the list
+                    $msg = 'Could not start the net (cannot write ' . NL_NETS . '). The node\'s disk may be full.';
+                }
                 else { header('Location: ./'); exit; }
             }
         } elseif ($do === 'delnet') {
@@ -1655,10 +1697,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
                 nl_summary($net);   // what it logged, for next time's regulars and fill-in
                 if (!nl_save_net($net)) $msg = 'The net could not be saved, so it is still running. Check that the node\'s disk is not full, then press End Net again.';   // 0.8.24
                 else {
-                    nl_regulars_add_rf($net);   // 0.8.13: tonight's RF check-ins go on My regulars
-                    @unlink(NL_NETS . '/active');
+                    $rgok = nl_regulars_add_rf($net);   // 0.8.13: tonight's RF check-ins go on My regulars
+                    if (!@unlink(NL_NETS . '/active') && is_file(NL_NETS . '/active')) $msg = 'The net is saved, but it could not be closed. Press End Net again.';   // 0.8.32
+                    else {
                     nl_chat_clear($net['id']);   // 0.8.28: the chat ends with the net
-                    header('Location: roster.php?id=' . urlencode($net['id'])); exit;
+                    header('Location: roster.php?id=' . urlencode($net['id']) . ($rgok ? '' : '&regs=0')); exit;   // 0.8.32: not saved: the roster says so
+                    }
                 }
             } elseif ($do === 'walkin') {
                 $c = nl_fix_call(nl_clean($_POST['call'] ?? '', 15));
@@ -1759,18 +1803,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
                 }
                 $fin($net, ['ok' => $sc !== null, 'score' => (int)$sc, 'dup' => $dup] + ($tvout ? ['out' => true] : []) + ($sc === null ? ['why' => 'gone'] : []), './', $sc !== null && !$dup && !$tvout);
             } elseif ($do === 'trivia_set') {
-                nl_save_setting('trivia', !empty($_POST['on']) ? 'on' : 'off');   // only hides or shows the column; scores are kept
-                header('Location: ./'); exit;
+                $ok = nl_save_setting('trivia', !empty($_POST['on']) ? 'on' : 'off');   // only hides or shows the column; scores are kept
+                if ($ok) { header('Location: ./'); exit; }
+                $msg = NL_NOSAVE;
             } elseif ($do === 'sync_set') {
-                nl_save_setting('sync', !empty($_POST['on']) ? 'on' : 'off');   // only the flash and banner; changes are noted either way
-                header('Location: ./'); exit;
+                $ok = nl_save_setting('sync', !empty($_POST['on']) ? 'on' : 'off');   // only the flash and banner; changes are noted either way
+                if ($ok) { header('Location: ./'); exit; }
+                $msg = NL_NOSAVE;
             } elseif ($do === 'sort') {
-                nl_save_setting('sort', ($_POST['by'] ?? '') === 'name' ? 'name' : 'time');   // remembered for the next nets too
-                header('Location: ./'); exit;
+                $ok = nl_save_setting('sort', ($_POST['by'] ?? '') === 'name' ? 'name' : 'time');   // remembered for the next nets too
+                if ($ok) { header('Location: ./'); exit; }
+                $msg = NL_NOSAVE;
             } elseif ($do === 'merge') {
                 $net['merge'] = !empty($_POST['on']);
-                nl_save_net($net);
-                header('Location: ./'); exit;
+                $ok = nl_save_net($net);
+                if ($ok) { header('Location: ./'); exit; }
+                $msg = NL_NOSAVE;
             } elseif ($do === 'edit') {
                 $keys = array_slice(array_filter(explode(',', (string)($_POST['key'] ?? ''))), 0, 20);
                 $vals = ['call' => nl_fix_call(nl_clean($_POST['call'] ?? '', 15)), 'name' => nl_clean($_POST['name'] ?? ''),
@@ -1802,15 +1850,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
                 if (!$del && $vals['call'] !== '') nl_trivia_move($net, (string)($_POST['oldcall'] ?? ''), $vals['call']);   // points follow the fixed call sign
                 if ($del && $keys) nl_note_change($net, (string)($_POST['oldcall'] ?? '') ?: (string)($_POST['call'] ?? ''), 'del');
                 // 0.8.14: Add to My regulars (the call sign and name in the box; a name already there is kept unless one is typed)
-                $reg = '';
+                $reg = ''; $rgok = true;
                 if (!$del && !empty($_POST['addreg']) && ($rc = nl_callsign($vals['call'] ?: (string)($_POST['oldcall'] ?? ''))) !== '') {
                     $rl = nl_my_regulars();
                     $rn = $vals['name'] !== '' ? $vals['name'] : nl_real_name($rc);   // the name in the box, else the looked-up name (QRZ or HamDB)
                     if (!isset($rl[$rc]) || $rn !== '') $rl[$rc] = $rn !== '' ? $rn : ($rl[$rc] ?? '');
-                    if (nl_save_my_regulars($rl)) $reg = $rc;
+                    if ($rgok = nl_save_my_regulars($rl)) $reg = $rc;
                 }
-                if ($del && $keys) nl_regulars_remove((string)($_POST['oldcall'] ?? '') ?: (string)($_POST['call'] ?? ''));   // 0.8.13: off My regulars too
-                $fin($net, $reg !== '' ? ['reg' => $reg] : [], './' . ($reg !== '' ? '?reg=' . rawurlencode($reg) : ''));
+                if ($del && $keys) $rgok = nl_regulars_remove((string)($_POST['oldcall'] ?? '') ?: (string)($_POST['call'] ?? ''));   // 0.8.13: off My regulars too
+                $fin($net, ($reg !== '' ? ['reg' => $reg] : []) + ($rgok ? [] : ['noregs' => true]), './' . ($reg !== '' ? '?reg=' . rawurlencode($reg) : ($rgok ? '' : '?regs=0')));
             }
         }
     }
@@ -1962,6 +2010,7 @@ if ($in) echo '<form method="post" class="logout"><input type="hidden" name="csr
 echo '</header><main>';
 if ($msg !== '') echo '<p class="warn">' . h($msg) . '</p>';
 if ($in && $msg === '' && ($rg = nl_callsign($_GET['reg'] ?? '')) !== '') echo '<p class="ok">' . h($rg) . ' is on My regulars now.</p>';   // 0.8.14
+if ($in && $msg === '' && ($_GET['regs'] ?? '') === '0') echo '<p class="warn">' . h(NL_NOREGS) . '</p>';   // 0.8.32
 if ($in && $msg === '' && ($al = nl_callsign($_GET['already'] ?? '')) !== '') echo '<p class="warn">' . h($al) . ' was already checked in. Nothing was added (one line per call sign).</p>';
 $tok = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf'] ?? '') . '">' . ($net ? '<input type="hidden" name="net" value="' . h($net['id']) . '">' : '');
 
@@ -2448,6 +2497,7 @@ if ($net) { echo nl_chat_js(); ?>
     else if (j.out) tvNote(c, c + ' is checked out, so no more trivia points. The points they have are kept.');
     else if (j.dup) tvDup(c, 0);
     if (j.already) addNote(j.already + ' was already checked in. Nothing was added (one line per call sign).', false, 6000);
+    if (j.noregs) addNote(c + ': ' + <?= json_encode(NL_NOREGS) ?>, false, 10000);   // 0.8.32
     if (j.reg) addNote(j.reg + ' is on My regulars now.', false, 6000);
     if (j.go && j.ok) { goCall = String(j.go).toUpperCase(); goWant = Date.now(); goNow(); }
   }
@@ -2682,21 +2732,21 @@ nl_require_login();
 header('Cache-Control: no-store');
 
 $net = nl_load_net($_GET['id'] ?? '');
-$msg = '';
+$msg = ($_GET['regs'] ?? '') === '0' ? 'The net is saved. But ' . NL_NOREGS : '';   // 0.8.32, from End Net
 if (!$net) { http_response_code(404); nl_page_head('Not found'); echo '<main><p>That net was not found. <a href="./">Back</a></p></main></body></html>'; exit; }
 // marking a station as checked in (or taking it back) after the net, from this page
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'ci' && nl_csrf_ok()) {
-    // 0.8.32: one change at a time, on the net as it is now, so two people marking stations never undo each other
-    $lock = nl_lock();
-    $net = ($lock ? nl_load_net($net['id']) : null) ?: $net;
-    foreach (array_slice(array_filter(explode(',', (string)($_POST['key'] ?? ''))), 0, 20) as $k)
-        if (preg_match('/^[0-9A-Za-z-]{1,20}$/', $k)) $net['edits'][$k] = array_merge($net['edits'][$k] ?? [], ['ci' => !empty($_POST['on'])]);
-    if ($lock && nl_save_net($net)) {
-        header('Location: ' . ($_SERVER['REQUEST_URI'] ?? 'roster.php?id=' . urlencode($net['id'])));
-        exit;
+    // 0.8.32: one change at a time, on the net as it is now, so two people marking stations never undo each other.
+    // The copy read before the lock is never saved: the net may have been deleted on another screen meanwhile.
+    $lock = nl_lock(); $id = $net['id'];
+    $now = $lock ? nl_load_net($id) : null;
+    if ($lock && !$now) { http_response_code(404); nl_page_head('Not found'); echo '<main><p>That net was deleted on another screen, so nothing was changed. <a href="./">Back</a></p></main></body></html>'; exit; }
+    if ($now) {
+        foreach (array_slice(array_filter(explode(',', (string)($_POST['key'] ?? ''))), 0, 20) as $k)
+            if (preg_match('/^[0-9A-Za-z-]{1,20}$/', $k)) $now['edits'][$k] = array_merge($now['edits'][$k] ?? [], ['ci' => !empty($_POST['on'])]);
+        if (nl_save_net($now)) { header('Location: ' . ($_SERVER['REQUEST_URI'] ?? 'roster.php?id=' . urlencode($id))); exit; }
     }
-    $msg = $lock ? 'That could not be saved. The node\'s disk may be full.' : NL_NOLOCK;
-    $net = nl_load_net($net['id']) ?: $net;   // show what is really saved
+    $msg = $lock ? NL_NOSAVE : NL_NOLOCK;
 }
 $all = !empty($_GET['all']);   // every node on its own line, instead of one line per call sign
 $MINS = [0, 2, 5, 10, 15, 30];
@@ -2906,7 +2956,7 @@ function nl_chat_say($id, $src, $name, $text, $uid) {
 function nl_chat_clear($id) {
     if (!preg_match(NL_ID_RE, (string)$id)) return;
     $lock = @fopen(NL_NETS . '/.chatlock', 'c');
-    if ($lock) @flock($lock, LOCK_EX);
+    if (!$lock || !@flock($lock, LOCK_EX)) return;   // 0.8.32: an old net's chat is never shown again, so leaving it does no harm
     @unlink(nl_chat_file($id));
 }
 
@@ -3480,12 +3530,12 @@ done
 if [ "$MODE" = uninstall ]; then
   say "ASL3 Net Logger: remove"
   say "This removes the Net Logger page, its background service and its settings file."
+  # 0.8.32: looked at first, so another program's service is never stopped, and nothing is removed from under it
+  ours "$UNIT" || die "$UNIT was not made by this installer, so nothing was removed. Another program may be using that name."
   if [ "$DELNETS" = 1 ]; then say "It ALSO deletes every saved net and roster in $DATA."; else say "Your saved nets in $DATA are kept (add --delete-nets to delete them too)."; fi
   ask "Remove ASL3 Net Logger?" || { say "Cancelled. Nothing was changed."; exit 0; }
   CHANGED=1
-  if [ -f "$UNIT" ] && ! ours "$UNIT"; then   # 0.8.32: looked at first, so another program's service is never stopped
-    warn "$UNIT was not made by this installer, so that service was left alone."
-  elif [ -f "$UNIT" ]; then
+  if [ -f "$UNIT" ]; then
     systemctl disable --now net-logger.service >/dev/null 2>&1
     rm -f "$UNIT" && note "removed the background service"
     systemctl daemon-reload
@@ -3518,9 +3568,9 @@ set_password() {
     break
   done
   # the password goes to PHP on standard input, never on a command line
-  printf '%s' "$p1" | php -r 'echo password_hash(stream_get_contents(STDIN), PASSWORD_DEFAULT);' > "$HASH.tmp" || die "Could not save the password."
-  [ -s "$HASH.tmp" ] || die "Could not save the password."
-  chown root:www-data "$HASH.tmp"; chmod 640 "$HASH.tmp"; mv -f "$HASH.tmp" "$HASH"
+  p1=$(printf '%s' "$p1" | php -r 'echo password_hash(stream_get_contents(STDIN), PASSWORD_DEFAULT);')
+  [ ${#p1} -ge 50 ] || die "Could not save the password."
+  put_private "$HASH" "$p1" || die "Could not save the password (is the disk full?). An earlier password still works."
   note "password saved"
 }
 if [ "$PWSET" = 1 ] && [ "$MODE" = install ] && [ ${#NODES[@]} = 0 ]; then
@@ -3569,10 +3619,10 @@ if [ -n "$QRZSET" ]; then
     NONET) warn "QRZ.com could not be reached just now. The login is saved anyway; check the internet on this node." ;;
     *) die "QRZ did not accept that login (${R#BAD|}). Nothing was saved." ;;
   esac
-  { echo "# $MARK"; echo "# QRZ.com login for ASL3 Net Logger name lookups. Only root and the web page can read it."
+  Q=$(echo "# $MARK"; echo "# QRZ.com login for ASL3 Net Logger name lookups. Only root and the web page can read it."
     echo "# Remove it with:  sudo bash install-net-logger.sh --qrz-off"
-    printf 'QRZ_USER="%s"\nQRZ_PASS="%s"\n' "$QU" "$QP"; } > "$QRZCONF.tmp"
-  chown root:www-data "$QRZCONF.tmp"; chmod 640 "$QRZCONF.tmp"; mv -f "$QRZCONF.tmp" "$QRZCONF"
+    printf 'QRZ_USER="%s"\nQRZ_PASS="%s"' "$QU" "$QP")
+  put_private "$QRZCONF" "$Q" || die "Could not save the QRZ login (is the disk full?)."
   rm -f "$NETS/qrz-session"
   note "QRZ login saved in $QRZCONF (readable only by root and the web page)"
   say "Done. Call signs you type in on the net page are now looked up on QRZ.com first."
@@ -3645,11 +3695,12 @@ if [ -z "$NC" ] && [ "$YES" = 0 ]; then
 fi
 
 if [ "$UPDATE" = 1 ]; then
-  mkdir -p "$BK" && chmod 700 "$BK"
-  tar -czf "$BK/net-logger-before-$STAMP.tgz" "$WEB" "$POLL" "$UNIT" "$CONF" 2>/dev/null \
-    && note "backup of the old version: $BK/net-logger-before-$STAMP.tgz"
-fi
-CHANGED=1
+  # 0.8.32: no update without a good backup to go back to
+  B=(); for f in "$WEB" "$POLL" "$UNIT" "$CONF"; do [ -e "$f" ] && B+=("$f"); done
+  mkdir -p "$BK" && chmod 700 "$BK" && tar -czf "$BK/net-logger-before-$STAMP.tgz" "${B[@]}" 2>/dev/null \
+    || { rm -f "$BK/net-logger-before-$STAMP.tgz"; die "Could not save a backup of the old version in $BK (is the disk full?)."; }
+  note "backup of the old version: $BK/net-logger-before-$STAMP.tgz"
+else CHANGED=1; fi
 
 # data folders: nets = the web page's, live = the background logger's (the web page can only read it)
 install -d -o root -g root -m 755 "$DATA"
@@ -3657,30 +3708,36 @@ install -d -o www-data -g asterisk -m 2750 "$NETS"   # the logger (asterisk grou
 install -d -o asterisk -g www-data -m 2750 "$LIVE"
 install -d -o asterisk -g www-data -m 2750 "$LOOK"   # names the logger looked up online; the web page reads them
 
-# the web page
+# 0.8.32: every new file is first written beside the old ones and checked. Only when all of them are good do they
+# take the place of the old ones, so a full disk can never leave half a page or half a logger.
 install -d -o root -g root -m 755 "$WEB"
-emit_common > "$WEB/common.php"
-emit_index  > "$WEB/index.php"
-emit_roster > "$WEB/roster.php"
-emit_regulars > "$WEB/regulars.php"
-emit_chat   > "$WEB/chat.php"
-emit_css    > "$WEB/style.css"
-chmod 644 "$WEB"/*
-note "web page installed in $WEB"
+STAGED=1; rm -rf "$WEB/.new"; install -d -o root -g root -m 700 "$WEB/.new"   # the web server cannot read it
+NOROOM="Could not write the new files (is the disk full?)."
+for f in common index roster regulars chat; do
+  "emit_$f" > "$WEB/.new/$f.php" && php -l "$WEB/.new/$f.php" >/dev/null 2>&1 || die "$NOROOM"
+done
+emit_css  > "$WEB/.new/style.css" || die "$NOROOM"
+emit_poll > "$POLL.new" && bash -n "$POLL.new" 2>/dev/null && chmod 755 "$POLL.new" || die "$NOROOM"
+emit_unit > "$UNIT.new" && chmod 644 "$UNIT.new" || die "$NOROOM"
+chmod 644 "$WEB/.new"/* || die "$NOROOM"
 
 # settings (a LOOKUP="off" or UPDATE_CHECK="off" line someone added by hand is kept)
 LK=""; UC=""
 [ -f "$CONF" ] && grep -qiE '^[[:space:]]*LOOKUP[[:space:]]*=[[:space:]]*"?off"?[[:space:]]*$' "$CONF" && LK=off
 [ -f "$CONF" ] && grep -qiE '^[[:space:]]*UPDATE_CHECK[[:space:]]*=[[:space:]]*"?off"?[[:space:]]*$' "$CONF" && UC=off
-{ echo "# $MARK"; echo "# ASL3 Net Logger settings. Run the installer again to change the nodes."; echo "NODES=\"${NODES[*]}\""; echo "NETCONTROL=\"$NC\""
+CT=$(echo "# $MARK"; echo "# ASL3 Net Logger settings. Run the installer again to change the nodes."; echo "NODES=\"${NODES[*]}\""; echo "NETCONTROL=\"$NC\""
   if [ "$LK" = off ]; then echo 'LOOKUP="off"   # online name lookup turned off'; fi
-  if [ "$UC" = off ]; then echo 'UPDATE_CHECK="off"   # daily "newer version" check turned off'; fi; } > "$CONF.tmp"
-chmod 644 "$CONF.tmp"; mv -f "$CONF.tmp" "$CONF"
+  if [ "$UC" = off ]; then echo 'UPDATE_CHECK="off"   # daily "newer version" check turned off'; fi)
+printf '%s\n' "$CT" > "$CONF.tmp" && chmod 644 "$CONF.tmp" || { rm -f "$CONF.tmp"; die "$NOROOM"; }
+
+# all good: now they take the old ones' place
+CHANGED=1; [ "$UPDATE" = 1 ] && BKFILE=$BK/net-logger-before-$STAMP.tgz
+mv -f "$WEB/.new"/* "$WEB"/ && rmdir "$WEB/.new" && mv -f "$CONF.tmp" "$CONF" && mv -f "$POLL.new" "$POLL" && mv -f "$UNIT.new" "$UNIT" \
+  || die "Could not put the new files in place."
+STAGED=0
+note "web page installed in $WEB"
 
 # the background logger
-emit_poll > "$POLL.tmp" && chmod 755 "$POLL.tmp" && mv -f "$POLL.tmp" "$POLL"
-emit_unit > "$UNIT"
-chmod 644 "$UNIT"
 systemctl daemon-reload
 systemctl enable net-logger.service >/dev/null 2>&1
 systemctl restart net-logger.service || die "The background logger did not start. See: journalctl -u net-logger"

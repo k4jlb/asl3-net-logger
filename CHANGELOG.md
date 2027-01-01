@@ -2,14 +2,19 @@
 
 ## 0.8.32 (2027-01-01)
 
-Faults found by a second check of the whole program. They were in earlier versions too.
+Every place that saves, locks or deletes a file was checked. Nothing new on the page; the faults were in earlier versions too.
 
 - **My regulars no longer loses stations.** When the page was open from before End Net (or before a change on the
   other screen) and then saved, the stations added meanwhile were lost. Now only what you changed on the page is saved.
-- **Finished roster:** two people marking stations at the same moment both count. Before, one could be lost.
-- **Nothing is changed when the node cannot lock its files,** and the page says so. Before, it went on without.
-- **Looking at the start page** never writes over a change being made to an old net at that moment.
-- **Remove** only stops a service this installer made. Another program's with the same name is left alone.
+- **Finished roster:** two people marking stations at the same moment both count, and a net deleted on one screen
+  does not come back when the other screen marks a station on it.
+- **Full disk or a file that cannot be locked:** nothing is changed, the old file stays whole, and the page says so. That
+  goes for nets, My regulars, the settings, Start Net and End Net.
+- **The background logger** writes down who came or left later when the disk was full, instead of never, and never
+  throws away a net's log because the nets could not be seen.
+- **Updating** first makes sure the backup is good and every new file is whole, and only then replaces the old ones. If a
+  step fails, it says how to go back.
+- **Remove** stops before changing anything when the service file is another program's with the same name.
 
 ## 0.8.31 (2027-01-01)
 

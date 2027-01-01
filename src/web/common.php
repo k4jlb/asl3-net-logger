@@ -136,11 +136,24 @@ function nl_load_net($id) {
 // one change to the nets and My regulars at a time (released when the request ends).
 // 0.8.32: false when the lock cannot be had. Then the caller must change nothing: without it two screens could
 // save over each other.
+const NL_NOSAVE = 'That could not be saved, so nothing was changed. The node\'s disk may be full.';
+const NL_NOREGS = 'My regulars could not be updated. The node\'s disk may be full. Change My regulars by hand later.';
 const NL_NOLOCK = 'Nothing was changed: the node could not lock the net\'s files. Try again. If it keeps happening, run the installer again.';
 function nl_lock() {
     $h = @fopen(NL_NETS . '/.lock', 'c');
-    return $h && @flock($h, LOCK_EX) ? $h : false;
+    if ($h && @flock($h, LOCK_EX)) return $h;
+    if ($h) fclose($h);
+    return false;
 }
+
+// 0.8.32: put a whole new file in place of the old one, or leave the old one as it is (disk full, nothing to write)
+function nl_put($tmp, $text, $file) {
+    if (is_string($text) && $text !== '' && @file_put_contents($tmp, $text) === strlen($text) && @rename($tmp, $file)) return true;
+    @unlink($tmp);
+    return false;
+}
+// 0.8.32: a file that is there but cannot be read must not be replaced by a list that starts from nothing
+function nl_unreadable($f) { return is_file($f) && @file_get_contents($f) === false; }
 
 // $quiet: nothing on the list changed (only a tap's id is kept), so the other screens need not redraw
 function nl_save_net(array &$n, $quiet = false) {
@@ -156,8 +169,7 @@ function nl_save_net(array &$n, $quiet = false) {
     foreach ($n['walkins'] ?? [] as $i => $w) if (is_array($w)) $f0['walkins'][] = ['n' => (int)$i] + array_diff_key($w, ['n' => 1]);
     $j = json_encode($f0, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
     if (!is_string($j) || $j === '') return false;
-    if (@file_put_contents($tmp, $j) !== strlen($j)) { @unlink($tmp); return false; }
-    return @rename($tmp, $f);
+    return nl_put($tmp, $j, $f);
 }
 
 // [id, node] of the net running now, or null
@@ -563,11 +575,12 @@ function nl_merge_regulars(array $now, array $was, array $new) {
     return $now;
 }
 function nl_save_my_regulars(array $list) {
+    if (nl_unreadable(NL_REGFILE)) return false;
     ksort($list);
     $t = "# My regulars (ASL3 Net Logger): one call sign per line, a name after it if wanted\n";
     foreach ($list as $c => $n) $t .= $c . ($n !== '' ? ' ' . $n : '') . "\n";
     $tmp = NL_REGFILE . '.tmp' . getmypid();
-    return @file_put_contents($tmp, $t) !== false && @rename($tmp, NL_REGFILE);
+    return nl_put($tmp, $t, NL_REGFILE);
 }
 
 // the regulars for a net: from earlier nets with the same name, or from all nets when this name is new
@@ -615,7 +628,8 @@ function nl_settings() {
 function nl_save_setting($k, $v) {
     $s = nl_settings(); $s[$k] = $v;
     $f = NL_NETS . '/settings.json'; $tmp = $f . '.tmp' . getmypid();
-    return @file_put_contents($tmp, json_encode($s)) !== false && @rename($tmp, $f);
+    if (nl_unreadable($f)) return false;
+    return nl_put($tmp, json_encode($s, JSON_INVALID_UTF8_SUBSTITUTE), $f);
 }
 // how the lists are sorted: 'name' (by first name, the default since 0.6.6) or 'time' (order they came in).
 // Only the Sort button saves a choice, so a node where someone picked 'time' keeps it.

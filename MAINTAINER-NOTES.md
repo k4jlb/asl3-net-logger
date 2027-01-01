@@ -77,6 +77,12 @@ The 0.8.32 fixes (My regulars, the finished roster, the lock, and remove):
 bash tests/test-0832.sh
 ```
 
+The installer on a pretend node in a temp folder: first install, update, full disk, a step that fails:
+
+```
+bash tests/test-installer.sh
+```
+
 ```
 node tests/test-0824-browser.js
 ```

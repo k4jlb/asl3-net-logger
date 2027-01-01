@@ -86,6 +86,16 @@ cur_id=""
 last_good=0
 declare -A have=()
 
+# 0.8.32: add one whole line to a file, or nothing at all: after a write that failed (disk full) the piece that did
+# get in is cut off again. Returns 1 when the line is not in, so it can be tried again later.
+add_line() {
+  local s
+  s=$(stat -c %s "$1" 2>/dev/null) || s=0
+  { printf '%s\n' "$2" >> "$1"; } 2>/dev/null && return 0
+  truncate -c -s "$s" "$1" 2>/dev/null
+  return 1
+}
+
 # the stations linked to node $1, one per line. Returns 1 when Asterisk did not answer,
 # so a missed answer is never taken to mean "everyone left".
 linked() {
@@ -127,7 +137,7 @@ el_name() {
   grep -q "^$n|" "$names" 2>/dev/null && return 0
   c=$("$AST" -rx "echolink dbdump" 2>/dev/null | awk -F'|' -v i="$id" '$1 == i { print $2; exit }')
   c=${c//[^0-9A-Za-z\/-]/}
-  [ -n "$c" ] && printf '%s|%s\n' "$n" "$c" >> "$names"
+  [ -n "$c" ] && add_line "$names" "$n|$c"
   return 0
 }
 
@@ -224,7 +234,7 @@ nodelist_step() {
     "$CURL" -fsS --compressed -L --max-redirs 3 --max-time 60 --connect-timeout 10 --max-filesize 20000000 \
       -A "asl3-net-logger" -o "$tmp" "$ASTDB_URL" 2>/dev/null || { rm -f "$tmp"; exit 1; }
     # only plain node|call|... lines; a short or odd answer is thrown away
-    LC_ALL=C tr -d '\000-\011\013\014\016-\037\177-\377' < "$tmp" | grep -E '^[0-9]{3,7}\|' > "$tmp.ok"
+    LC_ALL=C tr -d '\000-\011\013\014\016-\037\177-\377' < "$tmp" | grep -E '^[0-9]{3,7}\|' > "$tmp.ok" || { rm -f "$tmp" "$tmp.ok"; exit 1; }   # 0.8.32: also when it could not be written whole
     rm -f "$tmp"
     if [ "$(wc -l < "$tmp.ok")" -ge 25 ]; then mv -f "$tmp.ok" "$ASTDB_OWN"; else rm -f "$tmp.ok"; exit 1; fi
   ) & nl_pid=$!
@@ -278,7 +288,7 @@ ask_one() {
     echo substr($name, 0, 60), "|", substr($place, 0, 60);
   ' 2>/dev/null) || return 1
   [[ $line == *"|"* ]] || return 1
-  ( flock -w 5 9 || exit 1; printf '%s|%s|%s\n' "$c" "$line" "$(date +%s)" >> "$CACHE" ) 9>> "$CACHE.lock"
+  ( flock -w 5 9 || exit 1; add_line "$CACHE" "$c|$line|$(date +%s)" ) 9>> "$CACHE.lock"
 }
 
 # one step of the lookup line: collect the last answer, start the next question if allowed
@@ -315,6 +325,8 @@ tidy() {
   t=$(date +%s)
   [ $((t - last_tidy)) -ge 600 ] || [ "$ONCE" = 1 ] || return 0
   last_tidy=$t
+  # 0.8.32: when the nets cannot be seen (folder missing or not readable) none is taken for deleted
+  [ -r "$BASE/nets" ] && [ -x "$BASE/nets" ] || return 0
   for f in "$LIVE"/*.events; do
     [ -f "$f" ] || continue
     id=$(basename "$f" .events)
@@ -430,9 +442,9 @@ while :; do
     for x in "${!have[@]}"; do want_station "$x"; done
     t=$(date +%s)
     if [ ! -s "$ev" ]; then
-      printf '%s START %s\n' "$t" "$node" >> "$ev"
+      add_line "$ev" "$t START $node" || { cur_id=""; nap "$IDLE"; continue; }   # 0.8.32: the disk is full: try again, lose nothing
     elif [ "$last_good" -gt 0 ] && [ $((t - last_good)) -gt $((EVERY * 6)) ]; then
-      printf '%s GAP %s\n' "$t" "$last_good" >> "$ev"
+      add_line "$ev" "$t GAP $last_good" || { cur_id=""; nap "$IDLE"; continue; }
     fi
   fi
 
@@ -442,18 +454,19 @@ while :; do
     while read -r x; do [ -n "$x" ] && now[$x]=1; done <<< "$list"
     for x in "${!now[@]}"; do
       if [ -z "${have[$x]:-}" ]; then
-        printf '%s J %s\n' "$t" "$x" >> "$ev"
+        add_line "$ev" "$t J $x" || { unset "now[$x]"; continue; }   # 0.8.32: not written down: still new at the next look
         [[ $x =~ ^3[0-9]{6}$ ]] && el_name "$x"
         want_station "$x"
       fi
     done
     for x in "${!have[@]}"; do
-      [ -n "${now[$x]:-}" ] || printf '%s L %s\n' "$t" "$x" >> "$ev"
+      [ -n "${now[$x]:-}" ] || add_line "$ev" "$t L $x" || now[$x]=1   # not written down: looked at again at the next round
     done
     have=()
     for x in "${!now[@]}"; do have[$x]=1; done
     last_good=$t
-    { printf '%s\n' "$t"; for x in "${!have[@]}"; do printf '%s\n' "$x"; done; } > "$nowf.tmp" && mv -f "$nowf.tmp" "$nowf"
+    l=$t; for x in "${!have[@]}"; do l+=$'\n'$x; done
+    { printf '%s\n' "$l" > "$nowf.tmp"; } 2>/dev/null && mv -f "$nowf.tmp" "$nowf"
   fi
   want_typed
   lookup_step

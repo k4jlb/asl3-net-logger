@@ -30,7 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'lookup') 
             if (trim((string)($net['walkins'][$i]['loc'] ?? '')) === '') $net['walkins'][$i]['loc'] = $lk[1];
         }
         $net['walkins'][$i]['lk'] = 1;   // asked once; the background logger keeps trying if no site answered
-        nl_save_net($net);
+        if (!nl_save_net($net)) { echo '{"ok":false}'; exit; }
     }
     echo json_encode(['ok' => true, 'found' => (bool)($lk && $lk[0] !== '')]);
     exit;
@@ -104,8 +104,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
                     $net['walkins'][] = ['call' => $c, 'name' => $v['name'], 'loc' => $v['loc'], 'note' => '', 'via' => 'RF', 'time' => $t, 'wait' => true];
                 if (nl_clean($_POST['name'] ?? '') !== '') nl_save_setting('netname', $net['name']);   // 0.8.9: kept for the next net
                 if (nl_load_net($net['id'])) $msg = 'Please wait a second and press Start Net again.';
-                elseif (!nl_save_net($net) || @file_put_contents(NL_NETS . '/active.tmp', $net['id'] . ' ' . $node . "\n") === false
-                        || !@rename(NL_NETS . '/active.tmp', NL_NETS . '/active')) $msg = 'Could not start the net (cannot write ' . NL_NETS . ').';
+                elseif (!nl_save_net($net) || !nl_put(NL_NETS . '/active.tmp', $net['id'] . ' ' . $node . "\n", NL_NETS . '/active')) {
+                    @unlink(nl_net_file($net['id']));   // 0.8.32: a net that did not start is not left in the list
+                    $msg = 'Could not start the net (cannot write ' . NL_NETS . '). The node\'s disk may be full.';
+                }
                 else { header('Location: ./'); exit; }
             }
         } elseif ($do === 'delnet') {
@@ -122,10 +124,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
                 nl_summary($net);   // what it logged, for next time's regulars and fill-in
                 if (!nl_save_net($net)) $msg = 'The net could not be saved, so it is still running. Check that the node\'s disk is not full, then press End Net again.';   // 0.8.24
                 else {
-                    nl_regulars_add_rf($net);   // 0.8.13: tonight's RF check-ins go on My regulars
-                    @unlink(NL_NETS . '/active');
+                    $rgok = nl_regulars_add_rf($net);   // 0.8.13: tonight's RF check-ins go on My regulars
+                    if (!@unlink(NL_NETS . '/active') && is_file(NL_NETS . '/active')) $msg = 'The net is saved, but it could not be closed. Press End Net again.';   // 0.8.32
+                    else {
                     nl_chat_clear($net['id']);   // 0.8.28: the chat ends with the net
-                    header('Location: roster.php?id=' . urlencode($net['id'])); exit;
+                    header('Location: roster.php?id=' . urlencode($net['id']) . ($rgok ? '' : '&regs=0')); exit;   // 0.8.32: not saved: the roster says so
+                    }
                 }
             } elseif ($do === 'walkin') {
                 $c = nl_fix_call(nl_clean($_POST['call'] ?? '', 15));
@@ -226,18 +230,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
                 }
                 $fin($net, ['ok' => $sc !== null, 'score' => (int)$sc, 'dup' => $dup] + ($tvout ? ['out' => true] : []) + ($sc === null ? ['why' => 'gone'] : []), './', $sc !== null && !$dup && !$tvout);
             } elseif ($do === 'trivia_set') {
-                nl_save_setting('trivia', !empty($_POST['on']) ? 'on' : 'off');   // only hides or shows the column; scores are kept
-                header('Location: ./'); exit;
+                $ok = nl_save_setting('trivia', !empty($_POST['on']) ? 'on' : 'off');   // only hides or shows the column; scores are kept
+                if ($ok) { header('Location: ./'); exit; }
+                $msg = NL_NOSAVE;
             } elseif ($do === 'sync_set') {
-                nl_save_setting('sync', !empty($_POST['on']) ? 'on' : 'off');   // only the flash and banner; changes are noted either way
-                header('Location: ./'); exit;
+                $ok = nl_save_setting('sync', !empty($_POST['on']) ? 'on' : 'off');   // only the flash and banner; changes are noted either way
+                if ($ok) { header('Location: ./'); exit; }
+                $msg = NL_NOSAVE;
             } elseif ($do === 'sort') {
-                nl_save_setting('sort', ($_POST['by'] ?? '') === 'name' ? 'name' : 'time');   // remembered for the next nets too
-                header('Location: ./'); exit;
+                $ok = nl_save_setting('sort', ($_POST['by'] ?? '') === 'name' ? 'name' : 'time');   // remembered for the next nets too
+                if ($ok) { header('Location: ./'); exit; }
+                $msg = NL_NOSAVE;
             } elseif ($do === 'merge') {
                 $net['merge'] = !empty($_POST['on']);
-                nl_save_net($net);
-                header('Location: ./'); exit;
+                $ok = nl_save_net($net);
+                if ($ok) { header('Location: ./'); exit; }
+                $msg = NL_NOSAVE;
             } elseif ($do === 'edit') {
                 $keys = array_slice(array_filter(explode(',', (string)($_POST['key'] ?? ''))), 0, 20);
                 $vals = ['call' => nl_fix_call(nl_clean($_POST['call'] ?? '', 15)), 'name' => nl_clean($_POST['name'] ?? ''),
@@ -269,15 +277,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
                 if (!$del && $vals['call'] !== '') nl_trivia_move($net, (string)($_POST['oldcall'] ?? ''), $vals['call']);   // points follow the fixed call sign
                 if ($del && $keys) nl_note_change($net, (string)($_POST['oldcall'] ?? '') ?: (string)($_POST['call'] ?? ''), 'del');
                 // 0.8.14: Add to My regulars (the call sign and name in the box; a name already there is kept unless one is typed)
-                $reg = '';
+                $reg = ''; $rgok = true;
                 if (!$del && !empty($_POST['addreg']) && ($rc = nl_callsign($vals['call'] ?: (string)($_POST['oldcall'] ?? ''))) !== '') {
                     $rl = nl_my_regulars();
                     $rn = $vals['name'] !== '' ? $vals['name'] : nl_real_name($rc);   // the name in the box, else the looked-up name (QRZ or HamDB)
                     if (!isset($rl[$rc]) || $rn !== '') $rl[$rc] = $rn !== '' ? $rn : ($rl[$rc] ?? '');
-                    if (nl_save_my_regulars($rl)) $reg = $rc;
+                    if ($rgok = nl_save_my_regulars($rl)) $reg = $rc;
                 }
-                if ($del && $keys) nl_regulars_remove((string)($_POST['oldcall'] ?? '') ?: (string)($_POST['call'] ?? ''));   // 0.8.13: off My regulars too
-                $fin($net, $reg !== '' ? ['reg' => $reg] : [], './' . ($reg !== '' ? '?reg=' . rawurlencode($reg) : ''));
+                if ($del && $keys) $rgok = nl_regulars_remove((string)($_POST['oldcall'] ?? '') ?: (string)($_POST['call'] ?? ''));   // 0.8.13: off My regulars too
+                $fin($net, ($reg !== '' ? ['reg' => $reg] : []) + ($rgok ? [] : ['noregs' => true]), './' . ($reg !== '' ? '?reg=' . rawurlencode($reg) : ($rgok ? '' : '?regs=0')));
             }
         }
     }
@@ -429,6 +437,7 @@ if ($in) echo '<form method="post" class="logout"><input type="hidden" name="csr
 echo '</header><main>';
 if ($msg !== '') echo '<p class="warn">' . h($msg) . '</p>';
 if ($in && $msg === '' && ($rg = nl_callsign($_GET['reg'] ?? '')) !== '') echo '<p class="ok">' . h($rg) . ' is on My regulars now.</p>';   // 0.8.14
+if ($in && $msg === '' && ($_GET['regs'] ?? '') === '0') echo '<p class="warn">' . h(NL_NOREGS) . '</p>';   // 0.8.32
 if ($in && $msg === '' && ($al = nl_callsign($_GET['already'] ?? '')) !== '') echo '<p class="warn">' . h($al) . ' was already checked in. Nothing was added (one line per call sign).</p>';
 $tok = '<input type="hidden" name="csrf" value="' . h($_SESSION['csrf'] ?? '') . '">' . ($net ? '<input type="hidden" name="net" value="' . h($net['id']) . '">' : '');
 
@@ -915,6 +924,7 @@ if ($net) { echo nl_chat_js(); ?>
     else if (j.out) tvNote(c, c + ' is checked out, so no more trivia points. The points they have are kept.');
     else if (j.dup) tvDup(c, 0);
     if (j.already) addNote(j.already + ' was already checked in. Nothing was added (one line per call sign).', false, 6000);
+    if (j.noregs) addNote(c + ': ' + <?= json_encode(NL_NOREGS) ?>, false, 10000);   // 0.8.32
     if (j.reg) addNote(j.reg + ' is on My regulars now.', false, 6000);
     if (j.go && j.ok) { goCall = String(j.go).toUpperCase(); goWant = Date.now(); goNow(); }
   }

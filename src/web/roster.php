@@ -8,21 +8,21 @@ nl_require_login();
 header('Cache-Control: no-store');
 
 $net = nl_load_net($_GET['id'] ?? '');
-$msg = '';
+$msg = ($_GET['regs'] ?? '') === '0' ? 'The net is saved. But ' . NL_NOREGS : '';   // 0.8.32, from End Net
 if (!$net) { http_response_code(404); nl_page_head('Not found'); echo '<main><p>That net was not found. <a href="./">Back</a></p></main></body></html>'; exit; }
 // marking a station as checked in (or taking it back) after the net, from this page
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'ci' && nl_csrf_ok()) {
-    // 0.8.32: one change at a time, on the net as it is now, so two people marking stations never undo each other
-    $lock = nl_lock();
-    $net = ($lock ? nl_load_net($net['id']) : null) ?: $net;
-    foreach (array_slice(array_filter(explode(',', (string)($_POST['key'] ?? ''))), 0, 20) as $k)
-        if (preg_match('/^[0-9A-Za-z-]{1,20}$/', $k)) $net['edits'][$k] = array_merge($net['edits'][$k] ?? [], ['ci' => !empty($_POST['on'])]);
-    if ($lock && nl_save_net($net)) {
-        header('Location: ' . ($_SERVER['REQUEST_URI'] ?? 'roster.php?id=' . urlencode($net['id'])));
-        exit;
+    // 0.8.32: one change at a time, on the net as it is now, so two people marking stations never undo each other.
+    // The copy read before the lock is never saved: the net may have been deleted on another screen meanwhile.
+    $lock = nl_lock(); $id = $net['id'];
+    $now = $lock ? nl_load_net($id) : null;
+    if ($lock && !$now) { http_response_code(404); nl_page_head('Not found'); echo '<main><p>That net was deleted on another screen, so nothing was changed. <a href="./">Back</a></p></main></body></html>'; exit; }
+    if ($now) {
+        foreach (array_slice(array_filter(explode(',', (string)($_POST['key'] ?? ''))), 0, 20) as $k)
+            if (preg_match('/^[0-9A-Za-z-]{1,20}$/', $k)) $now['edits'][$k] = array_merge($now['edits'][$k] ?? [], ['ci' => !empty($_POST['on'])]);
+        if (nl_save_net($now)) { header('Location: ' . ($_SERVER['REQUEST_URI'] ?? 'roster.php?id=' . urlencode($id))); exit; }
     }
-    $msg = $lock ? 'That could not be saved. The node\'s disk may be full.' : NL_NOLOCK;
-    $net = nl_load_net($net['id']) ?: $net;   // show what is really saved
+    $msg = $lock ? NL_NOSAVE : NL_NOLOCK;
 }
 $all = !empty($_GET['all']);   // every node on its own line, instead of one line per call sign
 $MINS = [0, 2, 5, 10, 15, 30];
