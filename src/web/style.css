@@ -301,3 +301,8 @@ header h1 { letter-spacing: .01em; }
   .pops { position: fixed; z-index: 70; top: .5rem; left: .5rem; right: .5rem; height: auto; pointer-events: none; display: flex; flex-direction: column; gap: .3em; }
 }
 @media print { .pops { display: none; } }
+
+/* 0.8.31 (Jerry's ask): not a full call sign: the box shakes for half a second and stays red until something is typed */
+input.nocall, input.nocall:focus { border-color: #c62828; outline: 2px solid #c62828; background: #fdecea; animation: nocall .5s; }
+@keyframes nocall { 0%, 100% { transform: none; } 15%, 45%, 75% { transform: translateX(-8px); } 30%, 60%, 90% { transform: translateX(8px); } }
+@media (prefers-reduced-motion: reduce) { input.nocall { animation: none; } }

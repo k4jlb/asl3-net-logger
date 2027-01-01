@@ -27,7 +27,7 @@
 # ======================================================================
 case "$(head -c 3000 "$0" 2>/dev/null)" in *$'\r'*) echo "This file was saved with Windows line endings. Fix it with:  sed -i 's/\r\$//' $0   and run it again."; exit 1;; esac
 
-VERSION="0.8.30"
+VERSION="0.8.31"
 MARK="net-logger-installer-v1"
 WEB=/var/www/html/net-logger
 DATA=/var/lib/net-logger
@@ -599,7 +599,7 @@ emit_common() { cat <<'NL_EOF_COMMON'
 // are there, the node lists other programs keep (AllStarLink astdb.txt, StumpyWare's
 // name files). They never change any of those.
 
-const NL_VERSION = '0.8.30';
+const NL_VERSION = '0.8.31';
 const NL_BASE  = '/var/lib/net-logger';
 const NL_NETS  = NL_BASE . '/nets';
 const NL_LIVE  = NL_BASE . '/live';
@@ -856,6 +856,20 @@ function nl_fix_call($s) {
     $s = strtoupper(trim((string)$s));
     if (nl_callsign($s) === '') { $j = preg_replace('/[\s._]+/', '', $s); return nl_callsign($j) !== '' ? nl_callsign($j) : $s; }
     return preg_replace('/^([A-Z])0(?=[0-9][A-Z]{1,4}(?![A-Z0-9]))/', '$1O', $s);
+}
+// 0.8.31 (Jerry's ask): is what was typed for a check-in a whole call sign? "JLB" is not. Only the form is checked, never
+// online, so it works without internet: USA calls are 1 or 2 letters, one number, 1 to 3 letters; other countries
+// have more forms (2E0ABC, VI2025AB). K4JLB/M, VP9/K4JLB, K4JLB-L and KO4 YOB are fine too. The page has the same two
+// patterns and looks first, so the typing stays in the box.
+const NL_CALL_US = '^([KNW][A-Z]?|A[A-L])[0-9][A-Z]{1,3}$';
+const NL_CALL_DX = '^(?![KNW]|A[A-L])([A-Z]{1,2}|[A-Z][0-9]|[0-9][A-Z]{1,2})[0-9]{1,4}[A-Z]{1,4}$';
+function nl_real_call($s) {
+    $s = nl_fix_call($s);
+    foreach (explode('/', preg_split('/[\s,]+/', $s)[0]) as $w) {
+        $w = preg_replace('/-[A-Z0-9]{1,2}$/', '', $w);
+        if (preg_match('/' . NL_CALL_US . '/', $w) || preg_match('/' . NL_CALL_DX . '/', $w)) return true;
+    }
+    return false;
 }
 
 // ---------------------------------------------------------------- the roster
@@ -1625,6 +1639,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
             } elseif ($do === 'walkin') {
                 $c = nl_fix_call(nl_clean($_POST['call'] ?? '', 15));
                 if ($c === '') { $msg = 'Type a call sign for the check-in.'; if ($ajax) $say(['ok' => false, 'why' => 'gone']); }
+                elseif (!nl_real_call($c)) { $msg = $c . ' is not a full call sign, so it was not added.'; if ($ajax) $say(['ok' => false, 'why' => 'call']); }   // 0.8.31
                 else {
                     // a call sign seen in an earlier net gets its name and place filled in
                     $kn = nl_known()[nl_callsign($c)] ?? null;
@@ -2403,6 +2418,7 @@ if ($net) { echo nl_chat_js(); ?>
     if (myNote[o.id]) { if (!j.ok || j.dup || j.out) unNote(myNote[o.id]); delete myNote[o.id]; }   // not counted after all
     var c = o.b.call || o.b.oldcall || 'That station';
     if (j.why === 'gone') addNote(c + ': that line was changed or deleted on another screen, so your tap was not used. Look at the list and tap again.', false, 8000);
+    else if (j.why === 'call') notCall(c);
     else if (j.why === 'save') addNote(c + ' could not be saved. The node\'s disk may be full.', false, 10000);
     else if (j.out) tvNote(c, c + ' is checked out, so no more trivia points. The points they have are kept.');
     else if (j.dup) tvDup(c, 0);
@@ -2492,6 +2508,11 @@ if ($net) { echo nl_chat_js(); ?>
     }
     if (p['do'] === 'walkin') {
       if (!(p.call || '').trim()) return;
+      if (!realCall(p.call)) {   // 0.8.31: not sent, and it stays in the box, marked, to type over or fix
+        notCall(p.call.trim().toUpperCase());
+        var bx = f.querySelector('input[name=call]:not([type=hidden])'); if (bx) { bx.focus({ preventScroll: true }); bx.select(); bx.classList.remove('nocall'); void bx.offsetWidth; bx.classList.add('nocall'); }
+        return;
+      }
       p.call = p.call.trim().toUpperCase(); mineAt[p.call] = t;
       f.reset(); if (f.classList.contains('rf')) { var c = f.querySelector('input[name=call]'); c.value = ''; try { c.focus({ preventScroll: true }); } catch (er) { c.focus(); } }
     }
@@ -2540,6 +2561,19 @@ if ($net) { echo nl_chat_js(); ?>
     return [c + nm, sc];
   }
   function plain(c) { return String(c || '').toUpperCase().split(/[\s\/,]/)[0].replace(/-[A-Z0-9]{1,2}$/, '').replace(/^([A-Z])0(?=[0-9][A-Z]{1,4}$)/, '$1O'); }
+  // 0.8.31 (Jerry's ask): only a whole call sign is checked in, never just "JLB" (same test as nl_real_call on the node)
+  var CALL_US = new RegExp(<?= json_encode(NL_CALL_US) ?>), CALL_DX = new RegExp(<?= json_encode(NL_CALL_DX) ?>);
+  function realCall(s) {
+    s = String(s).trim().toUpperCase();
+    return [s.split(/[\s,]+/)[0], s.replace(/[\s._]+/g, '')].some(function (v) {
+      return v.split('/').some(function (w) {
+        w = w.replace(/-[A-Z0-9]{1,2}$/, '').replace(/^([A-Z])0(?=[0-9][A-Z]{1,4}$)/, '$1O');
+        return CALL_US.test(w) || CALL_DX.test(w);
+      });
+    });
+  }
+  function notCall(c) { addNote(c + ' is not a full call sign, so it was not added.', false, 8000, 'notcall'); }
+  document.addEventListener('input', function (e) { if (e.target.classList) e.target.classList.remove('nocall'); });   // typing again: the red goes away
   function applyFlash() {
     var now = Date.now();
     live.querySelectorAll('tr[data-c]').forEach(function (tr) {
@@ -3375,6 +3409,11 @@ header h1 { letter-spacing: .01em; }
   .pops { position: fixed; z-index: 70; top: .5rem; left: .5rem; right: .5rem; height: auto; pointer-events: none; display: flex; flex-direction: column; gap: .3em; }
 }
 @media print { .pops { display: none; } }
+
+/* 0.8.31 (Jerry's ask): not a full call sign: the box shakes for half a second and stays red until something is typed */
+input.nocall, input.nocall:focus { border-color: #c62828; outline: 2px solid #c62828; background: #fdecea; animation: nocall .5s; }
+@keyframes nocall { 0%, 100% { transform: none; } 15%, 45%, 75% { transform: translateX(-8px); } 30%, 60%, 90% { transform: translateX(8px); } }
+@media (prefers-reduced-motion: reduce) { input.nocall { animation: none; } }
 NL_EOF_CSS
 }
 

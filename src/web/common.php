@@ -264,6 +264,20 @@ function nl_fix_call($s) {
     if (nl_callsign($s) === '') { $j = preg_replace('/[\s._]+/', '', $s); return nl_callsign($j) !== '' ? nl_callsign($j) : $s; }
     return preg_replace('/^([A-Z])0(?=[0-9][A-Z]{1,4}(?![A-Z0-9]))/', '$1O', $s);
 }
+// 0.8.31 (Jerry's ask): is what was typed for a check-in a whole call sign? "JLB" is not. Only the form is checked, never
+// online, so it works without internet: USA calls are 1 or 2 letters, one number, 1 to 3 letters; other countries
+// have more forms (2E0ABC, VI2025AB). K4JLB/M, VP9/K4JLB, K4JLB-L and KO4 YOB are fine too. The page has the same two
+// patterns and looks first, so the typing stays in the box.
+const NL_CALL_US = '^([KNW][A-Z]?|A[A-L])[0-9][A-Z]{1,3}$';
+const NL_CALL_DX = '^(?![KNW]|A[A-L])([A-Z]{1,2}|[A-Z][0-9]|[0-9][A-Z]{1,2})[0-9]{1,4}[A-Z]{1,4}$';
+function nl_real_call($s) {
+    $s = nl_fix_call($s);
+    foreach (explode('/', preg_split('/[\s,]+/', $s)[0]) as $w) {
+        $w = preg_replace('/-[A-Z0-9]{1,2}$/', '', $w);
+        if (preg_match('/' . NL_CALL_US . '/', $w) || preg_match('/' . NL_CALL_DX . '/', $w)) return true;
+    }
+    return false;
+}
 
 // ---------------------------------------------------------------- the roster
 // Rows in check-in order: one per station (all its visits merged) plus the hand-added check-ins.

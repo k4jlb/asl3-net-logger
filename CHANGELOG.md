@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.31 (2027-01-01)
+
+- **Only a whole call sign can be checked in.** Typing *JLB* and pressing Add put a line on the list. Now it is not
+  added: the box shakes and turns red, a note says why, and what was typed stays there to fix. Only the form of
+  the call sign is checked, not whether it was ever issued, so it works without internet. Calls from other countries
+  and endings like /M are fine. Lines already on the list stay as they are.
+
 ## 0.8.30 (2026-12-31)
 
 - **No second line for a call sign typed with a zero or a space.** A station on the web phone as KO4YOB and

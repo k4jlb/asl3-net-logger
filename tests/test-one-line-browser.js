@@ -71,6 +71,20 @@ async function login(browser, width) {
       return Math.abs(t.top - b.top) < 2 && t.left >= b.right && b.width < r.width * 0.7; }), 'computer: Trivia leaders right beside Search, Search about half as wide');
     ok(side.narrow, 'computer: the RF call sign box is not the whole page wide');
 
+    // 0.8.31: JLB is not a call sign: not sent, the box shakes and is red, the typing stays and is marked
+    let posts = 0; p.on('request', r => { if (r.method() === 'POST' && /do=walkin/.test(r.postData() || '')) posts++; });
+    const rfb = 'form.box.rf input[name=call]', rows = await p.locator('#live tr[data-c]').count();
+    await p.fill(rfb, 'jlb');
+    await p.press(rfb, 'Enter');
+    const nc = await p.evaluate(s => { const b = document.querySelector(s); return { v: b.value, sel: b.selectionEnd - b.selectionStart, foc: document.activeElement === b, an: getComputedStyle(b).animationName, red: b.classList.contains('nocall') }; }, rfb);
+    ok(nc.v === 'jlb' && nc.sel === 3 && nc.foc && nc.an === 'nocall' && nc.red, 'JLB: the box shakes, turns red and keeps the typing (' + JSON.stringify(nc) + ')');
+    ok(/JLB is not a full call sign/.test(await p.textContent('#syncnote')), 'JLB: a note says why');
+    if (process.env.SHOT) { await p.waitForTimeout(600); await p.screenshot({ path: process.env.SHOT }); }
+    await p.waitForTimeout(500);
+    ok(posts === 0 && await p.locator('#live tr[data-c]').count() === rows, 'JLB: nothing is sent or added');
+    await p.type(rfb, 'K');
+    ok(!await p.evaluate(s => document.querySelector(s).classList.contains('nocall'), rfb), 'the red goes away when typing again');
+
     // RF Add: jumps to the new line, lights it up, cursor still in the RF box
     await p.fill('form.box.rf input[name=call]', 'w1aw');
     await p.click('form.box.rf button'); await p.waitForTimeout(700);

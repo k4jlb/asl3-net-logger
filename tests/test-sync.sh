@@ -21,7 +21,7 @@ NOW=$(date +%s)
 cat > "$T/base/nets/$ID.json" <<J
 {"id":"$ID","name":"Sync Net","node":"684973","netcontrol":"K4JLB","start":$((NOW-600)),"edits":{},
  "walkins":[{"call":"K4JLB","name":"Jerry Boggs","loc":"","note":"","via":"RF","time":$((NOW-500))},
-            {"call":"KB1WAIT","name":"Not In","loc":"","note":"","via":"RF","time":$((NOW-600)),"wait":true}]}
+            {"call":"KB1WAT","name":"Not In","loc":"","note":"","via":"RF","time":$((NOW-600)),"wait":true}]}
 J
 echo "$ID 684973" > "$T/base/nets/active"
 # page <session> <script> [GET-query] [POST key=value ...]: like a browser logged in as that session
@@ -54,10 +54,10 @@ o=$(page sb index.php 'already=K7XYZ')
 [[ $o == *'K7XYZ was already checked in. Nothing was added'* ]] && ok "the page shows the 'already checked in' note" || bad "already note on the page"
 
 # 3. B types a call sign that is waiting on the list: that line is checked in, no second line
-add sb kb1wait $B >/dev/null
-[ "$(lines KB1WAIT)" = 1 ] && ok "waiting call typed by B: one line" || bad "waiting call typed by B: one line"
+add sb kb1wat $B >/dev/null
+[ "$(lines KB1WAT)" = 1 ] && ok "waiting call typed by B: one line" || bad "waiting call typed by B: one line"
 [ "$(js 'empty($n["walkins"][1]["wait"])')" = true ] && ok "waiting line is now checked in" || bad "waiting line is now checked in"
-[ "$(js 'end($n["chg"])')" = "[2,\"$B\",\"KB1WAIT\",\"in\"]" ] && ok "noted as Checked in by B" || bad "noted as Checked in by B ($(js 'end($n["chg"])'))"
+[ "$(js 'end($n["chg"])')" = "[2,\"$B\",\"KB1WAT\",\"in\"]" ] && ok "noted as Checked in by B" || bad "noted as Checked in by B ($(js 'end($n["chg"])'))"
 
 # 4. names never merge lines: a different call sign with the same name gets its own line
 add sa W1AW $A name="Jerry Boggs" >/dev/null
@@ -76,16 +76,16 @@ r=$(js '$n["rev"]'); page sb index.php '' do=ci key=684999 on=1 call=N0LNK src=$
 
 # 7. both press Add for the same new call sign at the same moment (5 rounds, 2 at once): never two lines
 for i in 1 2 3 4 5; do
-  add sa N${i}RACE $A >/dev/null & add sb n${i}race $B >/dev/null & wait
+  add sa N${i}RCE $A >/dev/null & add sb n${i}rce $B >/dev/null & wait
 done
-r=1; for i in 1 2 3 4 5; do [ "$(lines N${i}RACE)" = 1 ] || r=0; done
+r=1; for i in 1 2 3 4 5; do [ "$(lines N${i}RCE)" = 1 ] || r=0; done
 [ $r = 1 ] && ok "Add at the same moment from two screens: one line each time" || bad "race: duplicate lines"
 [ "$(js 'count(array_unique(array_column($n["chg"], 0))) === count($n["chg"])')" = true ] && ok "change numbers never repeat" || bad "change numbers repeat"
 
 # 8. the refresh tells each screen the changes; no browser id (no JavaScript) still gets an id from its login
 o=$(page sa index.php 'part=table')
 php -r '$d = json_decode($argv[1], true); exit(isset($d["sync"]) && $d["sync"]["on"] === true && is_int($d["sync"]["rev"]) && count($d["sync"]["chg"]) > 5 ? 0 : 1);' "$o" && ok "refresh carries the sync info" || bad "refresh carries the sync info"
-add sc K9NOJS '' >/dev/null
+add sc K9NJS '' >/dev/null
 [[ $(js 'end($n["chg"])[1]') == '"s'* ]] && ok "no browser id: the login's id is used" || bad "no browser id ($(js 'end($n["chg"])'))"
 o=$(page sa index.php '')
 [[ $o == *'id="live" data-net="'$ID'" data-v="'*'" data-sync="'* && $o == *'id="syncnote"'* ]] && ok "page carries the sync info and the note box" || bad "page carries the sync info"
