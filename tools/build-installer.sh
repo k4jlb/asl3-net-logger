@@ -15,9 +15,10 @@ def emb(m):
     return s.rstrip('\n')
 t = re.sub(r'^@@FILE:([^@]+)@@$', emb, t, flags=re.M)
 t = t.replace('@VERSION@', v)
-open(out, 'w').write(t)
+open(out + '.tmp', 'w').write(t)
 PY
-chmod 755 "$out"
-bash -n "$out"
+chmod 755 "$out.tmp"
+bash -n "$out.tmp"
+mv -f "$out.tmp" "$out"   # only a whole, good file takes the old one's place
 echo "Built $out (version $V)"
 sha256sum "$out"

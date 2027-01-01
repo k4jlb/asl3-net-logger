@@ -47,7 +47,7 @@ function nl_chat_say($id, $src, $name, $text, $uid) {
 function nl_chat_clear($id) {
     if (!preg_match(NL_ID_RE, (string)$id)) return;
     $lock = @fopen(NL_NETS . '/.chatlock', 'c');
-    if ($lock) @flock($lock, LOCK_EX);
+    if (!$lock || !@flock($lock, LOCK_EX)) return;   // 0.8.32: an old net's chat is never shown again, so leaving it does no harm
     @unlink(nl_chat_file($id));
 }
 

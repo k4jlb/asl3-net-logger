@@ -51,6 +51,9 @@ QRZSET=""
 DELNETS=0
 MODE=install
 CHANGED=0
+UPDATE=0
+STAGED=0      # new files lie beside the old ones, not in use yet
+BKFILE=""
 
 # ----------------------------------------------------------------------
 #  Small helpers
@@ -60,7 +63,12 @@ note() { printf '  - %s\n' "$*"; }
 warn() { printf '  WARNING: %s\n' "$*"; }
 die() {
   printf '\nERROR: %s\n' "$*" >&2
-  if [ "$CHANGED" = 1 ] && [ "$MODE" = install ]; then
+  if [ "$STAGED" = 1 ]; then rm -rf "$WEB/.new" "$POLL.new" "$UNIT.new"; fi
+  if [ "$CHANGED" = 1 ] && [ -n "$BKFILE" ]; then   # 0.8.32: an update: the way back is the backup, not remove
+    printf '\nThe update stopped part-way. Your saved nets are not touched. To put the old version back, run:\n  sudo tar -xzf %s -C /\n  sudo systemctl daemon-reload\n  sudo systemctl restart net-logger\n' "$BKFILE" >&2
+  elif [ "$UPDATE" = 1 ]; then
+    printf 'The old version is still in place and works as before.\n' >&2
+  elif [ "$CHANGED" = 1 ] && [ "$MODE" = install ]; then
     printf '\nThe install stopped part-way. To remove what was added, run:\n  sudo bash %s --uninstall\n' "$0" >&2
   elif [ "$CHANGED" = 0 ]; then
     printf 'Nothing on this node was changed.\n' >&2
@@ -96,6 +104,11 @@ Options:
   --delete-nets   with --uninstall: also delete the saved nets and rosters
   --help          show this text
 EOF_USAGE
+}
+# 0.8.32: put a file with a password in it in place, whole or not at all, and never readable by others on the way
+put_private() {
+  ( umask 077; printf '%s\n' "$2" > "$1.tmp" ) 2>/dev/null && chown root:www-data "$1.tmp" && chmod 640 "$1.tmp" && mv -f "$1.tmp" "$1" && return 0
+  rm -f "$1.tmp"; return 1
 }
 # a file we may replace: missing, or written by this installer
 ours() { [ ! -e "$1" ] || grep -q "$MARK" "$1" 2>/dev/null; }
@@ -160,12 +173,14 @@ done
 if [ "$MODE" = uninstall ]; then
   say "ASL3 Net Logger: remove"
   say "This removes the Net Logger page, its background service and its settings file."
+  # 0.8.32: looked at first, so another program's service is never stopped, and nothing is removed from under it
+  ours "$UNIT" || die "$UNIT was not made by this installer, so nothing was removed. Another program may be using that name."
   if [ "$DELNETS" = 1 ]; then say "It ALSO deletes every saved net and roster in $DATA."; else say "Your saved nets in $DATA are kept (add --delete-nets to delete them too)."; fi
   ask "Remove ASL3 Net Logger?" || { say "Cancelled. Nothing was changed."; exit 0; }
   CHANGED=1
   if [ -f "$UNIT" ]; then
     systemctl disable --now net-logger.service >/dev/null 2>&1
-    ours "$UNIT" && rm -f "$UNIT" && note "removed the background service"
+    rm -f "$UNIT" && note "removed the background service"
     systemctl daemon-reload
   fi
   ours "$POLL" && rm -f "$POLL"
@@ -196,9 +211,9 @@ set_password() {
     break
   done
   # the password goes to PHP on standard input, never on a command line
-  printf '%s' "$p1" | php -r 'echo password_hash(stream_get_contents(STDIN), PASSWORD_DEFAULT);' > "$HASH.tmp" || die "Could not save the password."
-  [ -s "$HASH.tmp" ] || die "Could not save the password."
-  chown root:www-data "$HASH.tmp"; chmod 640 "$HASH.tmp"; mv -f "$HASH.tmp" "$HASH"
+  p1=$(printf '%s' "$p1" | php -r 'echo password_hash(stream_get_contents(STDIN), PASSWORD_DEFAULT);')
+  [ ${#p1} -ge 50 ] || die "Could not save the password."
+  put_private "$HASH" "$p1" || die "Could not save the password (is the disk full?). An earlier password still works."
   note "password saved"
 }
 if [ "$PWSET" = 1 ] && [ "$MODE" = install ] && [ ${#NODES[@]} = 0 ]; then
@@ -247,10 +262,10 @@ if [ -n "$QRZSET" ]; then
     NONET) warn "QRZ.com could not be reached just now. The login is saved anyway; check the internet on this node." ;;
     *) die "QRZ did not accept that login (${R#BAD|}). Nothing was saved." ;;
   esac
-  { echo "# $MARK"; echo "# QRZ.com login for ASL3 Net Logger name lookups. Only root and the web page can read it."
+  Q=$(echo "# $MARK"; echo "# QRZ.com login for ASL3 Net Logger name lookups. Only root and the web page can read it."
     echo "# Remove it with:  sudo bash install-net-logger.sh --qrz-off"
-    printf 'QRZ_USER="%s"\nQRZ_PASS="%s"\n' "$QU" "$QP"; } > "$QRZCONF.tmp"
-  chown root:www-data "$QRZCONF.tmp"; chmod 640 "$QRZCONF.tmp"; mv -f "$QRZCONF.tmp" "$QRZCONF"
+    printf 'QRZ_USER="%s"\nQRZ_PASS="%s"' "$QU" "$QP")
+  put_private "$QRZCONF" "$Q" || die "Could not save the QRZ login (is the disk full?)."
   rm -f "$NETS/qrz-session"
   note "QRZ login saved in $QRZCONF (readable only by root and the web page)"
   say "Done. Call signs you type in on the net page are now looked up on QRZ.com first."
@@ -323,11 +338,12 @@ if [ -z "$NC" ] && [ "$YES" = 0 ]; then
 fi
 
 if [ "$UPDATE" = 1 ]; then
-  mkdir -p "$BK" && chmod 700 "$BK"
-  tar -czf "$BK/net-logger-before-$STAMP.tgz" "$WEB" "$POLL" "$UNIT" "$CONF" 2>/dev/null \
-    && note "backup of the old version: $BK/net-logger-before-$STAMP.tgz"
-fi
-CHANGED=1
+  # 0.8.32: no update without a good backup to go back to
+  B=(); for f in "$WEB" "$POLL" "$UNIT" "$CONF"; do [ -e "$f" ] && B+=("$f"); done
+  mkdir -p "$BK" && chmod 700 "$BK" && tar -czf "$BK/net-logger-before-$STAMP.tgz" "${B[@]}" 2>/dev/null \
+    || { rm -f "$BK/net-logger-before-$STAMP.tgz"; die "Could not save a backup of the old version in $BK (is the disk full?)."; }
+  note "backup of the old version: $BK/net-logger-before-$STAMP.tgz"
+else CHANGED=1; fi
 
 # data folders: nets = the web page's, live = the background logger's (the web page can only read it)
 install -d -o root -g root -m 755 "$DATA"
@@ -335,34 +351,40 @@ install -d -o www-data -g asterisk -m 2750 "$NETS"   # the logger (asterisk grou
 install -d -o asterisk -g www-data -m 2750 "$LIVE"
 install -d -o asterisk -g www-data -m 2750 "$LOOK"   # names the logger looked up online; the web page reads them
 
-# the web page
+# 0.8.32: every new file is first written beside the old ones and checked. Only when all of them are good do they
+# take the place of the old ones, so a full disk can never leave half a page or half a logger.
 install -d -o root -g root -m 755 "$WEB"
-emit_common > "$WEB/common.php"
-emit_index  > "$WEB/index.php"
-emit_roster > "$WEB/roster.php"
-emit_regulars > "$WEB/regulars.php"
-emit_chat   > "$WEB/chat.php"
-emit_css    > "$WEB/style.css"
-chmod 644 "$WEB"/*
-note "web page installed in $WEB"
+STAGED=1; rm -rf "$WEB/.new"; install -d -o root -g root -m 700 "$WEB/.new"   # the web server cannot read it
+NOROOM="Could not write the new files (is the disk full?)."
+for f in common index roster regulars chat; do
+  "emit_$f" > "$WEB/.new/$f.php" && php -l "$WEB/.new/$f.php" >/dev/null 2>&1 || die "$NOROOM"
+done
+emit_css  > "$WEB/.new/style.css" || die "$NOROOM"
+emit_poll > "$POLL.new" && bash -n "$POLL.new" 2>/dev/null && chmod 755 "$POLL.new" || die "$NOROOM"
+emit_unit > "$UNIT.new" && chmod 644 "$UNIT.new" || die "$NOROOM"
+chmod 644 "$WEB/.new"/* || die "$NOROOM"
 
 # settings (a LOOKUP="off" or UPDATE_CHECK="off" line someone added by hand is kept)
 LK=""; UC=""
 [ -f "$CONF" ] && grep -qiE '^[[:space:]]*LOOKUP[[:space:]]*=[[:space:]]*"?off"?[[:space:]]*$' "$CONF" && LK=off
 [ -f "$CONF" ] && grep -qiE '^[[:space:]]*UPDATE_CHECK[[:space:]]*=[[:space:]]*"?off"?[[:space:]]*$' "$CONF" && UC=off
-{ echo "# $MARK"; echo "# ASL3 Net Logger settings. Run the installer again to change the nodes."; echo "NODES=\"${NODES[*]}\""; echo "NETCONTROL=\"$NC\""
+CT=$(echo "# $MARK"; echo "# ASL3 Net Logger settings. Run the installer again to change the nodes."; echo "NODES=\"${NODES[*]}\""; echo "NETCONTROL=\"$NC\""
   if [ "$LK" = off ]; then echo 'LOOKUP="off"   # online name lookup turned off'; fi
-  if [ "$UC" = off ]; then echo 'UPDATE_CHECK="off"   # daily "newer version" check turned off'; fi; } > "$CONF.tmp"
-chmod 644 "$CONF.tmp"; mv -f "$CONF.tmp" "$CONF"
+  if [ "$UC" = off ]; then echo 'UPDATE_CHECK="off"   # daily "newer version" check turned off'; fi)
+printf '%s\n' "$CT" > "$CONF.tmp" && chmod 644 "$CONF.tmp" || { rm -f "$CONF.tmp"; die "$NOROOM"; }
+
+# all good: now they take the old ones' place
+CHANGED=1; [ "$UPDATE" = 1 ] && BKFILE=$BK/net-logger-before-$STAMP.tgz
+mv -f "$WEB/.new"/* "$WEB"/ && rmdir "$WEB/.new" && mv -f "$CONF.tmp" "$CONF" && mv -f "$POLL.new" "$POLL" && mv -f "$UNIT.new" "$UNIT" \
+  || die "Could not put the new files in place."
+STAGED=0
+note "web page installed in $WEB"
 
 # the background logger
-emit_poll > "$POLL.tmp" && chmod 755 "$POLL.tmp" && mv -f "$POLL.tmp" "$POLL"
-emit_unit > "$UNIT"
-chmod 644 "$UNIT"
-systemctl daemon-reload
-systemctl enable net-logger.service >/dev/null 2>&1
+systemctl daemon-reload || die "systemd did not take the new service file."
 systemctl restart net-logger.service || die "The background logger did not start. See: journalctl -u net-logger"
 note "background logger started"
+BOOT=1; systemctl enable net-logger.service >/dev/null 2>&1 || BOOT=0
 
 if [ ! -s "$HASH" ] || [ "$PWSET" = 1 ]; then
   if [ "$YES" = 1 ] && [ ! -s "$HASH" ]; then warn "no password set yet. Run: sudo bash $0 --password"
@@ -383,6 +405,10 @@ else warn "could not open the page from this node (tried http and https on 127.0
 
 say ""
 say "ASL3 Net Logger $VERSION is installed."
+if [ "$BOOT" = 0 ]; then   # 0.8.32
+  warn "the background logger runs now, but it is NOT set to start by itself after a reboot. To set that, run:"
+  say "   sudo systemctl enable net-logger"
+fi
 say "Open it in a browser at:  http://THIS-NODE/net-logger/"
 for ip in $(hostname -I 2>/dev/null); do [[ $ip == *:* ]] || say "   http://$ip/net-logger/"; done
 say "To remove it later:  sudo bash $0 --uninstall"

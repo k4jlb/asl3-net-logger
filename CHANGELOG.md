@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.8.32 (2027-01-01)
+
+Every place that saves, locks or deletes a file was checked. Nothing new on the page; the faults were in earlier versions too.
+
+- **My regulars no longer loses stations.** When the page was open from before End Net (or before a change on the
+  other screen) and then saved, the stations added meanwhile were lost. Now only what you changed on the page is saved.
+- **Finished roster:** two people marking stations at the same moment both count, and a net deleted on one screen
+  does not come back when the other screen marks a station on it.
+- **Full disk or a file that cannot be locked:** nothing is changed, the old file stays whole, and the page says so. That
+  goes for nets, My regulars, the settings, Start Net and End Net.
+- **The background logger** writes down who came or left later when the disk was full, instead of never, and never
+  throws away a net's log because the nets could not be seen.
+- **VP9/K4JLB is K4JLB everywhere:** one line, trivia, My regulars and name lookup. Long special calls (VI2025AB) too.
+- **Roster:** checking a station in again clears its old check-out time.
+- **Edit:** My regulars is only changed once the net itself is saved.
+- **Names:** two stations added within one second both get their name looked up by the logger.
+- **Updating** first makes sure the backup is good and every new file is whole, and only then replaces the old ones. If a
+  step fails, it says how to go back. It also says so when the logger could not be set to start at boot.
+- **Remove** stops before changing anything when the service file is another program's with the same name.
+
 ## 0.8.31 (2027-01-01)
 
 - **Only a whole call sign can be checked in.** Typing *JLB* and pressing Add put a line on the list. Now it is not

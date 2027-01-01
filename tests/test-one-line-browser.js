@@ -85,6 +85,14 @@ async function login(browser, width) {
     await p.type(rfb, 'K');
     ok(!await p.evaluate(s => document.querySelector(s).classList.contains('nocall'), rfb), 'the red goes away when typing again');
 
+    // 0.8.32: a portable call sign is taken, and typed again without the prefix it is the same line
+    await p.fill(rfb, 'vp9/k9zzz'); await p.press(rfb, 'Enter');
+    await p.waitForSelector('#live tr[data-c="VP9/K9ZZZ"]', { timeout: 8000 });
+    await p.fill(rfb, 'k9zzz'); await p.press(rfb, 'Enter');
+    await p.waitForFunction(() => /K9ZZZ was already checked in/.test(document.querySelector('#syncnote').textContent), null, { timeout: 8000 });
+    ok(await p.locator('#live tr[data-c*="K9ZZZ"]').count() === 1, 'VP9/K9ZZZ and K9ZZZ: one line');
+    await p.waitForTimeout(2200);
+
     // RF Add: jumps to the new line, lights it up, cursor still in the RF box
     await p.fill('form.box.rf input[name=call]', 'w1aw');
     await p.click('form.box.rf button'); await p.waitForTimeout(700);
