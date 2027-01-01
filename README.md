@@ -28,10 +28,10 @@ What it does, in order:
 5. The installer asks once more, then asks for **your call sign** (shown as net control;
    press Enter to skip) and a **password for the page** (typed twice, not shown).
 
-Fingerprint (sha256) of `install-net-logger.sh` 0.8.30:
+Fingerprint (sha256) of `install-net-logger.sh` 0.8.31:
 
 ```
-30041a088a5bd85eae42a8804747a8e0804250c3b99dcb51505655c27c92ea44
+7692d89d9364b62e8762443a40111c3e29df091ebf502e21604c1985381f6aad
 ```
 
 When it is done it prints the address of the page, for example
@@ -254,7 +254,8 @@ The Start Net screen then lets you pick the node.
    part of the call sign in **Search call sign** (just above the list), then tap **Check in**.
 5. RF check-ins: your regulars are already on the list (not checked in). Tap
    **Check in** on a line when that station comes on the air. For someone new, type the call
-   sign in the **RF check-in** box and press **Add** (that checks them in).
+   sign in the **RF check-in** box and press **Add** (that checks them in). Only a whole
+   call sign is taken: for anything else, like *JLB*, the box shakes and turns red (0.8.31).
    When a station checks out (RF, EchoLink or AllStar), tap its green **✓** (it turns to **Out**).
 6. Press **End Net**. The roster opens. Press **Print**, or **Save as spreadsheet**.
 

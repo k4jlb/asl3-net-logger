@@ -126,6 +126,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['do'] ?? '') === 'login') {
             } elseif ($do === 'walkin') {
                 $c = nl_fix_call(nl_clean($_POST['call'] ?? '', 15));
                 if ($c === '') { $msg = 'Type a call sign for the check-in.'; if ($ajax) $say(['ok' => false, 'why' => 'gone']); }
+                elseif (!nl_real_call($c)) { $msg = $c . ' is not a full call sign, so it was not added.'; if ($ajax) $say(['ok' => false, 'why' => 'call']); }   // 0.8.31
                 else {
                     // a call sign seen in an earlier net gets its name and place filled in
                     $kn = nl_known()[nl_callsign($c)] ?? null;
@@ -904,6 +905,7 @@ if ($net) { echo nl_chat_js(); ?>
     if (myNote[o.id]) { if (!j.ok || j.dup || j.out) unNote(myNote[o.id]); delete myNote[o.id]; }   // not counted after all
     var c = o.b.call || o.b.oldcall || 'That station';
     if (j.why === 'gone') addNote(c + ': that line was changed or deleted on another screen, so your tap was not used. Look at the list and tap again.', false, 8000);
+    else if (j.why === 'call') notCall(c);
     else if (j.why === 'save') addNote(c + ' could not be saved. The node\'s disk may be full.', false, 10000);
     else if (j.out) tvNote(c, c + ' is checked out, so no more trivia points. The points they have are kept.');
     else if (j.dup) tvDup(c, 0);
@@ -993,6 +995,11 @@ if ($net) { echo nl_chat_js(); ?>
     }
     if (p['do'] === 'walkin') {
       if (!(p.call || '').trim()) return;
+      if (!realCall(p.call)) {   // 0.8.31: not sent, and it stays in the box, marked, to type over or fix
+        notCall(p.call.trim().toUpperCase());
+        var bx = f.querySelector('input[name=call]:not([type=hidden])'); if (bx) { bx.focus({ preventScroll: true }); bx.select(); bx.classList.remove('nocall'); void bx.offsetWidth; bx.classList.add('nocall'); }
+        return;
+      }
       p.call = p.call.trim().toUpperCase(); mineAt[p.call] = t;
       f.reset(); if (f.classList.contains('rf')) { var c = f.querySelector('input[name=call]'); c.value = ''; try { c.focus({ preventScroll: true }); } catch (er) { c.focus(); } }
     }
@@ -1041,6 +1048,19 @@ if ($net) { echo nl_chat_js(); ?>
     return [c + nm, sc];
   }
   function plain(c) { return String(c || '').toUpperCase().split(/[\s\/,]/)[0].replace(/-[A-Z0-9]{1,2}$/, '').replace(/^([A-Z])0(?=[0-9][A-Z]{1,4}$)/, '$1O'); }
+  // 0.8.31 (Jerry's ask): only a whole call sign is checked in, never just "JLB" (same test as nl_real_call on the node)
+  var CALL_US = new RegExp(<?= json_encode(NL_CALL_US) ?>), CALL_DX = new RegExp(<?= json_encode(NL_CALL_DX) ?>);
+  function realCall(s) {
+    s = String(s).trim().toUpperCase();
+    return [s.split(/[\s,]+/)[0], s.replace(/[\s._]+/g, '')].some(function (v) {
+      return v.split('/').some(function (w) {
+        w = w.replace(/-[A-Z0-9]{1,2}$/, '').replace(/^([A-Z])0(?=[0-9][A-Z]{1,4}$)/, '$1O');
+        return CALL_US.test(w) || CALL_DX.test(w);
+      });
+    });
+  }
+  function notCall(c) { addNote(c + ' is not a full call sign, so it was not added.', false, 8000, 'notcall'); }
+  document.addEventListener('input', function (e) { if (e.target.classList) e.target.classList.remove('nocall'); });   // typing again: the red goes away
   function applyFlash() {
     var now = Date.now();
     live.querySelectorAll('tr[data-c]').forEach(function (tr) {

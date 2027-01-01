@@ -104,6 +104,16 @@ t=$(php -r 'include $argv[1]; echo json_encode(nl_load_net($argv[2])["trivia"]);
 f=$(php -r 'include $argv[1]; foreach (["K0ABC","W04AB/M","WA4XYZ","K04YOB-L","P40X","KN4TRV HUB","2E0ABC","bob","K04YOB BOB"] as $c) echo nl_fix_call($c), "|", nl_callsign($c), " ";' "$T/web/common.php")
 [ "$f" = "K0ABC|K0ABC WO4AB/M|WO4AB WA4XYZ|WA4XYZ KO4YOB-L|KO4YOB P40X|P40X KN4TRV HUB|KN4TRV 2E0ABC|2E0ABC BOB| KO4YOB BOB|KO4YOB " ] && ok "other call signs are left alone" || bad "other call signs are left alone ($f)"
 
+# 7c. 0.8.31: only a whole call sign is checked in
+r=$(php -r 'include $argv[1]; foreach (array_slice($argv, 2) as $c) echo (int)nl_real_call($c);' "$T/web/common.php" K4JLB k4jlb K04YOB 'KO4 YOB' K4JLB/M VP9/K4JLB KO4YOB-L 2E0ABC VE3ABC VI2025AB P40X W1A AA4XX 'K4JLB Jerry')
+[ "$r" = 11111111111111 ] && ok "whole call signs are taken" || bad "whole call signs are taken ($r)"
+r=$(php -r 'include $argv[1]; foreach (array_slice($argv, 2) as $c) echo (int)nl_real_call($c);' "$T/web/common.php" JLB K4 4JLB K4JLBB JLB4A BOB 12345 /)
+[ "$r" = 00000000 ] && ok "JLB and other parts of a call sign are not" || bad "parts of a call sign are not ($r)"
+b=$(md5sum < "$T/base/nets/$ID.json")
+j=$(page index.php '' do=walkin via=RF call=jlb ajax=1 op=abcdefgh1)
+[[ $j == '{"ok":false,"why":"call"}' && $b == "$(md5sum < "$T/base/nets/$ID.json")" ]] && ok "JLB is refused and nothing is saved" || bad "JLB is refused ($j)"
+[[ $(page index.php '' do=walkin via=RF call=jlb) == *'JLB is not a full call sign, so it was not added.'* ]] && ok "the page says so" || bad "the page says so"
+
 # 8. End Net: the roster shows the check-out time for the AllStar node
 page index.php '' do=end >/dev/null
 r=$(page roster.php "id=$ID")
